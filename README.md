@@ -12,7 +12,7 @@ npm run dev       # http://localhost:5173
 npm run build     # static output in dist/
 ```
 
-To deploy on Vercel, import the repo and set the project root to `vx/`. `vercel.json` already selects the Vite preset and `dist/`.
+To deploy on Vercel, import the repo. `vercel.json` already selects the Vite preset and `dist/`. The gallery is live at https://fui02.vercel.app.
 
 ## Using the elements
 
