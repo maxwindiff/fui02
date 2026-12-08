@@ -1,4 +1,7 @@
-node_modules
-dist
-.vercel
-.fui-capture
+node_modules/
+dist/
+.vercel/
+.fui-capture/
+.fui-sheets/
+.DS_Store
+references/

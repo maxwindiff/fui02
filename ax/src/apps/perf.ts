@@ -1,0 +1,1028 @@
+import { AxCanvas, alpha, el, fmt, type Theme } from "../ax";
+import type { AxTable, Column, Row } from "../ax";
+import { hub, within, type Finding } from "./hub";
+import type { AxAnalyst, Job } from "./analyst";
+
+/* data ------------------------------------------------------------------------------------------------------- */
+
+type Slice = [ts: number, dur: number, depth: number, name: number, args: number, ann: number];
+interface Thread { tid: number; name: string; slices: Slice[] }
+interface RankTrace { rank: number; pid: number; threads: Thread[]; flows: [number, number, number, number][] }
+interface TraceFile { meta: { unit: string; steps: [number, number]; host: string; torch: string }; names: string[]; args: Record<string, unknown>[]; ranks: RankTrace[] }
+
+interface Lane { rank: number; thread: number; depth: number; idx: number[]; maxDur: number }
+
+export const perf = {
+  t: null as TraceFile | null,
+  buckets: [] as number[],
+  lanes: [] as Lane[],
+  self: [] as Float64Array[][],
+  span: [0, 1] as [number, number],
+  view: [0, 1] as [number, number],
+  sel: null as null | { r: number; t: number; i: number },
+  ops: [] as OpRow[],
+};
+
+interface OpRow extends Row { name: string; calls: number; self: number; total: number; mean: number; share: number; cls: string }
+
+const ID = (r: number, t: number, i: number) => `slice:${r}:${t}:${i}`;
+
+function classOf(name: string): string {
+  if (name === "data") return "data";
+  if (name === "forward") return "fwd";
+  if (name === "backward") return "bwd";
+  if (name.startsWith("allreduce:") || name.startsWith("gloo:all_reduce")) return "ar";
+  if (name.startsWith("gloo:barrier")) return "barrier";
+  if (name.startsWith("Optimizer") || name.includes("foreach") || name.includes("adamw") || name === "optimizer") return "opt";
+  if (/addmm|::mm|bmm|linear|AddmmBackward|MmBackward/.test(name)) return "gemm";
+  if (/scaled_dot_product|ScaledDotProduct|softmax|Softmax/.test(name)) return "attn";
+  if (/layer_norm|LayerNorm|native_layer_norm/.test(name)) return "norm";
+  if (/copy_|_to_copy|::to$|empty|as_strided|view|reshape|transpose|contiguous|clone|cat|stack|slice|narrow|select|::t$|detach|unsqueeze|expand|permute/.test(name)) return "mem";
+  if (/gelu|add|mul|div|sub|pow|sqrt|exp|neg|GeluBackward|AddBackward|MulBackward/.test(name)) return "elem";
+  return "other";
+}
+
+const CLS_TONE: Record<string, keyof Theme> = { data: "s4", fwd: "s1", bwd: "accent", ar: "s2", barrier: "alert", opt: "s3", gemm: "s1", attn: "s2", norm: "accent", mem: "text", elem: "s3", other: "text" };
+
+function prep(t: TraceFile) {
+  perf.lanes = [];
+  perf.self = [];
+  let lo = Infinity, hi = -Infinity;
+  t.ranks.forEach((rk, r) => {
+    perf.self.push([]);
+    rk.threads.forEach((th, ti) => {
+      const max = th.slices.reduce((m, s) => Math.max(m, s[2]), 0);
+      const lanes: Lane[] = [];
+      for (let d = 0; d <= max; d++) lanes.push({ rank: r, thread: ti, depth: d, idx: [], maxDur: 0 });
+      const self = new Float64Array(th.slices.length);
+      const stack: number[] = [];
+      th.slices.forEach((s, i) => {
+        lanes[s[2]].idx.push(i);
+        lanes[s[2]].maxDur = Math.max(lanes[s[2]].maxDur, s[1]);
+        self[i] = s[1];
+        while (stack.length && th.slices[stack[stack.length - 1]][2] >= s[2]) stack.pop();
+        if (stack.length) self[stack[stack.length - 1]] -= s[1];
+        stack.push(i);
+        lo = Math.min(lo, s[0]);
+        hi = Math.max(hi, s[0] + s[1]);
+      });
+      perf.self[r].push(self);
+      perf.lanes.push(...lanes);
+    });
+  });
+  perf.span = [lo, hi];
+  perf.view = [lo, hi];
+  const agg = new Map<string, OpRow>();
+  let all = 0;
+  t.ranks.forEach((rk, r) =>
+    rk.threads.forEach((th, ti) =>
+      th.slices.forEach((s, i) => {
+        const name = t.names[s[3]];
+        if (s[5]) return;
+        const o = agg.get(name) ?? { name, calls: 0, self: 0, total: 0, mean: 0, share: 0, cls: classOf(name) };
+        o.calls++;
+        o.self += Math.max(0, perf.self[r][ti][i]);
+        o.total += s[1];
+        agg.set(name, o);
+        all += Math.max(0, perf.self[r][ti][i]);
+      }),
+    ),
+  );
+  perf.ops = [...agg.values()].map((o) => ({ ...o, mean: o.total / o.calls, share: o.self / all })).sort((a, b) => b.self - a.self);
+}
+
+function slice(r: number, t: number, i: number) {
+  return perf.t!.ranks[r].threads[t].slices[i];
+}
+
+/* modeled compute for shape-carrying ops --------------------------------------------------------------------- */
+
+const M1PRO = { flops: 1.5e12, bw: 200e9, label: "M1 PRO CPU · FP32" };
+const H100 = { flops: 67e12, tf32: 495e12, bw: 3.35e12, launch: 4e-6 };
+
+function work(name: string, args: Record<string, unknown> | undefined): { flops: number; bytes: number } | null {
+  const dims = (args?.["Input Dims"] as number[][] | undefined) ?? null;
+  if (!dims) return null;
+  const prod = (a: number[]) => a.reduce((x, y) => x * y, 1);
+  if (name === "aten::addmm" && dims[1]?.length === 2 && dims[2]?.length === 2) {
+    const [m, k] = dims[1], n = dims[2][1];
+    return { flops: 2 * m * n * k, bytes: 4 * (m * k + k * n + m * n) };
+  }
+  if (name === "aten::mm" && dims[0]?.length === 2 && dims[1]?.length === 2) {
+    const [m, k] = dims[0], n = dims[1][1];
+    return { flops: 2 * m * n * k, bytes: 4 * (m * k + k * n + m * n) };
+  }
+  if (name === "aten::bmm" && dims[0]?.length === 3) {
+    const [b, m, k] = dims[0], n = dims[1][2];
+    return { flops: 2 * b * m * n * k, bytes: 4 * b * (m * k + k * n + m * n) };
+  }
+  if (name.startsWith("aten::_scaled_dot_product_flash_attention_for_cpu") && dims[0]?.length === 4) {
+    const [b, h, t, d] = dims[0];
+    const f = 4 * b * h * t * t * d * (name.endsWith("backward") ? 2.5 : 1);
+    return { flops: f, bytes: 4 * 4 * prod(dims[0]) };
+  }
+  return null;
+}
+
+/* trace view ------------------------------------------------------------------------------------------------- */
+
+const LANE = 11;
+const GAP = 4;
+const HEAD = 14;
+const LEFT = 64;
+
+export class TraceView extends AxCanvas {
+  private rows: { lane: Lane | null; y: number; h: number; label?: string; rank?: number }[] = [];
+  private scrollY0 = 0;
+  private drag: { x: number; v: [number, number]; moved: boolean } | null = null;
+  private hit: { r: number; t: number; i: number } | null = null;
+  private collapsed = new Set<number>();
+  private contentH = 0;
+
+  protected setup() {
+    this.tabIndex = 0;
+    hub.addEventListener("change", () => this.invalidate());
+    hub.addEventListener("focus", (e) => this.revealId((e as CustomEvent<string>).detail));
+    hub.anchor((id) => this.anchorOf(id));
+    this.cv.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) this.zoom(Math.exp(e.deltaY * 0.004), this.timeAt(e.offsetX));
+      else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) this.pan((e.deltaX || e.deltaY) / this.w);
+      else {
+        const max = Math.max(0, this.contentH - this.h + 8);
+        this.scrollY0 = Math.max(0, Math.min(max, this.scrollY0 + e.deltaY));
+        this.invalidate();
+      }
+    }, { passive: false });
+    this.cv.addEventListener("pointerdown", (e) => {
+      this.focus({ preventScroll: true });
+      this.drag = { x: e.clientX, v: [...perf.view] as [number, number], moved: false };
+      this.cv.setPointerCapture(e.pointerId);
+    });
+    this.cv.addEventListener("pointermove", (e) => {
+      if (this.drag) {
+        const dx = e.clientX - this.drag.x;
+        if (Math.abs(dx) > 3) this.drag.moved = true;
+        const k = (this.drag.v[1] - this.drag.v[0]) / (this.w - LEFT);
+        perf.view = this.clampView([this.drag.v[0] - dx * k, this.drag.v[1] - dx * k]);
+        this.invalidate();
+        this.dispatchEvent(new Event("view"));
+        return;
+      }
+      const h = this.hitAt(this.hover!.x, this.hover!.y);
+      const was = this.hit;
+      this.hit = h;
+      if ((h && (!was || was.i !== h.i || was.t !== h.t || was.r !== h.r)) || (!h && was)) {
+        hub.setHover(h ? `op:${perf.t!.names[slice(h.r, h.t, h.i)[3]]}` : null);
+        this.invalidate();
+      }
+    });
+    this.cv.addEventListener("pointerup", (e) => {
+      const d = this.drag;
+      this.drag = null;
+      if (d && !d.moved) {
+        const h = this.hitAt(e.offsetX, e.offsetY);
+        const row = this.rows.find((r) => r.label && e.offsetY >= r.y && e.offsetY < r.y + r.h);
+        if (row && row.rank != null && e.offsetX < LEFT) {
+          this.collapsed.has(row.rank) ? this.collapsed.delete(row.rank) : this.collapsed.add(row.rank);
+          this.layout();
+          this.invalidate();
+          return;
+        }
+        perf.sel = h;
+        hub.select(h ? [ID(h.r, h.t, h.i)] : []);
+        this.dispatchEvent(new Event("pick"));
+      }
+    });
+    this.cv.addEventListener("pointerleave", () => {
+      this.hit = null;
+      hub.setHover(null);
+    });
+    this.addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      const mid = (perf.view[0] + perf.view[1]) / 2;
+      if (k === "w") this.zoom(0.8, mid);
+      else if (k === "s") this.zoom(1.25, mid);
+      else if (k === "a") this.pan(-0.1);
+      else if (k === "d") this.pan(0.1);
+      else if (k === "f" && perf.sel) this.frameSlice(perf.sel);
+      else if (k === "0") this.setView(perf.span);
+      else return;
+      e.preventDefault();
+    });
+  }
+
+  setView(v: [number, number]) {
+    perf.view = this.clampView(v);
+    this.invalidate();
+    this.dispatchEvent(new Event("view"));
+  }
+
+  frameSlice(s: { r: number; t: number; i: number }) {
+    const x = slice(s.r, s.t, s.i);
+    const pad = Math.max(x[1] * 0.6, 20);
+    this.setView([x[0] - pad, x[0] + x[1] + pad]);
+  }
+
+  private revealId(id: string) {
+    if (!id.startsWith("slice:")) return;
+    const [r, t, i] = id.slice(6).split(":").map(Number);
+    const x = slice(r, t, i);
+    if (x[0] < perf.view[0] || x[0] + x[1] > perf.view[1]) this.frameSlice({ r, t, i });
+  }
+
+  private clampView([a, b]: [number, number]): [number, number] {
+    const [lo, hi] = perf.span;
+    const w = Math.min(hi - lo, Math.max(5, b - a));
+    a = Math.max(lo, Math.min(hi - w, a));
+    return [a, a + w];
+  }
+
+  private zoom(k: number, at: number) {
+    const [a, b] = perf.view;
+    this.setView([at - (at - a) * k, at + (b - at) * k]);
+  }
+
+  private pan(f: number) {
+    const [a, b] = perf.view;
+    const d = (b - a) * f;
+    this.setView([a + d, b + d]);
+  }
+
+  private x(t: number) {
+    const [a, b] = perf.view;
+    return LEFT + ((t - a) / (b - a)) * (this.w - LEFT - 4);
+  }
+
+  private timeAt(px: number) {
+    const [a, b] = perf.view;
+    return a + ((px - LEFT) / (this.w - LEFT - 4)) * (b - a);
+  }
+
+  protected layout() {
+    const t = perf.t;
+    if (!t) return;
+    this.rows = [];
+    let y = 18;
+    t.ranks.forEach((rk, r) => {
+      this.rows.push({ lane: null, y, h: HEAD, label: `R${r}`, rank: r });
+      y += HEAD;
+      if (this.collapsed.has(r)) {
+        y += GAP;
+        return;
+      }
+      for (const lane of perf.lanes) {
+        if (lane.rank !== r) continue;
+        if (lane.thread > 0 && lane.idx.length === 0) continue;
+        const h = lane.thread === 0 && lane.depth >= 4 ? 7 : LANE;
+        this.rows.push({ lane, y, h });
+        y += h;
+      }
+      y += GAP;
+    });
+    this.contentH = y;
+  }
+
+  private hitAt(px: number, py: number) {
+    if (px < LEFT) return null;
+    const row = this.rows.find((r) => r.lane && py >= r.y - this.scrollY0 && py < r.y - this.scrollY0 + r.h);
+    if (!row?.lane) return null;
+    const lane = row.lane;
+    const th = perf.t!.ranks[lane.rank].threads[lane.thread];
+    const tm = this.timeAt(px);
+    const tol = ((perf.view[1] - perf.view[0]) / (this.w - LEFT)) * 2;
+    const lo = this.first(lane, tm - tol);
+    for (let k = lo; k < lane.idx.length; k++) {
+      const s = th.slices[lane.idx[k]];
+      if (s[0] > tm + tol) break;
+      if (s[0] - tol <= tm && s[0] + s[1] + tol >= tm) return { r: lane.rank, t: lane.thread, i: lane.idx[k] };
+    }
+    return null;
+  }
+
+  private first(lane: Lane, t: number) {
+    const th = perf.t!.ranks[lane.rank].threads[lane.thread];
+    let lo = 0, hi = lane.idx.length;
+    const target = t - lane.maxDur;
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (th.slices[lane.idx[m]][0] < target) lo = m + 1;
+      else hi = m;
+    }
+    return lo;
+  }
+
+  private anchorOf(id: string) {
+    if (!perf.t || !this.isConnected) return null;
+    const rc = this.cv.getBoundingClientRect();
+    let p: { x: number; y: number } | null = null;
+    if (id.startsWith("slice:")) {
+      const [r, t, i] = id.slice(6).split(":").map(Number);
+      const s = slice(r, t, i);
+      const row = this.rows.find((x) => x.lane && x.lane.rank === r && x.lane.thread === t && x.lane.depth === s[2]);
+      if (!row) return null;
+      const x0 = Math.max(LEFT, this.x(s[0])), x1 = Math.min(this.w, this.x(s[0] + s[1]));
+      if (x1 < LEFT || x0 > this.w) return null;
+      p = { x: rc.left + (x0 + x1) / 2, y: rc.top + row.y - this.scrollY0 + row.h / 2 };
+    } else if (id.startsWith("rank:")) {
+      const row = this.rows.find((x) => x.label && x.rank === Number(id.slice(5)));
+      if (row) p = { x: rc.left + LEFT - 4, y: rc.top + row.y - this.scrollY0 + row.h / 2 };
+    }
+    return p && within(this, p) ? p : null;
+  }
+
+  protected draw(th: Theme) {
+    const t = perf.t;
+    if (!t) return;
+    if (!this.rows.length) this.layout();
+    const g = this.g;
+    const [va, vb] = perf.view;
+    const span = vb - va;
+    const pxPer = (this.w - LEFT - 4) / span;
+
+    const tick = niceStep(span / 8);
+    g.save();
+    g.beginPath();
+    g.rect(LEFT, 0, this.w - LEFT, this.h);
+    g.clip();
+    for (let k = Math.ceil(va / tick) * tick; k < vb; k += tick) {
+      const x = this.x(k);
+      this.hair(x, 12, x, this.h, th.line, 0.5);
+      this.label(k - perf.span[0] === 0 ? "0" : fmtTime(k - perf.span[0]), x + 3, 6, alpha(th.text, 0.5), 7.5);
+    }
+    g.restore();
+
+    const lit = new Set<string>();
+    for (const id of hub.selection) lit.add(id);
+    const hoverOp = hub.hover?.startsWith("op:") ? hub.hover.slice(3) : null;
+    const inspect = new Set(hub.inspect?.evidence ?? []);
+
+    for (const row of this.rows) {
+      const y = row.y - this.scrollY0;
+      if (y > this.h || y + row.h < 14) continue;
+      if (row.label) {
+        const r = row.rank!;
+        const rLit = hub.isLit(`rank:${r}`);
+        g.fillStyle = alpha(th.band, 0.55);
+        g.fillRect(0, y, this.w, row.h - 1);
+        this.label(`${this.collapsed.has(r) ? "▸" : "▾"} RANK ${r}`, 4, y + row.h / 2, rLit ? th.accent : th.text, 8.5, "left", 1, false, 600);
+        this.label(`PID ${t.ranks[r].pid}`, LEFT + 4, y + row.h / 2, alpha(th.text, 0.4), 7.5);
+        continue;
+      }
+      const lane = row.lane!;
+      if (lane.depth === 0) this.label(lane.thread === 0 ? "MAIN" : t.ranks[lane.rank].threads[lane.thread].name.toUpperCase(), 10, y + row.h / 2, alpha(th.text, 0.55), 7.5);
+      else if (lane.thread === 0) this.label(`d${lane.depth}`, 40, y + row.h / 2, alpha(th.text, 0.3), 7);
+      const slices = t.ranks[lane.rank].threads[lane.thread].slices;
+      const start = this.first(lane, va);
+      let mergeX = -1, mergeEnd = -1, mergeCls = "";
+      const flush = () => {
+        if (mergeX < 0) return;
+        g.fillStyle = alpha(th[CLS_TONE[mergeCls]] as string, 0.35);
+        g.fillRect(mergeX, y + 1, Math.max(1, mergeEnd - mergeX), row.h - 2);
+        mergeX = -1;
+      };
+      for (let k = start; k < lane.idx.length; k++) {
+        const i = lane.idx[k];
+        const s = slices[i];
+        if (s[0] > vb) break;
+        if (s[0] + s[1] < va) continue;
+        const x0 = Math.max(LEFT, this.x(s[0]));
+        const x1 = Math.min(this.w, this.x(s[0] + s[1]));
+        const name = t.names[s[3]];
+        const cls = classOf(name);
+        if (x1 - x0 < 1.2) {
+          if (mergeX >= 0 && x0 - mergeEnd < 1) mergeEnd = Math.max(mergeEnd, x1);
+          else (flush(), (mergeX = x0), (mergeEnd = x1), (mergeCls = cls));
+          continue;
+        }
+        flush();
+        const id = ID(lane.rank, lane.thread, i);
+        const on = lit.has(id) || inspect.has(id);
+        const opLit = hoverOp === name;
+        const tone = th[CLS_TONE[cls]] as string;
+        const a = cls === "mem" || cls === "other" ? 0.22 : s[5] ? 0.38 : 0.5;
+        g.fillStyle = alpha(tone, on || opLit ? Math.min(1, a + 0.35) : a);
+        g.fillRect(x0, y + 1, x1 - x0 - 0.5, row.h - 2);
+        g.fillStyle = alpha(tone, 0.9);
+        g.fillRect(x0, y + 1, x1 - x0 - 0.5, 1);
+        if (on) {
+          g.strokeStyle = inspect.has(id) ? (hub.inspect?.severity === "alert" ? th.alert : th.warn) : th.text;
+          g.lineWidth = 1;
+          g.strokeRect(x0 + 0.5, y + 0.5, x1 - x0 - 1, row.h - 1);
+        }
+        if (x1 - x0 > 34 && row.h >= LANE) {
+          g.save();
+          g.beginPath();
+          g.rect(x0, y, x1 - x0 - 2, row.h);
+          g.clip();
+          const short = name.replace(/^aten::/, "").replace(/^autograd::engine::evaluate_function: /, "⟵ ");
+          this.label(`${short}${x1 - x0 > 110 ? "  " + fmtTime(s[1]) : ""}`, x0 + 3, y + row.h / 2 + 0.5, cls === "mem" ? alpha(th.text, 0.6) : th.text, 7.5);
+          g.restore();
+        }
+      }
+      flush();
+    }
+
+    if (perf.sel) this.drawRelations(th, pxPer);
+
+    if (this.hit && this.hover) {
+      const s = slice(this.hit.r, this.hit.t, this.hit.i);
+      const name = t.names[s[3]];
+      const sf = perf.self[this.hit.r][this.hit.t][this.hit.i];
+      const lines = [name, `${fmtTime(s[1])}  SELF ${fmtTime(Math.max(0, sf))}  R${this.hit.r} d${s[2]}`];
+      const a = s[4] >= 0 ? t.args[s[4]] : undefined;
+      const wk = work(name, a);
+      if (a?.["Input Dims"]) lines.push(`IN ${JSON.stringify(a["Input Dims"]).slice(0, 60)}`);
+      if (wk) lines.push(`${fmt(wk.flops / 1e6, 1)} MFLOP  ${fmt(wk.flops / (s[1] * 1e-6) / 1e9, 1)} GFLOP/S`);
+      this.font(8);
+      const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 12;
+      let bx = this.hover.x + 12, by = this.hover.y + 12;
+      if (bx + w > this.w) bx = this.hover.x - w - 8;
+      if (by + lines.length * 11 + 6 > this.h) by = this.hover.y - lines.length * 11 - 10;
+      g.fillStyle = alpha(th.void, 0.95);
+      g.fillRect(bx, by, w, lines.length * 11 + 6);
+      g.strokeStyle = alpha(th.accent, 0.6);
+      g.strokeRect(bx + 0.5, by + 0.5, w - 1, lines.length * 11 + 5);
+      lines.forEach((l, k) => this.label(l, bx + 6, by + 8 + k * 11, k ? alpha(th.text, 0.75) : th.text, 8));
+    }
+    this.dispatchEvent(new CustomEvent("readout", { detail: `${fmtTime(span)} VIEW · ${fmt(pxPer * 1000, pxPer < 0.01 ? 3 : 1)} PX/MS` }));
+    if (this.contentH > this.h) {
+      const k = this.h / this.contentH;
+      const max = this.contentH - this.h + 8;
+      g.fillStyle = alpha(th.text, 0.18);
+      g.fillRect(this.w - 3, 14 + (this.scrollY0 / max) * (this.h - 14) * (1 - k), 2, (this.h - 14) * k);
+    }
+  }
+
+  /** Flow arrows from the selected slice: forward to backward pairs, and the same collective on the other ranks. */
+  private drawRelations(th: Theme, _px: number) {
+    const t = perf.t!;
+    const g = this.g;
+    const sel = perf.sel!;
+    const s = slice(sel.r, sel.t, sel.i);
+    const name = t.names[s[3]];
+    const rowY = (r: number, ti: number, depth: number) => {
+      const row = this.rows.find((x) => x.lane && x.lane.rank === r && x.lane.thread === ti && x.lane.depth === depth);
+      return row ? row.y - this.scrollY0 + row.h / 2 : null;
+    };
+    const y0 = rowY(sel.r, sel.t, s[2]);
+    if (y0 == null) return;
+    for (const f of t.ranks[sel.r].flows) {
+      if (f[0] < s[0] || f[0] > s[0] + s[1] || f[1] !== sel.t) continue;
+      const tgt = t.ranks[sel.r].threads[f[3]].slices;
+      let best = -1;
+      for (let k = 0; k < tgt.length; k++) if (tgt[k][0] <= f[2] && tgt[k][0] + tgt[k][1] >= f[2]) best = k;
+      if (best < 0) continue;
+      const y1 = rowY(sel.r, f[3], tgt[best][2]);
+      if (y1 == null) continue;
+      const xa = this.x(f[0]), xb = this.x(f[2]);
+      g.strokeStyle = alpha(th.s2, 0.85);
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(xa, y0);
+      g.bezierCurveTo(xa + 40, y0 - 24, xb - 40, y1 - 24, xb, y1);
+      g.stroke();
+      g.fillStyle = th.s2;
+      g.fillRect(xb - 2, y1 - 2, 4, 4);
+    }
+    const m = /^allreduce:bucket(\d+)$/.exec(name);
+    if (m) {
+      for (let r = 0; r < t.ranks.length; r++) {
+        if (r === sel.r) continue;
+        const main = t.ranks[r].threads[0].slices;
+        let best = -1, bd = Infinity;
+        main.forEach((x, k) => {
+          if (t.names[x[3]] === name && Math.abs(x[0] + x[1] - (s[0] + s[1])) < bd) (bd = Math.abs(x[0] + x[1] - (s[0] + s[1]))), (best = k);
+        });
+        if (best < 0) continue;
+        const o = main[best];
+        const y1 = rowY(r, 0, o[2]);
+        if (y1 == null) continue;
+        const xa = this.x(s[0] + s[1]), xb = this.x(o[0] + o[1]);
+        g.setLineDash([2, 2]);
+        g.strokeStyle = alpha(th.s2, 0.9);
+        g.beginPath();
+        g.moveTo(xa, y0);
+        g.lineTo(xa, (y0 + y1) / 2);
+        g.lineTo(xb, (y0 + y1) / 2);
+        g.lineTo(xb, y1);
+        g.stroke();
+        g.setLineDash([]);
+        this.label(`Δ${fmtTime(Math.abs(o[0] - s[0]))} START`, xb + 4, y1 - 7, th.s2, 7.5);
+      }
+    }
+  }
+}
+
+function niceStep(x: number) {
+  const p = Math.pow(10, Math.floor(Math.log10(x)));
+  const k = x / p;
+  return (k < 1.5 ? 1 : k < 3.5 ? 2 : k < 7.5 ? 5 : 10) * p;
+}
+
+export function fmtTime(us: number) {
+  if (us >= 1e6) return `${(us / 1e6).toFixed(2)}s`;
+  if (us >= 1000) return `${(us / 1000).toFixed(us >= 1e5 ? 0 : us >= 1e4 ? 1 : 2)}ms`;
+  return `${us.toFixed(us >= 100 ? 0 : 1)}µs`;
+}
+
+/* overview strip with the visible window --------------------------------------------------------------------- */
+
+export class TraceOverview extends AxCanvas {
+  private dens: Float32Array[] = [];
+  onView: (v: [number, number]) => void = () => {};
+
+  protected setup() {
+    hub.addEventListener("change", () => this.invalidate());
+    const set = (e: PointerEvent) => {
+      const [lo, hi] = perf.span;
+      const t = lo + ((e.offsetX - LEFT) / (this.w - LEFT - 4)) * (hi - lo);
+      const w = perf.view[1] - perf.view[0];
+      this.onView([t - w / 2, t + w / 2]);
+    };
+    this.cv.addEventListener("pointerdown", (e) => {
+      this.cv.setPointerCapture(e.pointerId);
+      set(e);
+      const mv = (ev: PointerEvent) => set(ev);
+      this.cv.addEventListener("pointermove", mv);
+      this.cv.addEventListener("pointerup", () => this.cv.removeEventListener("pointermove", mv), { once: true });
+    });
+  }
+
+  protected layout() {
+    const t = perf.t;
+    if (!t) return;
+    const n = Math.max(1, this.w - LEFT - 4);
+    const [lo, hi] = perf.span;
+    this.dens = t.ranks.map((rk) => {
+      const d = new Float32Array(n * 6);
+      for (const s of rk.threads[0].slices) {
+        if (s[2] !== 0 && !(s[2] === 1 && s[5])) continue;
+        const cls = classOf(t.names[s[3]]);
+        const c = ["data", "fwd", "bwd", "ar", "opt", "other"].indexOf(cls);
+        const a = Math.floor(((s[0] - lo) / (hi - lo)) * n), b = Math.ceil(((s[0] + s[1] - lo) / (hi - lo)) * n);
+        for (let x = Math.max(0, a); x < Math.min(n, b); x++) d[x * 6 + (c < 0 ? 5 : c)] = 1;
+      }
+      for (const th of rk.threads.slice(1))
+        for (const s of th.slices) {
+          if (!t.names[s[3]].startsWith("gloo:barrier")) continue;
+          const a = Math.floor(((s[0] - lo) / (hi - lo)) * n), b = Math.ceil(((s[0] + s[1] - lo) / (hi - lo)) * n);
+          for (let x = Math.max(0, a); x < Math.min(n, b); x++) d[x * 6 + 5] = 2;
+        }
+      return d;
+    });
+  }
+
+  protected draw(th: Theme) {
+    const t = perf.t;
+    if (!t || !this.dens.length) return;
+    const g = this.g;
+    const n = this.w - LEFT - 4;
+    const rh = (this.h - 4) / t.ranks.length;
+    const tones = [th.s4, th.s1, th.accent, th.s2, th.s3];
+    this.dens.forEach((d, r) => {
+      const y = 2 + r * rh;
+      this.label(`R${r}`, 4, y + rh / 2, alpha(th.text, 0.6), 7.5);
+      for (let x = 0; x < n; x++) {
+        let c = -1;
+        for (let k = 0; k < 5; k++) if (d[x * 6 + k]) c = k;
+        if (d[x * 6 + 5] === 2) {
+          g.fillStyle = alpha(th.alert, 0.5);
+          g.fillRect(LEFT + x, y + 1, 1, rh - 2);
+        } else if (c >= 0) {
+          g.fillStyle = alpha(tones[c], 0.55);
+          g.fillRect(LEFT + x, y + 1, 1, rh - 2);
+        } else if (d[x * 6 + 5]) {
+          g.fillStyle = alpha(th.text, 0.15);
+          g.fillRect(LEFT + x, y + 1, 1, rh - 2);
+        }
+      }
+    });
+    const [lo, hi] = perf.span;
+    const a = LEFT + ((perf.view[0] - lo) / (hi - lo)) * n, b = LEFT + ((perf.view[1] - lo) / (hi - lo)) * n;
+    g.fillStyle = alpha(th.accent, 0.08);
+    g.fillRect(a, 0, Math.max(2, b - a), this.h);
+    g.strokeStyle = th.accent;
+    g.strokeRect(a + 0.5, 0.5, Math.max(2, b - a - 1), this.h - 1);
+  }
+}
+
+/* roofline --------------------------------------------------------------------------------------------------- */
+
+interface Pt { name: string; shape: string; ai: number; gf: number; n: number; mean: number; flops: number; bytes: number; ids: string[] }
+
+export class Roofline extends AxCanvas {
+  pts: Pt[] = [];
+  private pad = { l: 34, r: 10, t: 10, b: 18 };
+
+  protected setup() {
+    hub.addEventListener("change", () => this.invalidate());
+    hub.anchor((id) => {
+      if (!id.startsWith("roof:") || !this.isConnected) return null;
+      const p = this.pts.find((x) => `roof:${x.name}:${x.shape}` === id);
+      if (!p) return null;
+      const rc = this.cv.getBoundingClientRect();
+      const q = { x: rc.left + this.X(p.ai), y: rc.top + this.Y(p.gf) };
+      return within(this, q) ? q : null;
+    });
+    this.cv.addEventListener("click", () => {
+      const p = this.nearest();
+      if (p) hub.select(p.ids.slice(0, 1));
+      if (p) this.dispatchEvent(new CustomEvent("pick", { detail: p.ids[0] }));
+    });
+  }
+
+  private X(ai: number) {
+    return this.pad.l + ((Math.log10(ai) + 0.5) / 3.5) * (this.w - this.pad.l - this.pad.r);
+  }
+
+  private Y(gf: number) {
+    return this.h - this.pad.b - ((Math.log10(gf) - 0) / 3.5) * (this.h - this.pad.t - this.pad.b);
+  }
+
+  private nearest() {
+    if (!this.hover) return null;
+    let best: Pt | null = null, bd = 12;
+    for (const p of this.pts) {
+      const d = Math.hypot(this.X(p.ai) - this.hover.x, this.Y(p.gf) - this.hover.y);
+      if (d < bd) (bd = d), (best = p);
+    }
+    return best;
+  }
+
+  protected draw(th: Theme) {
+    const g = this.g;
+    const L = this.pad.l, R = this.w - this.pad.r, T = this.pad.t, B = this.h - this.pad.b;
+    for (let e = 0; e <= 3; e++) {
+      const y = this.Y(10 ** e);
+      this.hair(L, y, R, y, th.line, 0.6, [2, 3]);
+      this.label(["1G", "10G", "100G", "1T"][e], L - 4, y, alpha(th.text, 0.45), 7.5, "right");
+    }
+    for (let e = 0; e <= 3; e++) {
+      const x = this.X(10 ** e);
+      this.hair(x, T, x, B, th.line, 0.6, [2, 3]);
+      this.label(String(10 ** e), x, B + 8, alpha(th.text, 0.45), 7.5, "center");
+    }
+    this.label("FLOP/BYTE", R, B + 8, alpha(th.text, 0.35), 7, "right");
+    this.label("FLOP/S", L - 30, T - 3, alpha(th.text, 0.35), 7);
+    const roof = new Path2D();
+    const ridge = M1PRO.flops / M1PRO.bw;
+    roof.moveTo(this.X(0.32), this.Y((0.32 * M1PRO.bw) / 1e9));
+    roof.lineTo(this.X(ridge), this.Y(M1PRO.flops / 1e9));
+    roof.lineTo(R, this.Y(M1PRO.flops / 1e9));
+    this.line(roof, th.warn, 1.2, 0.85);
+    this.label(`${M1PRO.label} 1.5 TF ASSUMED · 200 GB/S`, R - 2, this.Y(M1PRO.flops / 1e9) - 7, alpha(th.warn, 0.85), 7, "right");
+    const hov = this.nearest();
+    for (const p of this.pts) {
+      const x = this.X(p.ai), y = this.Y(p.gf);
+      const on = hub.isLit(`roof:${p.name}:${p.shape}`) || p.ids.some((id) => hub.isLit(id));
+      const tone = p.name.includes("scaled_dot") ? th.s2 : th.s1;
+      const r = 1.6 + Math.min(4, Math.log10(p.n + 1) * 1.4);
+      g.fillStyle = alpha(tone, on ? 0.95 : 0.55);
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+      if (on || p === hov) {
+        g.strokeStyle = th.text;
+        g.beginPath();
+        g.arc(x, y, r + 2.5, 0, Math.PI * 2);
+        g.stroke();
+      }
+    }
+    if (hov) {
+      const lines = [`${hov.name.replace("aten::", "")} ${hov.shape}`, `${fmt(hov.gf, 1)} GFLOP/S · AI ${hov.ai.toFixed(1)} · ${hov.n}×`, `${Math.round((hov.gf * 1e9) / Math.min(M1PRO.flops, hov.ai * M1PRO.bw) * 100)}% OF ROOF`];
+      this.font(8);
+      const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 10;
+      const bx = Math.min(R - w, this.X(hov.ai) + 8), by = Math.max(T, this.Y(hov.gf) - 40);
+      g.fillStyle = alpha(th.void, 0.95);
+      g.fillRect(bx, by, w, 38);
+      lines.forEach((l, k) => this.label(l, bx + 5, by + 7 + k * 11, k ? alpha(th.text, 0.7) : th.text, 8));
+    }
+  }
+}
+
+function roofPoints(): Pt[] {
+  const t = perf.t!;
+  const m = new Map<string, Pt>();
+  t.ranks.forEach((rk, r) =>
+    rk.threads.forEach((thd, ti) =>
+      thd.slices.forEach((s, i) => {
+        const name = t.names[s[3]];
+        const a = s[4] >= 0 ? t.args[s[4]] : undefined;
+        const w = work(name, a);
+        if (!w || s[1] < 2) return;
+        const shape = JSON.stringify((a!["Input Dims"] as number[][]).filter((x) => x.length)).replace(/"/g, "");
+        const k = `${name}|${shape}`;
+        const p = m.get(k) ?? { name, shape, ai: w.flops / w.bytes, gf: 0, n: 0, mean: 0, flops: w.flops, bytes: w.bytes, ids: [] };
+        p.n++;
+        p.mean += s[1];
+        if (p.ids.length < 6) p.ids.push(ID(r, ti, i));
+        m.set(k, p);
+      }),
+    ),
+  );
+  return [...m.values()].map((p) => ((p.mean /= p.n), (p.gf = p.flops / (p.mean * 1e-6) / 1e9), p));
+}
+
+/* analyst jobs ----------------------------------------------------------------------------------------------- */
+
+function perfJobs(roof: Pt[]): Job[] {
+  const t = perf.t!;
+  const N = t.names;
+  const jobs: Job[] = [];
+
+  jobs.push({
+    id: "late", label: "Collective arrival skew", reads: "allreduce:bucket0 ×4 › start Δ › backward end", min: 1.2,
+    run: function* () {
+      const out: Finding[] = [];
+      const per: { r: number; i: number; s: Slice }[][] = t.ranks.map((rk, r) => rk.threads[0].slices.map((s, i) => ({ r, i, s })).filter((x) => N[x.s[3]] === "allreduce:bucket0"));
+      const steps = Math.min(...per.map((p) => p.length));
+      const late: Record<number, number[]> = {};
+      const ev: string[] = [];
+      for (let k = 0; k < steps; k++) {
+        const starts = per.map((p) => p[k].s[0]);
+        const lastR = starts.indexOf(Math.max(...starts));
+        const others = starts.filter((_, r) => r !== lastR);
+        (late[lastR] ??= []).push(Math.max(...starts) - Math.min(...others));
+        per.forEach((p, r) => r !== lastR && ev.push(ID(r, 0, p[k].i)));
+        const data = t.ranks[lastR].threads[0].slices.findIndex((s) => N[s[3]] === "data" && s[0] < per[lastR][k].s[0] && s[0] > per[lastR][k].s[0] - 4e5);
+        if (data >= 0) ev.push(ID(lastR, 0, data));
+        yield (k + 1) / steps;
+      }
+      for (const [r, ds] of Object.entries(late)) {
+        if (ds.length < 2) continue;
+        const mean = ds.reduce((a, b) => a + b, 0) / ds.length;
+        if (mean < 5000) continue;
+        out.push({
+          id: `late:${r}`, job: "late", severity: "alert", confidence: 0.93, title: `Rank ${r} gates every all-reduce`, metric: `+${fmtTime(mean)}`,
+          detail: `In ${ds.length} of ${steps} profiled steps rank ${r} reaches bucket 0 last, ${fmtTime(mean)} after the first rank. Its data slice accounts for the gap, and ranks ${[0, 1, 2, 3].filter((x) => x !== Number(r)).join(", ")} spend the time blocked in gloo:all_reduce.`,
+          evidence: [`rank:${r}`, ...ev.slice(0, 14)], focus: ev[0],
+        });
+      }
+      return out;
+    },
+  });
+
+  jobs.push({
+    id: "barrier", label: "Barrier stalls", reads: "gloo:barrier › duration › rank 0 main thread", min: 0.9,
+    run: function* () {
+      const out: Finding[] = [];
+      const long: { r: number; t: number; i: number; s: Slice }[] = [];
+      t.ranks.forEach((rk, r) => rk.threads.forEach((thd, ti) => thd.slices.forEach((s, i) => N[s[3]] === "gloo:barrier" && s[1] > 50000 && long.push({ r, t: ti, i, s }))));
+      yield 0.6;
+      if (!long.length) return out;
+      const a = Math.min(...long.map((x) => x.s[0])), b = Math.max(...long.map((x) => x.s[0] + x.s[1]));
+      const r0 = t.ranks[0].threads[0].slices;
+      let busy = 0, n = 0;
+      r0.forEach((s) => s[2] === 0 && s[0] >= a && s[0] < b && ((busy += s[1]), n++));
+      out.push({
+        id: "barrier", job: "barrier", severity: "warn", confidence: 0.88, title: "Eval on rank 0 stalls the job", metric: fmtTime(b - a),
+        detail: `Ranks ${[...new Set(long.map((x) => x.r))].join(", ")} wait ${fmtTime(b - a)} at a gloo barrier while rank 0 runs ${n} top-level ops (${fmtTime(busy)} busy): the eval forward pass and sample generation at step 1400. Running eval on all ranks or asynchronously would recover it.`,
+        evidence: long.map((x) => ID(x.r, x.t, x.i)), focus: ID(long[0].r, long[0].t, long[0].i),
+      });
+      return out;
+    },
+  });
+
+  jobs.push({
+    id: "hot", label: "Self-time ranking", reads: "slices › self time › group by op", min: 0.8,
+    run: function* () {
+      yield 0.5;
+      const top = perf.ops.slice(0, 5);
+      const share = top.reduce((a, b) => a + b.share, 0);
+      return [{
+        id: "hot", job: "hot", severity: "info", confidence: 0.95, title: "Five ops hold most self time", metric: `${Math.round(share * 100)}%`,
+        detail: top.map((o) => `${o.name.replace("aten::", "")} ${Math.round(o.share * 100)}%`).join(" · ") + ".",
+        evidence: top.map((o) => `op:${o.name}`),
+      }];
+    },
+  });
+
+  jobs.push({
+    id: "tiny", label: "Dispatch overhead", reads: "slices < 10 µs › count › sum", min: 0.8,
+    run: function* () {
+      let n = 0, sum = 0, all = 0;
+      t.ranks.forEach((rk) => rk.threads[0].slices.forEach((s) => {
+        if (s[5]) return;
+        all++;
+        if (s[1] < 10 && s[2] >= 1) (n++), (sum += s[1]);
+      }));
+      yield 0.7;
+      const names = perf.ops.filter((o) => o.mean < 10 && o.calls > 200).slice(0, 4);
+      return [{
+        id: "tiny", job: "tiny", severity: "info", confidence: 0.8, title: "Many sub-10 µs ops", metric: `${fmt(n)}`,
+        detail: `${fmt(n)} of ${fmt(all)} op slices run under 10 µs, ${fmtTime(sum)} in total. Most are ${names.map((o) => o.name.replace("aten::", "")).join(", ")}. On a GPU each would be a kernel launch; fusing the optimizer and the elementwise tail would remove most of them.`,
+        evidence: names.map((o) => `op:${o.name}`),
+      }];
+    },
+  });
+
+  jobs.push({
+    id: "bw", label: "All-reduce bandwidth", reads: "bucket bytes › gloo:all_reduce › ring 2(n−1)/n", min: 1,
+    run: function* () {
+      const out: Finding[] = [];
+      const ds: number[] = [];
+      const ids: string[] = [];
+      t.ranks.forEach((rk, r) => rk.threads.forEach((thd, ti) => thd.slices.forEach((s, i) => {
+        if (N[s[3]] === "gloo:all_reduce" && s[1] < 8000) ds.push(s[1]), ids.push(ID(r, ti, i));
+      })));
+      yield 0.6;
+      ds.sort((a, b) => a - b);
+      const med = ds[ds.length >> 1];
+      const bytes = (perf.buckets[1] ?? 296640) * 4;
+      const n = t.ranks.length;
+      const bus = (bytes * 2 * (n - 1)) / n / (med * 1e-6) / 1e9;
+      out.push({
+        id: "bw", job: "bw", severity: "info", confidence: 0.75, title: "Loopback all-reduce bandwidth", metric: `${bus.toFixed(2)} GB/s`,
+        detail: `A ${fmt(bytes / 1e6, 2)} MB bucket takes ${fmtTime(med)} in gloo over loopback when no rank is late, ${bus.toFixed(2)} GB/s bus bandwidth. NVLink on an H100 node moves about 450 GB/s, so this step would be ${Math.round(450 / bus)}× faster there.`,
+        evidence: ids.slice(0, 8),
+      });
+      return out;
+    },
+  });
+
+  jobs.push({
+    id: "gemm", label: "GEMM efficiency", reads: "addmm/mm/bmm › 2MNK FLOP › measured µs", min: 1,
+    run: function* () {
+      const g = roof.filter((p) => !p.name.includes("scaled"));
+      yield 0.5;
+      if (!g.length) return [];
+      const tot = g.reduce((a, p) => a + p.flops * p.n, 0), time = g.reduce((a, p) => a + p.mean * p.n, 0);
+      const gf = tot / (time * 1e-6) / 1e9;
+      const best = [...g].sort((a, b) => b.gf - a.gf)[0], worst = [...g].sort((a, b) => a.gf - b.gf)[0];
+      const h = (tot / Math.max(1, t.ranks.length)) / H100.tf32 + g.reduce((a, p) => a + p.n, 0) / t.ranks.length * H100.launch;
+      return [{
+        id: "gemm", job: "gemm", severity: "info", confidence: 0.7, title: "GEMMs run at a fraction of roof", metric: `${fmt(gf, 0)} GF/s`,
+        detail: `Across ${fmt(g.reduce((a, p) => a + p.n, 0))} GEMM calls the CPU sustains ${fmt(gf, 0)} GFLOP/s, ${Math.round((gf * 1e9 / M1PRO.flops) * 100)}% of the assumed 1.5 TFLOP/s. The best shape reaches ${fmt(best.gf, 0)}, the worst ${fmt(worst.gf, 1)}. Modeled on an H100 in TF32 the same work per rank takes ${fmtTime(h * 1e6)}, dominated by launch latency.`,
+        evidence: [`roof:${best.name}:${best.shape}`, `roof:${worst.name}:${worst.shape}`],
+      }];
+    },
+  });
+
+  return jobs;
+}
+
+/* page ------------------------------------------------------------------------------------------------------- */
+
+export async function loadPerf() {
+  if (perf.t) return;
+  const [t, tr] = await Promise.all([fetch("./data/trace.json").then((r) => r.json()), fetch("./data/train.json").then((r) => r.json())]);
+  perf.t = t;
+  perf.buckets = tr.meta.buckets;
+  prep(t);
+}
+
+export function definePerf() {
+  for (const [n, c] of [["pf-trace", TraceView], ["pf-overview", TraceOverview], ["pf-roof", Roofline]] as [string, CustomElementConstructor][])
+    if (!customElements.get(n)) customElements.define(n, c);
+}
+
+export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalyst) {
+  const t = perf.t!;
+  stage.innerHTML = `
+  <ax-split id="pf-main" dir="row" sizes="76,24">
+    <ax-split id="pf-left" dir="col" sizes="62,38">
+      <ax-panel code="P1" title="Trace" sub="Timeline" id="pf-trace-panel">
+        <ax-lineage slot="head" chain="torch.profiler ×4 › chrome trace › nest + self"></ax-lineage>
+        <span slot="meta" id="pf-readout"></span>
+        <pf-overview style="flex:0 0 34px"></pf-overview>
+        <pf-trace class="fill"></pf-trace>
+      </ax-panel>
+      <ax-split id="pf-bottom" dir="row" sizes="40,28,32">
+        <ax-panel code="P2" title="Ops" sub="Self time" foldable>
+          <ax-lineage slot="head" chain="cpu_op › self = dur − children › Σ ranks"></ax-lineage>
+          <ax-table id="pf-ops" class="fill"></ax-table>
+        </ax-panel>
+        <ax-panel code="P3" title="Slice" sub="Inspector" foldable stacked>
+          <div id="pf-detail" class="pf-detail"></div>
+        </ax-panel>
+        <ax-panel code="P4" title="Roofline" sub="Measured" foldable>
+          <ax-lineage slot="head" chain="input dims › 2MNK › µs"></ax-lineage>
+          <pf-roof class="fill"></pf-roof>
+        </ax-panel>
+      </ax-split>
+    </ax-split>
+    <ax-panel code="AN" title="Analyst" sub="Findings" id="pf-an"></ax-panel>
+  </ax-split>`;
+  (stage.querySelector("#pf-an") as any).body.append(analyst);
+  const span = perf.span[1] - perf.span[0];
+  ctx.innerHTML = "";
+  for (const [k, v] of [["TRACE", `steps ${t.meta.steps[0]}–${t.meta.steps[1] - 1}`], ["SPAN", fmtTime(span)], ["SLICES", fmt(t.ranks.reduce((a, r) => a + r.threads.reduce((b, x) => b + x.slices.length, 0), 0))], ["TORCH", t.meta.torch]]) {
+    const w = el("span");
+    w.append(el("span", "ctx-k", k + " "), el("span", "ctx-v", v));
+    ctx.append(w);
+  }
+
+  const view = stage.querySelector("pf-trace") as TraceView;
+  const over = stage.querySelector("pf-overview") as TraceOverview;
+  const roof = stage.querySelector("pf-roof") as Roofline;
+  over.onView = (v) => view.setView(v);
+  const readout = stage.querySelector("#pf-readout")!;
+  view.addEventListener("readout", (e) => (readout.textContent = (e as CustomEvent<string>).detail));
+  view.addEventListener("view", () => over.invalidate());
+  roof.pts = roofPoints();
+
+  const table = stage.querySelector("#pf-ops") as AxTable;
+  const cols: Column[] = [
+    { key: "name", label: "Op", type: "id" },
+    { key: "calls", label: "Calls", type: "num" },
+    { key: "selfMs", label: "Self", type: "num", decimals: 1, unit: "ms" },
+    { key: "meanUs", label: "Mean", type: "num", decimals: 1, unit: "µs" },
+    { key: "share", label: "Share", type: "seg", warn: 0.6, alert: 0.85 },
+  ];
+  table.columns = cols;
+  const rows = perf.ops.slice(0, 60).map((o) => ({ ...o, name: o.name.replace(/^autograd::engine::evaluate_function: /, "⟵ "), full: o.name, selfMs: o.self / 1000, meanUs: o.mean, share: Math.min(1, o.share * 4) }));
+  table.rows = rows;
+  table.addEventListener("select", (e) => {
+    const r = (e as CustomEvent).detail as (typeof rows)[number] | null;
+    if (r) hub.select([`op:${r.full}`]);
+  });
+  table.addEventListener("pointerover", (e) => {
+    const tr = (e.target as Element).closest("tr");
+    const i = tr ? (tr as HTMLTableRowElement).sectionRowIndex : -1;
+    const r = tr && tr.parentElement?.tagName === "TBODY" ? (table as any).view?.[i] : null;
+    hub.setHover(r ? `op:${r.full}` : null);
+  });
+  table.addEventListener("pointerleave", () => hub.setHover(null));
+  hub.anchor((id) => {
+    if (!id.startsWith("op:")) return null;
+    const idx = ((table as any).view as typeof rows | undefined)?.findIndex((r) => r.full === id.slice(3)) ?? -1;
+    if (idx < 0) return null;
+    const tr = table.querySelectorAll("tbody tr")[idx] as HTMLElement | undefined;
+    if (!tr) return null;
+    const rc = tr.getBoundingClientRect();
+    const p = { x: rc.left + 4, y: rc.top + rc.height / 2 };
+    return within(table, p) ? p : null;
+  });
+  hub.addEventListener("change", () => {
+    for (const [i, tr] of Array.from(table.querySelectorAll("tbody tr")).entries()) {
+      const r = (table as any).view?.[i];
+      (tr as HTMLElement).classList.toggle("is-lit", !!r && hub.isLit(`op:${r.full}`));
+    }
+  });
+
+  const detail = stage.querySelector("#pf-detail")!;
+  const showDetail = () => {
+    detail.replaceChildren();
+    const s0 = perf.sel;
+    if (!s0) {
+      const p = el("div", "pf-empty");
+      const top = perf.ops[0];
+      p.append(kvRow("TOP OP", top.name.replace("aten::", "")), kvRow("SELF", fmtTime(top.self)), kvRow("OPS", fmt(perf.ops.length)), kvRow("RANKS", String(t.ranks.length)));
+      detail.append(p);
+      return;
+    }
+    const s = slice(s0.r, s0.t, s0.i);
+    const name = t.names[s[3]];
+    const a = s[4] >= 0 ? t.args[s[4]] : undefined;
+    const w = work(name, a);
+    const head = el("div", "pf-name", name);
+    detail.append(head);
+    detail.append(
+      kvRow("RANK / THREAD", `R${s0.r} · ${t.ranks[s0.r].threads[s0.t].name.toUpperCase()}`),
+      kvRow("START", fmtTime(s[0] - perf.span[0])),
+      kvRow("DURATION", fmtTime(s[1])),
+      kvRow("SELF", fmtTime(Math.max(0, perf.self[s0.r][s0.t][s0.i]))),
+      kvRow("DEPTH", String(s[2])),
+    );
+    if (a?.["Input Dims"]) detail.append(kvRow("INPUT DIMS", JSON.stringify(a["Input Dims"]).replace(/"/g, "")));
+    if (a?.["Input type"]) detail.append(kvRow("DTYPE", (a["Input type"] as string[]).filter(Boolean).join(" ")));
+    if (w) {
+      detail.append(el("div", "pf-sep", "MEASURED · M1 PRO"), kvRow("WORK", `${fmt(w.flops / 1e6, 2)} MFLOP · ${fmt(w.bytes / 1e3, 1)} KB`), kvRow("ACHIEVED", `${fmt(w.flops / (s[1] * 1e-6) / 1e9, 1)} GFLOP/s`), kvRow("INTENSITY", `${(w.flops / w.bytes).toFixed(1)} FLOP/B`));
+      const hc = Math.max(w.flops / H100.tf32, w.bytes / H100.bw);
+      detail.append(el("div", "pf-sep is-model", "MODELED · H100 SXM TF32"), kvRow("BOUND", w.flops / H100.tf32 > w.bytes / H100.bw ? "compute" : "memory"), kvRow("KERNEL", fmtTime(hc * 1e6)), kvRow("+ LAUNCH", fmtTime((hc + H100.launch) * 1e6)), kvRow("SPEEDUP", `${fmt(s[1] / ((hc + H100.launch) * 1e6), 0)}×`));
+    }
+    const kids = t.ranks[s0.r].threads[s0.t].slices.filter((x) => x[0] >= s[0] && x[0] + x[1] <= s[0] + s[1] && x[2] === s[2] + 1);
+    if (kids.length) {
+      detail.append(el("div", "pf-sep", `CHILDREN · ${kids.length}`));
+      const agg = new Map<string, number>();
+      kids.forEach((k) => agg.set(t.names[k[3]], (agg.get(t.names[k[3]]) ?? 0) + k[1]));
+      [...agg.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([n, d]) => detail.append(kvRow(n.replace("aten::", "").replace("autograd::engine::evaluate_function: ", "⟵ "), `${fmtTime(d)} · ${Math.round((d / s[1]) * 100)}%`)));
+    }
+  };
+  view.addEventListener("pick", showDetail);
+  roof.addEventListener("pick", (e) => {
+    const [r, ti, i] = ((e as CustomEvent).detail as string).slice(6).split(":").map(Number);
+    perf.sel = { r, t: ti, i };
+    view.frameSlice(perf.sel);
+    showDetail();
+  });
+  hub.addEventListener("focus", (e) => {
+    const id = (e as CustomEvent<string>).detail;
+    if (!id.startsWith("slice:")) return;
+    const [r, ti, i] = id.slice(6).split(":").map(Number);
+    perf.sel = { r, t: ti, i };
+    showDetail();
+  });
+  showDetail();
+  const first = t.ranks[0].threads[0].slices.findIndex((s) => t.names[s[3]] === "forward");
+  const f = slice(0, 0, first);
+  view.setView([f[0] - 2000, f[0] + 260000]);
+  analyst.submit(perfJobs(roof.pts));
+}
+
+function kvRow(k: string, v: string) {
+  const r = el("div", "pf-kv");
+  r.append(el("span", "pf-kv__k", k), el("span", "pf-kv__v", v));
+  return r;
+}

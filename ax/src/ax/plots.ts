@@ -1,0 +1,903 @@
+import { AxCanvas, alpha, capture, ambientLoop, el, every, fmt, pad, seeded, toneColor, walk, type Theme } from "./core";
+import { heatColor } from "./meters";
+
+/** Rounded axis ticks covering [lo, hi], about `n` of them. */
+export function niceTicks(lo: number, hi: number, n = 4): number[] {
+  const span = hi - lo || 1;
+  const raw = span / n;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
+  const out: number[] = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) out.push(+v.toFixed(10) || 0);
+  return out;
+}
+
+function tickText(v: number, step: number) {
+  const dec = step >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(step)));
+  return v.toFixed(dec);
+}
+
+/** Shared hover readout. It rewrites only when the hovered index changes. */
+class Chip {
+  el = el("div", "ax-chip");
+  private key = "";
+
+  constructor(host: HTMLElement) {
+    host.append(this.el);
+  }
+
+  show(key: string, x: number, y: number, w: number, build: (root: HTMLElement) => void) {
+    if (key !== this.key) {
+      this.key = key;
+      this.el.replaceChildren();
+      build(this.el);
+    }
+    this.el.classList.add("is-on");
+    const cw = this.el.offsetWidth;
+    const left = x + 12 + cw > w ? x - 12 - cw : x + 12;
+    this.el.style.transform = `translate(${Math.round(left)}px, ${Math.round(y)}px)`;
+  }
+
+  hide() {
+    this.key = "";
+    this.el.classList.remove("is-on");
+  }
+
+  static row(root: HTMLElement, color: string, label: string, value: string) {
+    const r = el("div", "ax-chip__r");
+    const i = el("i");
+    i.style.background = color;
+    r.append(i, el("span", "", label), el("b", "", value));
+    root.append(r);
+  }
+}
+
+/**
+ * Multi-series line plot over sample index. Attributes:
+ * - `series` count, `points` per series, `seed`, `tones` ("s1,s2,s3") and `labels`
+ * - `min` / `max` to fix the y range, `threshold` for a dashed alert line
+ * - `hatch` to fill under the first series, `strip` for a heat strip of the first series under the axis
+ * - `xstep` for the sample spacing of x ticks, `live` to append a sample every `period` seconds
+ */
+export class AxLine extends AxCanvas {
+  series: number[][] = [];
+  labels: string[] = [];
+  tones: string[] = [];
+  window: [number, number] = [0, 1];
+  private chip!: Chip;
+  private stop2: (() => void) | null = null;
+
+  protected setup() {
+    const n = this.num("series", 3), pts = this.num("points", 160), seed = this.num("seed", 4);
+    this.tones = this.str("tones", "s1,s2,s3,s4").split(",");
+    this.labels = this.str("labels", "CH 01,CH 02,CH 03,CH 04").split(",");
+    const rough = this.num("rough", 0.08);
+    this.series = Array.from({ length: n }, (_, i) => walk(pts, seed + i * 17, 0.5 + (i - 1) * 0.08, 0.2, rough + i * 0.015));
+    this.chip = new Chip(this);
+  }
+
+  protected connected() {
+    super.connected();
+    if (!this.hasAttribute("live")) return;
+    const r = seeded(this.num("seed", 4) + 99);
+    const vel = this.series.map(() => 0);
+    this.stop2 = every(this.num("period", 0.5), () => {
+      this.series.forEach((s, i) => {
+        const last = s[s.length - 1];
+        vel[i] = vel[i] * 0.8 + (r() - 0.5) * (0.09 + i * 0.02);
+        let nv = last + vel[i] + (0.5 + (i - 1) * 0.08 - last) * 0.05;
+        if (nv > 0.97 || nv < 0.03) (vel[i] = -vel[i]), (nv = last + vel[i]);
+        s.push(nv);
+        s.shift();
+      });
+      this.invalidate();
+      this.dispatchEvent(new Event("data"));
+    });
+  }
+
+  protected disconnected() {
+    super.disconnected();
+    this.stop2?.();
+  }
+
+  setWindow(a: number, b: number) {
+    this.window = [a, b];
+    this.invalidate();
+  }
+
+  protected draw(th: Theme) {
+    const g = this.g;
+    const strip = this.hasAttribute("strip");
+    const right = this.hasAttribute("tags") ? 40 : 6;
+    const P = { x: 30, y: 6, w: this.w - 30 - right, h: this.h - 6 - 16 - (strip ? 12 : 0) };
+    if (P.w < 10 || P.h < 10) return;
+    const n = this.series[0].length;
+    const i0 = Math.floor(this.window[0] * (n - 1)), i1 = Math.max(i0 + 2, Math.ceil(this.window[1] * (n - 1)));
+    let lo = this.num("min", NaN), hi = this.num("max", NaN);
+    if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
+      lo = Infinity;
+      hi = -Infinity;
+      for (const s of this.series) for (let i = i0; i <= i1; i++) (lo = Math.min(lo, s[i])), (hi = Math.max(hi, s[i]));
+      const padY = (hi - lo) * 0.12 || 0.1;
+      lo -= padY;
+      hi += padY;
+    }
+    const X = (i: number) => P.x + ((i - i0) / (i1 - i0)) * P.w;
+    const Y = (v: number) => P.y + P.h - ((v - lo) / (hi - lo)) * P.h;
+    const ra = 0.25 + th.rules * 0.5;
+
+    const yt = niceTicks(lo, hi, Math.max(2, Math.round(P.h / 34)));
+    const ystep = yt[1] - yt[0] || 1;
+    for (const v of yt) {
+      const y = Y(v);
+      if (y < P.y - 1 || y > P.y + P.h + 1) continue;
+      this.hair(P.x, y, P.x + P.w, y, th.line, ra * 0.9);
+      this.label(tickText(v, ystep), P.x - 5, y, th.text, 8, "right", 0.66);
+    }
+    const xstep = this.num("xstep", 8);
+    for (let i = Math.ceil(i0 / xstep) * xstep; i <= i1; i += xstep) {
+      const x = X(i);
+      const major = i % (xstep * 4) === 0;
+      this.hair(x, P.y, x, P.y + P.h, th.line, major ? ra : ra * 0.45);
+      this.hair(x, P.y + P.h, x, P.y + P.h + 3, th.text, 0.35);
+      this.label(pad(i, 3), x, P.y + P.h + 9, th.text, 8, "center", major ? 0.8 : 0.66);
+    }
+    this.hair(P.x, P.y, P.x, P.y + P.h, th.text, 0.25);
+    this.hair(P.x, P.y + P.h, P.x + P.w, P.y + P.h, th.text, 0.25);
+
+    g.save();
+    g.beginPath();
+    g.rect(P.x, P.y - 4, P.w * this.reveal, P.h + 8);
+    g.clip();
+    this.series.forEach((s, si) => {
+      const color = toneColor(this.tones[si] || "s1", th);
+      const p = new Path2D();
+      for (let i = i0; i <= i1; i++) (i === i0 ? p.moveTo : p.lineTo).call(p, X(i), Y(s[i]));
+      if (si === 0 && this.hasAttribute("hatch")) {
+        const area = new Path2D(p);
+        area.lineTo(X(i1), P.y + P.h);
+        area.lineTo(X(i0), P.y + P.h);
+        area.closePath();
+        g.fillStyle = hatchPattern(g, color, this.dpr);
+        g.globalAlpha = 0.5;
+        g.fill(area);
+        g.globalAlpha = 1;
+      }
+      this.line(p, color, si === 0 ? 1.4 : 1.15);
+    });
+    g.restore();
+
+    const thr = this.num("threshold", NaN);
+    if (Number.isFinite(thr) && thr > lo && thr < hi) {
+      this.hair(P.x, Y(thr), P.x + P.w, Y(thr), th.alert, 0.8, [3, 3]);
+      this.label(`THR ${thr.toFixed(2)}`, P.x + 4, Y(thr) - 6, th.alert, 7.5, "left", 0.9, false, 600);
+    }
+
+    if (strip) {
+      const sy = P.y + P.h + 19, sh = 6;
+      const s = this.series[0];
+      const cw = P.w / (i1 - i0 + 1);
+      for (let i = i0; i <= i1; i++) {
+        g.fillStyle = heatColor(s[i], this.tones[0]);
+        g.fillRect(P.x + (i - i0) * cw, sy, Math.max(1, cw - 1), sh);
+      }
+    }
+
+    if (this.hasAttribute("tags") && this.reveal > 0.98) {
+      const tags = this.series.map((s, si) => ({ y: Y(s[i1]), v: s[i1], c: toneColor(this.tones[si] || "s1", th) })).sort((a, b) => a.y - b.y);
+      for (let k = 1; k < tags.length; k++) tags[k].y = Math.max(tags[k].y, tags[k - 1].y + 12);
+      for (const t of tags) {
+        g.fillStyle = t.c;
+        g.fillRect(P.x + P.w + 3, t.y - 4, 2, 8);
+        this.label(t.v.toFixed(2), P.x + P.w + 8, t.y, t.c, 8.5, "left", 1);
+      }
+    }
+
+    const h = this.hover;
+    if (h && h.x >= P.x && h.x <= P.x + P.w && h.y >= P.y && h.y <= P.y + P.h) {
+      const i = Math.round(i0 + ((h.x - P.x) / P.w) * (i1 - i0));
+      const x = X(i);
+      this.hair(x, P.y, x, P.y + P.h, th.text, 0.6);
+      this.series.forEach((s, si) => {
+        const c = toneColor(this.tones[si] || "s1", th);
+        g.fillStyle = th.void;
+        g.fillRect(x - 3, Y(s[i]) - 3, 6, 6);
+        g.strokeStyle = c;
+        g.lineWidth = 1.5;
+        g.strokeRect(x - 2.5, Y(s[i]) - 2.5, 5, 5);
+      });
+      g.fillStyle = th.text;
+      g.fillRect(x - 12, P.y + P.h + 1, 24, 11);
+      this.label(pad(i, 3), x, P.y + P.h + 6.5, th.void, 8, "center", 1, true, 700);
+      this.chip.show(`${i}:${this.series[0][i]}`, h.x, h.y - 10, this.w, (root) => {
+        root.append(el("div", "ax-chip__h", `T ${pad(i, 3)}`));
+        this.series.forEach((s, si) => Chip.row(root, toneColor(this.tones[si] || "s1", th), this.labels[si] || `S${si + 1}`, s[i].toFixed(3)));
+      });
+    } else this.chip.hide();
+  }
+}
+
+const hatchCache = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern>>();
+
+function hatchPattern(g: CanvasRenderingContext2D, color: string, dpr: number): CanvasPattern | string {
+  let m = hatchCache.get(g);
+  if (!m) hatchCache.set(g, (m = new Map()));
+  const key = `${color}:${dpr}`;
+  const hit = m.get(key);
+  if (hit) return hit;
+  const s = Math.round(5 * dpr);
+  const c = document.createElement("canvas");
+  c.width = c.height = s;
+  const x = c.getContext("2d")!;
+  x.strokeStyle = alpha(color, 0.5);
+  x.lineWidth = Math.max(1, dpr * 0.75);
+  x.beginPath();
+  x.moveTo(-1, s + 1);
+  x.lineTo(s + 1, -1);
+  x.moveTo(-1, 1);
+  x.lineTo(1, -1);
+  x.moveTo(s - 1, s + 1);
+  x.lineTo(s + 1, s - 1);
+  x.stroke();
+  const p = g.createPattern(c, "repeat");
+  if (!p) return color;
+  p.setTransform(new DOMMatrix().scale(1 / dpr));
+  m.set(key, p);
+  return p;
+}
+
+/**
+ * Overview track with a brush window. `for` names an `ax-line` by id; the track draws its first series and sets
+ * that plot's window while the brush is dragged.
+ */
+export class AxTrack extends AxCanvas {
+  private a = 0.55;
+  private b = 1;
+  private target: AxLine | null = null;
+
+  protected setup() {
+    this.a = this.num("from", 0.55);
+    this.b = this.num("to", 1);
+    let mode: "move" | "a" | "b" | null = null;
+    let grab = 0;
+    const k = (e: PointerEvent) => {
+      const r = this.cv.getBoundingClientRect();
+      return Math.min(1, Math.max(0, (e.clientX - r.left - 4) / (r.width - 8)));
+    };
+    this.cv.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      const x = k(e);
+      const edge = 6 / this.w;
+      mode = Math.abs(x - this.a) < edge ? "a" : Math.abs(x - this.b) < edge ? "b" : x > this.a && x < this.b ? "move" : null;
+      if (!mode) {
+        const span = this.b - this.a;
+        this.a = Math.max(0, Math.min(1 - span, x - span / 2));
+        this.b = this.a + span;
+        mode = "move";
+      }
+      grab = x - this.a;
+      capture(this.cv, e.pointerId);
+      this.push();
+    });
+    this.cv.addEventListener("pointermove", (e) => {
+      const x = k(e);
+      this.cv.style.cursor = Math.abs(x - this.a) < 6 / this.w || Math.abs(x - this.b) < 6 / this.w ? "ew-resize" : "grab";
+      if (!mode) return;
+      if (mode === "a") this.a = Math.min(x, this.b - 0.04);
+      else if (mode === "b") this.b = Math.max(x, this.a + 0.04);
+      else {
+        const span = this.b - this.a;
+        this.a = Math.max(0, Math.min(1 - span, x - grab));
+        this.b = this.a + span;
+      }
+      this.push();
+    });
+    const end = () => (mode = null);
+    this.cv.addEventListener("pointerup", end);
+    this.cv.addEventListener("lostpointercapture", end);
+  }
+
+  protected connected() {
+    super.connected();
+    requestAnimationFrame(() => {
+      this.target = document.getElementById(this.str("for")) as AxLine | null;
+      this.target?.addEventListener("data", () => this.invalidate());
+      this.push();
+    });
+  }
+
+  private push() {
+    this.target?.setWindow(this.a, this.b);
+    this.invalidate();
+    this.dispatchEvent(new CustomEvent("brush", { detail: [this.a, this.b], bubbles: true }));
+  }
+
+  protected draw(th: Theme) {
+    const s = this.target?.series[0];
+    if (!s) return;
+    const g = this.g;
+    const x0 = 4, w = this.w - 8, h = this.h;
+    const n = s.length;
+    const X = (i: number) => x0 + (i / (n - 1)) * w;
+    const Y = (v: number) => h - 3 - v * (h - 8);
+    const p = new Path2D();
+    s.forEach((v, i) => (i ? p.lineTo(X(i), Y(v)) : p.moveTo(X(i), Y(v))));
+    const area = new Path2D(p);
+    area.lineTo(X(n - 1), h);
+    area.lineTo(x0, h);
+    g.fillStyle = alpha(th.s1, 0.1);
+    g.fill(area);
+    this.line(p, alpha(th.s1, 0.7), 1, 1);
+    for (let i = 0; i < n; i += 8) this.hair(X(i), h - 3, X(i), h, th.text, 0.3);
+    const ax = x0 + this.a * w, bx = x0 + this.b * w;
+    g.fillStyle = alpha(th.void, 0.62);
+    g.fillRect(0, 0, ax, h);
+    g.fillRect(bx, 0, this.w - bx, h);
+    g.fillStyle = alpha(th.accent, 0.08);
+    g.fillRect(ax, 0, bx - ax, h);
+    this.hair(ax, 0, bx, 0, th.accent, 0.9);
+    this.hair(ax, h - 1, bx, h - 1, th.accent, 0.9);
+    for (const x of [ax, bx]) {
+      g.fillStyle = th.accent;
+      g.fillRect(x - 1.5, 0, 3, h);
+      g.fillStyle = th.void;
+      g.fillRect(x - 0.5, h / 2 - 4, 1, 8);
+    }
+    this.label(`${pad(Math.round(this.a * (n - 1)), 3)}–${pad(Math.round(this.b * (n - 1)), 3)}`, bx - 6, 8, th.accent, 8, "right", 1);
+  }
+}
+
+/** A histogram drawn as stacks of 2px segments. `bins`, `seed`, `tone`; hover reads one bin. */
+export class AxBars extends AxCanvas {
+  values: number[] = [];
+  private chip!: Chip;
+  private stop2: (() => void) | null = null;
+
+  protected setup() {
+    const n = this.num("bins", 32);
+    const r = seeded(this.num("seed", 21));
+    const peaks = [0.3 + r() * 0.15, 0.62 + r() * 0.15];
+    this.values = Array.from({ length: n }, (_, i) => {
+      const x = i / (n - 1);
+      return Math.max(0.03, Math.exp(-((x - peaks[0]) ** 2) / 0.012) * 0.85 + Math.exp(-((x - peaks[1]) ** 2) / 0.02) * 0.55 + r() * 0.08);
+    });
+    this.chip = new Chip(this);
+  }
+
+  protected connected() {
+    super.connected();
+    if (!this.hasAttribute("live")) return;
+    this.stop2 = every(0.6, () => {
+      const i = (Math.random() * this.values.length) | 0;
+      this.values[i] = Math.max(0.03, Math.min(1, this.values[i] + (Math.random() - 0.45) * 0.08));
+      this.invalidate();
+    }, 0.4);
+  }
+
+  protected disconnected() {
+    super.disconnected();
+    this.stop2?.();
+  }
+
+  protected draw(th: Theme) {
+    const g = this.g;
+    const P = { x: 26, y: 6, w: this.w - 30, h: this.h - 22 };
+    const n = this.values.length;
+    const color = toneColor(this.str("tone", "s1"), th);
+    const ra = 0.25 + th.rules * 0.5;
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+      const y = P.y + P.h - v * P.h;
+      this.hair(P.x, y, P.x + P.w, y, th.line, v === 0 ? 1 : ra * 0.8);
+      this.label(String(Math.round(v * 100)), P.x - 5, y, th.text, 8, "right", 0.66);
+    }
+    const cw = P.w / n;
+    const bw = Math.max(1, Math.floor(cw - Math.max(1, cw * 0.25)));
+    const hi = this.hover && this.hover.x > P.x && this.hover.x < P.x + P.w ? Math.floor((this.hover.x - P.x) / cw) : -1;
+    const max = Math.max(...this.values);
+    this.values.forEach((v, i) => {
+      const x = Math.round(P.x + i * cw + (cw - bw) / 2);
+      const segs = Math.floor((v * this.reveal * P.h) / 3);
+      const top = v === max ? th.s4 : color;
+      g.fillStyle = i === hi ? th.text : color;
+      g.globalAlpha = i === hi ? 1 : 0.85;
+      for (let s = 0; s < segs; s++) g.fillRect(x, P.y + P.h - (s + 1) * 3 + 1, bw, 2);
+      g.globalAlpha = 1;
+      if (segs > 0) {
+        g.fillStyle = i === hi ? th.text : top;
+        g.fillRect(x, P.y + P.h - segs * 3 - 2, bw, 1.5);
+      }
+      const step = this.num("step", 4), every = this.num("every", 4);
+      if (i % every === 0) this.label((this.str("prefix") || "") + pad(i * step, step === 1 ? 2 : 3), x + bw / 2, this.h - 7, th.text, 8, "center", 0.66);
+    });
+    if (hi >= 0 && this.hover) {
+      this.chip.show(String(hi), this.hover.x, this.hover.y - 10, this.w, (root) => {
+        const step = this.num("step", 4);
+        root.append(el("div", "ax-chip__h", this.hasAttribute("prefix") ? `${this.str("prefix")}${pad(hi * step, 2)}` : `BIN ${pad(hi * step, 3)}\u2013${pad(hi * step + step - 1, 3)}`));
+        Chip.row(root, color, this.str("measure", "Count").toUpperCase(), this.hasAttribute("measure") ? this.values[hi].toFixed(3) : fmt(this.values[hi] * 4096));
+      });
+    } else this.chip.hide();
+  }
+}
+
+/** A row x column matrix with labelled axes. `rows`, `cols`, `seed`, `tone`, `live` to roll in a new column. */
+export class AxHeat extends AxCanvas {
+  cells: number[][] = [];
+  rowLabels: string[] = [];
+  private chip!: Chip;
+  private stop2: (() => void) | null = null;
+  private t = 0;
+
+  protected setup() {
+    const rows = this.num("rows", 8), cols = this.num("cols", 24);
+    this.rowLabels = this.hasAttribute("labels") ? this.str("labels").split(",") : Array.from({ length: rows }, (_, i) => `CH ${pad(i + 1, 2)}`);
+    const r = seeded(this.num("seed", 5));
+    const ph = Array.from({ length: rows }, () => r() * 6);
+    this.cells = Array.from({ length: rows }, (_, y) => Array.from({ length: cols }, (_, x) => this.sample(x, y, ph[y], r())));
+    this.t = cols;
+    this.chip = new Chip(this);
+  }
+
+  private sample(x: number, y: number, ph: number, n: number) {
+    const v = 0.45 + 0.3 * Math.sin(x / 3.1 + ph) * Math.cos(y / 2.3 + x / 9) + (n - 0.5) * 0.35;
+    return Math.max(0, Math.min(1, v));
+  }
+
+  protected connected() {
+    super.connected();
+    if (!this.hasAttribute("live")) return;
+    this.stop2 = every(this.num("period", 1.5), () => {
+      this.t++;
+      this.cells.forEach((row, y) => {
+        row.shift();
+        row.push(this.sample(this.t, y, y * 0.7, Math.random()));
+      });
+      this.invalidate();
+    });
+  }
+
+  protected disconnected() {
+    super.disconnected();
+    this.stop2?.();
+  }
+
+  protected draw(th: Theme) {
+    const g = this.g;
+    const rows = this.cells.length, cols = this.cells[0].length;
+    const P = { x: 38, y: 2, w: this.w - 40, h: this.h - 16 };
+    const cw = P.w / cols, ch = P.h / rows;
+    const tone = this.str("tone", "s1");
+    let hx = -1, hy = -1;
+    if (this.hover && this.hover.x > P.x && this.hover.y > P.y && this.hover.y < P.y + P.h) {
+      hx = Math.floor((this.hover.x - P.x) / cw);
+      hy = Math.floor((this.hover.y - P.y) / ch);
+    }
+    const shown = Math.ceil(cols * this.reveal);
+    for (let y = 0; y < rows; y++) {
+      this.label(this.rowLabels[y] || "", P.x - 6, P.y + (y + 0.5) * ch, th.text, 8, "right", y === hy ? 1 : 0.55, false, 600);
+      for (let x = 0; x < shown; x++) {
+        const v = this.cells[y][x];
+        const cx = Math.round(P.x + x * cw), cy = Math.round(P.y + y * ch), w = Math.max(1, Math.round(cw) - 1);
+        g.fillStyle = heatColor(v, tone);
+        g.fillRect(cx, cy, w, Math.max(1, Math.round(ch) - 1));
+        if (v > 0.62 && v <= 0.8) {
+          g.fillStyle = toneColor(tone, th);
+          g.fillRect(cx, cy, w, 1.5);
+        } else if (v < 0.2) {
+          g.fillStyle = alpha(th.text, 0.18);
+          g.fillRect(cx + w / 2 - 0.75, cy + Math.round(ch) / 2 - 1.25, 1.5, 1.5);
+        }
+      }
+    }
+    const every_ = cols > 30 ? 6 : 4;
+    for (let x = 0; x < cols; x += every_) this.label(pad(x, 2), P.x + (x + 0.5) * cw, this.h - 6, th.text, 8, "center", x === hx ? 1 : 0.45);
+    if (hx >= 0 && hy >= 0 && hx < cols && hy < rows && this.hover) {
+      g.strokeStyle = th.text;
+      g.lineWidth = 1;
+      g.strokeRect(Math.round(P.x + hx * cw) - 0.5, Math.round(P.y + hy * ch) - 0.5, Math.round(cw) + 0, Math.round(ch) + 0);
+      g.fillStyle = alpha(th.text, 0.06);
+      g.fillRect(P.x, Math.round(P.y + hy * ch), P.w, Math.round(ch) - 1);
+      g.fillRect(Math.round(P.x + hx * cw), P.y, Math.round(cw) - 1, P.h);
+      const v = this.cells[hy][hx];
+      this.chip.show(`${hx}:${hy}:${v}`, this.hover.x, this.hover.y - 10, this.w, (root) => {
+        root.append(el("div", "ax-chip__h", `${this.rowLabels[hy]} · T${pad(hx, 2)}`));
+        Chip.row(root, heatColor(v, tone), "LOAD", v.toFixed(3));
+      });
+    } else this.chip.hide();
+  }
+}
+
+/** Clustered scatter with a drag brush. It fires `brush` with `{ n, total }` after each change. */
+export class AxScatter extends AxCanvas {
+  pts: { x: number; y: number; c: number }[] = [];
+  private box: [number, number, number, number] | null = null;
+  private chip!: Chip;
+
+  protected setup() {
+    const r = seeded(this.num("seed", 8));
+    const n = this.num("points", 900);
+    const centers = [
+      [0.3, 0.62, 0.09],
+      [0.62, 0.36, 0.07],
+      [0.72, 0.72, 0.05],
+    ];
+    const gauss = () => (r() + r() + r() - 1.5) / 1.5;
+    for (let i = 0; i < n; i++) {
+      const c = i % 7 === 0 ? 2 : i % 3 === 0 ? 1 : 0;
+      const [cx, cy, s] = centers[c];
+      this.pts.push({ x: Math.min(1, Math.max(0, cx + gauss() * s * 2)), y: Math.min(1, Math.max(0, cy + gauss() * s * 2.4)), c });
+    }
+    this.chip = new Chip(this);
+    let start: [number, number] | null = null;
+    const at = (e: PointerEvent): [number, number] => {
+      const r = this.cv.getBoundingClientRect();
+      const P = this.area();
+      return [Math.min(1, Math.max(0, (e.clientX - r.left - P.x) / P.w)), Math.min(1, Math.max(0, 1 - (e.clientY - r.top - P.y) / P.h))];
+    };
+    this.cv.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      start = at(e);
+      this.box = null;
+      capture(this.cv, e.pointerId);
+      this.invalidate();
+    });
+    this.cv.addEventListener("pointermove", (e) => {
+      if (!start) return;
+      const p = at(e);
+      this.box = [Math.min(start[0], p[0]), Math.min(start[1], p[1]), Math.max(start[0], p[0]), Math.max(start[1], p[1])];
+      this.invalidate();
+      this.emit();
+    });
+    const end = () => {
+      if (start && this.box && this.box[2] - this.box[0] < 0.01) this.box = null;
+      start = null;
+      this.invalidate();
+      this.emit();
+    };
+    this.cv.addEventListener("pointerup", end);
+    this.cv.addEventListener("lostpointercapture", end);
+    this.cv.style.cursor = "crosshair";
+  }
+
+  private inBox(p: { x: number; y: number }) {
+    const b = this.box;
+    return !b || (p.x >= b[0] && p.x <= b[2] && p.y >= b[1] && p.y <= b[3]);
+  }
+
+  private emit() {
+    const n = this.box ? this.pts.filter((p) => this.inBox(p)).length : this.pts.length;
+    this.dispatchEvent(new CustomEvent("brush", { detail: { n, total: this.pts.length }, bubbles: true }));
+  }
+
+  private area() {
+    return { x: 28, y: 6, w: this.w - 46, h: this.h - 22 };
+  }
+
+  protected draw(th: Theme) {
+    const g = this.g;
+    const P = this.area();
+    const ra = 0.25 + th.rules * 0.5;
+    for (const v of [0, 0.25, 0.5, 0.75, 1]) {
+      const y = P.y + P.h - v * P.h, x = P.x + v * P.w;
+      this.hair(P.x, y, P.x + P.w, y, th.line, v === 0 ? 1 : ra * 0.7);
+      this.hair(x, P.y, x, P.y + P.h, th.line, v === 0 ? 1 : ra * 0.7);
+      this.label(v.toFixed(2), P.x - 5, y, th.text, 8, "right", 0.66);
+      this.label(v.toFixed(2), x, this.h - 7, th.text, 8, "center", 0.66);
+    }
+    const tones = [th.s1, th.s2, th.s4];
+    const k = this.reveal;
+    for (const p of this.pts) {
+      if (p.x > k) continue;
+      const on = this.inBox(p);
+      g.fillStyle = on ? tones[p.c] : th.text;
+      g.globalAlpha = on ? 0.85 : 0.14;
+      g.fillRect(Math.round(P.x + p.x * P.w) - 1, Math.round(P.y + (1 - p.y) * P.h) - 1, 2, 2);
+    }
+    g.globalAlpha = 1;
+    const names = ["CL-A", "CL-B", "CL-C"];
+    for (let c = 0; c < 3; c++) {
+      const mine = this.pts.filter((p) => p.c === c);
+      const mx = mine.reduce((a, p) => a + p.x, 0) / mine.length, my = mine.reduce((a, p) => a + p.y, 0) / mine.length;
+      const x = Math.round(P.x + mx * P.w) + 0.5, y = Math.round(P.y + (1 - my) * P.h) + 0.5;
+      this.hair(x - 10, y, x + 10, y, th.text, 0.9);
+      this.hair(x, y - 10, x, y + 10, th.text, 0.9);
+      g.strokeStyle = tones[c];
+      g.lineWidth = 1;
+      g.strokeRect(x - 4, y - 4, 8, 8);
+      const edge = Math.max(...mine.map((p) => p.x));
+      const lx = Math.min(P.x + P.w - 70, P.x + edge * P.w + 14);
+      this.hair(x + 4, y, lx, y, tones[c], 0.6, [2, 2]);
+      g.fillStyle = alpha(th.void, 0.88);
+      g.fillRect(lx, y - 14, 66, 26);
+      g.fillStyle = tones[c];
+      g.fillRect(lx, y - 14, 2, 26);
+      this.label(`${names[c]} \u00B7 ${mine.length}`, lx + 6, y - 7, tones[c], 8, "left", 1, false, 600);
+      this.label(`${mx.toFixed(2)}, ${my.toFixed(2)}`, lx + 6, y + 4, th.text, 7.5, "left", 0.7);
+    }
+    if (this.box) {
+      const [a, b, c, d] = this.box;
+      const x = P.x + a * P.w, y = P.y + (1 - d) * P.h, w = (c - a) * P.w, h = (d - b) * P.h;
+      g.fillStyle = alpha(th.accent, 0.06);
+      g.fillRect(x, y, w, h);
+      g.strokeStyle = th.accent;
+      g.lineWidth = 1;
+      g.setLineDash([3, 2]);
+      g.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
+      g.setLineDash([]);
+      const n = this.pts.filter((p) => this.inBox(p)).length;
+      this.label(`SEL ${fmt(n)}`, x + 3, y - 6, th.accent, 8, "left", 1, true, 700);
+    }
+    const h = this.hover;
+    if (h && h.x > P.x && h.x < P.x + P.w && h.y > P.y && h.y < P.y + P.h) {
+      this.hair(h.x, P.y, h.x, P.y + P.h, th.text, 0.3, [2, 2]);
+      this.hair(P.x, h.y, P.x + P.w, h.y, th.text, 0.3, [2, 2]);
+      const vx = (h.x - P.x) / P.w, vy = 1 - (h.y - P.y) / P.h;
+      g.fillStyle = th.text;
+      g.fillRect(h.x - 14, P.y + P.h + 1, 28, 11);
+      this.label(vx.toFixed(2), h.x, P.y + P.h + 6.5, th.void, 8, "center", 1, true, 700);
+      g.fillRect(0, h.y - 5.5, P.x - 1, 11);
+      this.label(vy.toFixed(2), P.x - 4, h.y, th.void, 8, "right", 1, true, 700);
+    }
+    this.chip.hide();
+  }
+}
+
+/**
+ * Track rows of per-sample intensity, as in a reconstruction weight view. Click a row to select it and click
+ * anywhere to move the playhead; with `live` the playhead advances by one sample per `period` seconds.
+ */
+export class AxStrip extends AxCanvas {
+  rows: number[][] = [];
+  labels: string[] = [];
+  private sel = 2;
+  private head = 69;
+  private stop2: (() => void) | null = null;
+
+  protected setup() {
+    const n = this.num("rows", 4), pts = this.num("points", 96);
+    const r = seeded(this.num("seed", 12));
+    this.rows = Array.from({ length: n }, () => Array.from({ length: pts }, () => (r() < 0.07 ? 0.85 + r() * 0.15 : 0.15 + r() * 0.45)));
+    this.sel = Math.min(n - 1, this.num("select", 2));
+    if (this.hasAttribute("labels")) this.labels = this.str("labels").split(",");
+    this.cv.addEventListener("pointerdown", (e) => {
+      const r = this.cv.getBoundingClientRect();
+      const P = this.area();
+      const y = e.clientY - r.top, x = e.clientX - r.left;
+      const rh = P.h / this.rows.length;
+      if (y > P.y && y < P.y + P.h) this.sel = Math.floor((y - P.y) / rh);
+      if (x > P.x) this.head = Math.max(0, Math.min(pts - 1, Math.round(((x - P.x) / P.w) * (pts - 1))));
+      this.invalidate();
+    });
+  }
+
+  protected connected() {
+    super.connected();
+    if (!this.hasAttribute("live")) return;
+    this.stop2 = every(this.num("period", 0.25), () => {
+      this.head = (this.head + 1) % this.rows[0].length;
+      this.invalidate();
+    });
+  }
+
+  protected disconnected() {
+    super.disconnected();
+    this.stop2?.();
+  }
+
+  private area() {
+    return { x: 44, y: 2, w: this.w - 48, h: this.h - 4 };
+  }
+
+  protected draw(th: Theme) {
+    const g = this.g;
+    const P = this.area();
+    const rows = this.rows.length, pts = this.rows[0].length;
+    const rh = P.h / rows;
+    const cw = P.w / pts;
+    const shown = Math.ceil(pts * this.reveal);
+    for (let y = 0; y < rows; y++) {
+      const top = P.y + y * rh;
+      const on = y === this.sel;
+      if (on) {
+        g.fillStyle = alpha(th.s2, 0.16);
+        g.fillRect(P.x - 44, top + 1, P.w + 44, rh - 2);
+        g.fillStyle = th.s2;
+        g.fillRect(P.x - 44, top + 1, 2, rh - 2);
+      }
+      this.label(this.labels[y] ?? `TRK ${pad(y + 1, 2)}`, P.x - 36, top + rh / 2, on ? th.s2 : th.text, 8, "left", on ? 1 : 0.55, false, 600);
+      const bh = Math.min(10, rh * 0.32), by = top + rh * 0.22;
+      const ly = Math.min(top + rh - 5, by + bh + 7);
+      for (let i = 0; i < shown; i++) {
+        const v = this.rows[y][i];
+        g.fillStyle = v > 0.8 ? (on ? th.s2 : th.s3) : alpha(th.text, 0.12 + v * 0.5);
+        g.fillRect(Math.round(P.x + i * cw), by + (v > 0.8 ? -2 : 0), Math.max(1, Math.round(cw) - 1), bh + (v > 0.8 ? 4 : 0));
+      }
+      for (let i = 8; i < pts; i += 8) {
+        const x = Math.round(P.x + i * cw);
+        this.hair(x, by - 4, x, by - 1, th.text, 0.5);
+        const nearHead = Math.abs(i - this.head) < 4;
+        if ((i % 16 === 0 || on) && !nearHead && rh > 22) {
+          g.fillStyle = alpha(th.void, 0.7);
+          g.fillRect(x - 9, ly - 4.5, 18, 9);
+          this.label(pad(i + y * 8, 3), x, ly, th.text, 7.5, "center", on ? 0.85 : 0.62);
+        }
+      }
+      this.hair(P.x, top + rh, P.x + P.w, top + rh, th.line, 0.6);
+    }
+    const hx = Math.round(P.x + (this.head + 0.5) * cw);
+    this.hair(hx, P.y, hx, P.y + P.h, th.text, 0.9);
+    g.fillStyle = th.text;
+    g.beginPath();
+    g.moveTo(hx - 4, P.y);
+    g.lineTo(hx + 4, P.y);
+    g.lineTo(hx, P.y + 5);
+    g.fill();
+    const sy = Math.min(P.y + this.sel * rh + rh - 5, P.y + this.sel * rh + Math.min(10, rh * 0.32) + rh * 0.22 + 7);
+    g.fillRect(hx - 12, sy - 5.5, 24, 11);
+    this.label(pad(this.head, 3), hx, sy, th.void, 8, "center", 1, true, 700);
+  }
+}
+
+interface Site {
+  x: number;
+  y: number;
+  label: string;
+  code: string;
+  tone: string;
+  r: number;
+}
+
+/**
+ * A dot-matrix region map with labelled sites and routes between them. The land and lights are drawn once into an
+ * offscreen layer, so the moving route packets cost only a blit and a few dots per update.
+ */
+export class AxField extends AxCanvas {
+  private layer: HTMLCanvasElement | null = null;
+  private sites: Site[] = [];
+  private routes: [number, number, number][] = [];
+  private phase = 0;
+  private stop2: (() => void) | null = null;
+  private landKey = "";
+
+  protected setup() {
+    const r = seeded(this.num("seed", 31));
+    const names = ["HUB A-07", "NODE B-12", "SITE C-03", "RELAY D-41", "DEPOT E-09", "ARRAY F-22", "GATE G-05"];
+    // one site per cell of a 4 x 2 grid keeps the label chips apart
+    const cells = [0, 1, 2, 3, 4, 5, 6, 7].sort(() => r() - 0.5);
+    this.sites = names.map((label, i) => ({
+      x: 0.1 + ((cells[i] % 4) + 0.15 + r() * 0.6) * 0.2,
+      y: 0.18 + (Math.floor(cells[i] / 4) + 0.1 + r() * 0.6) * 0.34,
+      label,
+      code: `RST-${pad(Math.floor(r() * 9999), 4)}`,
+      tone: i === 2 ? "alert" : i === 5 ? "s2" : "s1",
+      r: 0.5 + r() * 0.5,
+    }));
+    this.routes = [
+      [0, 2, 0.12],
+      [1, 2, 0.08],
+      [2, 4, 0.18],
+      [3, 5, 0.1],
+      [6, 1, 0.14],
+    ];
+  }
+
+  protected connected() {
+    super.connected();
+    this.stop2 = ambientLoop(6, (k) => {
+      this.phase = k;
+      this.invalidate();
+    }, 15);
+  }
+
+  protected disconnected() {
+    super.disconnected();
+    this.stop2?.();
+  }
+
+  protected layout() {
+    this.layer = null;
+  }
+
+  private land(x: number, y: number) {
+    const n = (a: number, b: number) => Math.sin(a * 7.1 + Math.sin(b * 3.3) * 1.7) * Math.cos(b * 5.3 + Math.sin(a * 2.9) * 1.3);
+    const v = n(x, y) * 0.55 + n(x * 2.3 + 4, y * 2.1 + 1) * 0.3 + n(x * 5.1 + 9, y * 4.7 + 3) * 0.15;
+    const edge = Math.min(x, 1 - x, y * 1.4, (1 - y) * 1.4);
+    return v + Math.min(0, edge - 0.08) * 3 > 0.05;
+  }
+
+  private bake(th: Theme) {
+    const key = `${th.label}:${this.w}:${this.h}:${this.dpr}:${th.rules}`;
+    if (this.layer && key === this.landKey) return this.layer;
+    this.landKey = key;
+    const c = (this.layer ??= document.createElement("canvas"));
+    c.width = this.cv.width;
+    c.height = this.cv.height;
+    const g = c.getContext("2d")!;
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const s = 5;
+    for (let y = s; y < this.h - s; y += s) {
+      for (let x = s; x < this.w - s; x += s) {
+        const fx = x / this.w, fy = y / this.h;
+        if (!this.land(fx, fy)) continue;
+        let lit = 0;
+        for (const site of this.sites) {
+          const d = Math.hypot((fx - site.x) * this.w, (fy - site.y) * this.h);
+          lit = Math.max(lit, Math.exp(-d / (26 + site.r * 30)));
+        }
+        const hash = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+        const rnd = hash - Math.floor(hash);
+        if (lit > 0.18 && rnd < lit) {
+          g.fillStyle = alpha(th.s4, 0.35 + lit * 0.65);
+          g.fillRect(x - 1, y - 1, 2, 2);
+        } else {
+          g.fillStyle = alpha(th.text, 0.16 + rnd * 0.14);
+          g.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
+        }
+      }
+    }
+    g.lineWidth = 1 / this.dpr;
+    g.strokeStyle = alpha(th.text, 0.06 + th.rules * 0.06);
+    for (let i = 1; i < 8; i++) {
+      g.beginPath();
+      g.moveTo((this.w * i) / 8, 0);
+      g.lineTo((this.w * i) / 8, this.h);
+      g.stroke();
+    }
+    for (let i = 1; i < 5; i++) {
+      g.beginPath();
+      g.moveTo(0, (this.h * i) / 5);
+      g.lineTo(this.w, (this.h * i) / 5);
+      g.stroke();
+    }
+    g.font = `500 ${this.fs(7.5)}px ${th.mono}`;
+    g.fillStyle = alpha(th.text, 0.4);
+    g.textBaseline = "middle";
+    for (let i = 1; i < 5; i++) g.fillText(pad(i * 72, 3), 4, (this.h * i) / 5);
+    return c;
+  }
+
+  protected draw(th: Theme) {
+    const g = this.g;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = this.reveal;
+    g.drawImage(this.bake(th), 0, 0);
+    g.globalAlpha = 1;
+    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const P = (s: Site) => [s.x * this.w, s.y * this.h] as const;
+    for (const [a, b, bend] of this.routes) {
+      const [x0, y0] = P(this.sites[a]), [x1, y1] = P(this.sites[b]);
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 - Math.hypot(x1 - x0, y1 - y0) * bend * 2;
+      const p = new Path2D();
+      p.moveTo(x0, y0);
+      p.quadraticCurveTo(mx, my, x1, y1);
+      this.line(p, alpha(th.s3, 0.75), 1);
+      for (let k = 0; k < 3; k++) {
+        const t = (this.phase + k / 3 + a * 0.13) % 1;
+        const qx = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * mx + t * t * x1;
+        const qy = (1 - t) ** 2 * y0 + 2 * (1 - t) * t * my + t * t * y1;
+        g.fillStyle = th.s3;
+        g.fillRect(qx - 1.5, qy - 1.5, 3, 3);
+      }
+    }
+    for (const s of this.sites) {
+      const [x, y] = P(s);
+      const c = toneColor(s.tone, th);
+      g.strokeStyle = c;
+      g.lineWidth = 1;
+      g.strokeRect(Math.round(x) - 3.5, Math.round(y) - 3.5, 7, 7);
+      g.fillStyle = c;
+      g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+      const right = x < this.w * 0.75;
+      const lx = x + (right ? 14 : -14), ly = y - 14;
+      this.hair(x + (right ? 4 : -4), y - 4, lx, ly, c, 0.8);
+      this.font(8, false, 600);
+      const tw = g.measureText(s.label).width;
+      const bx = right ? lx : lx - tw - 10;
+      g.fillStyle = alpha(th.void, 0.85);
+      g.fillRect(bx, ly - 16, tw + 10, 20);
+      g.fillStyle = c;
+      g.fillRect(bx, ly - 16, 2, 20);
+      this.label(s.code, bx + 6, ly - 10, th.text, 7, "left", 0.5);
+      this.label(s.label, bx + 6, ly - 1, s.tone === "alert" ? th.alert : th.text, 8, "left", 1, false, 600);
+    }
+  }
+}

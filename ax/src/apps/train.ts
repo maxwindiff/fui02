@@ -1,0 +1,1160 @@
+import { AxCanvas, alpha, el, fmt, onData, setText, store, type Theme } from "../ax";
+import { hub, within, type Finding } from "./hub";
+import type { AxAnalyst, Job } from "./analyst";
+
+interface RankCols {
+  t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
+  loss: number[]; gloss: number[]; gnorm: number[]; lr: number[]; rss: number[]; ar: number[][];
+}
+interface Ev { step: number; kind: "eval" | "ckpt"; val?: number; dur: number; sample?: string; bytes?: number }
+export interface TrainData {
+  meta: { world: number; layers: number; dim: number; heads: number; ctx: number; batch: number; steps: number; lr: number; warmup: number; params: number; corpus_bytes: number; corpus_files: number; buckets: number[]; torch: string; threads: number };
+  ranks: RankCols[];
+  model: { steps: number[]; groups: string[]; g: number[][]; u: number[][]; w: number[][]; act: number[][]; ent: number[][][] };
+  events: Ev[];
+}
+
+const PHASES = ["data", "fwd", "bwd", "ar", "opt"] as const;
+const PHASE_LABEL: Record<string, string> = { data: "DATA", fwd: "FWD", bwd: "BWD", ar: "ALL-RED", opt: "OPTIM" };
+const PHASE_TONE: Record<string, keyof Theme> = { data: "s4", fwd: "s1", bwd: "accent", ar: "s2", opt: "s3" };
+
+/** Replay state: the run plays back from step 0 so the monitor and the analyst see it arrive. */
+export const run = {
+  d: null as TrainData | null,
+  cursor: 0,
+  playing: true,
+  rate: 40,
+  ewma: [] as number[],
+  step: [] as number[],
+  arSum: [] as number[][],
+  fit: null as null | { a: number; b: number; c: number; sd: number; from: number },
+};
+
+function stepTime(r: RankCols, i: number) {
+  return r.t1[i] - r.t0[i];
+}
+
+function prep(d: TrainData) {
+  const g = d.ranks[0].gloss;
+  let e = g[0];
+  run.ewma = g.map((v) => (e = e * 0.96 + v * 0.04));
+  run.step = d.ranks[0].t0.map((_, i) => Math.max(...d.ranks.map((r) => stepTime(r, i))));
+  run.arSum = d.ranks.map((r) => r.ar.map((a) => a.reduce((x, y) => x + y, 0)));
+}
+
+function hoverStep(): number | null {
+  const h = hub.hover;
+  if (!h?.startsWith("step:")) return null;
+  return Number(h.slice(5));
+}
+
+/* loss, grad norm and learning rate on one shared step axis --------------------------------------------------- */
+
+export class TrainLoss extends AxCanvas {
+  private pad = { l: 34, r: 46, t: 8, b: 16 };
+  private loupeAt: { x: number; y: number; t: number } | null = null;
+  private dwell = 0;
+  private lastHover: string | null = null;
+
+  protected setup() {
+    hub.addEventListener("change", () => this.invalidate());
+    hub.anchor((id) => this.anchorOf(id));
+    onData((dt) => {
+      if (this.hover) {
+        const k = `${Math.round(this.hover.x)}:${Math.round(this.hover.y)}`;
+        if (k === this.lastHover) this.dwell += dt;
+        else (this.dwell = 0), (this.lastHover = k);
+        const want = this.dwell > 0.45 && this.inPlot(this.hover);
+        if (want && !this.loupeAt) (this.loupeAt = { ...this.hover, t: 0 }), this.invalidate();
+        if (!want && this.loupeAt && this.dwell === 0) (this.loupeAt = null), this.invalidate();
+      } else if (this.loupeAt) (this.loupeAt = null), this.invalidate();
+    });
+    this.cv.addEventListener("pointermove", () => {
+      const s = this.stepAt(this.hover!.x);
+      hub.setHover(s == null ? null : `step:${s}`);
+    });
+    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
+    this.cv.addEventListener("click", () => {
+      const s = this.stepAt(this.hover?.x ?? -1);
+      if (s != null) hub.select([`step:${s}`]);
+    });
+  }
+
+  private get bands() {
+    const h = this.h - this.pad.t - this.pad.b;
+    const lossH = h * 0.62;
+    const gH = h * 0.2;
+    const top = this.pad.t;
+    return { loss: [top, top + lossH], g: [top + lossH + 8, top + lossH + 8 + gH - 8], lr: [top + lossH + gH + 6, this.h - this.pad.b] } as Record<string, [number, number]>;
+  }
+
+  private x(s: number) {
+    const n = run.d!.meta.steps;
+    return this.pad.l + (s / (n - 1)) * (this.w - this.pad.l - this.pad.r);
+  }
+
+  private stepAt(px: number) {
+    const n = run.d?.meta.steps ?? 0;
+    if (!n || px < this.pad.l || px > this.w - this.pad.r) return null;
+    const s = Math.round(((px - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (n - 1));
+    return Math.min(run.cursor, Math.max(0, s));
+  }
+
+  private inPlot(p: { x: number; y: number }) {
+    const b = this.bands.loss;
+    return p.x > this.pad.l && p.x < this.w - this.pad.r && p.y > b[0] && p.y < b[1];
+  }
+
+  private yLoss(v: number) {
+    const [t, b] = this.bands.loss;
+    const lo = 0.75, hi = 3.2;
+    const k = (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo));
+    return b - Math.max(-0.05, Math.min(1.05, k)) * (b - t);
+  }
+
+  private anchorOf(id: string) {
+    if (!run.d || !this.isConnected) return null;
+    const r = this.cv.getBoundingClientRect();
+    let p: { x: number; y: number } | null = null;
+    if (id.startsWith("step:")) {
+      const s = Number(id.slice(5));
+      if (s > run.cursor) return null;
+      p = { x: r.left + this.x(s), y: r.top + this.yLoss(run.d.ranks[0].gloss[s]) };
+    } else if (id.startsWith("gnorm:")) {
+      const s = Number(id.slice(6));
+      if (s > run.cursor) return null;
+      const [t, b] = this.bands.g;
+      p = { x: r.left + this.x(s), y: r.top + b - Math.min(1, Math.log1p(Math.max(...run.d.ranks.map((k) => k.gnorm[s]))) / Math.log1p(8)) * (b - t) };
+    } else if (id === "forecast" && run.fit) {
+      const s = run.d.meta.steps - 1;
+      p = { x: r.left + this.x(s), y: r.top + this.yLoss(fitAt(s)) };
+    } else if (id.startsWith("eval:")) {
+      const s = Number(id.slice(5));
+      const e = run.d.events.find((x) => x.kind === "eval" && x.step === s);
+      if (!e || s > run.cursor) return null;
+      p = { x: r.left + this.x(s), y: r.top + this.yLoss(e.val!) };
+    }
+    return p && within(this, p) ? p : null;
+  }
+
+  protected draw(th: Theme) {
+    const d = run.d;
+    if (!d) return;
+    const g = this.g;
+    const n = d.meta.steps;
+    const cur = run.cursor;
+    const B = this.bands;
+    const L = this.pad.l, R = this.w - this.pad.r;
+
+    for (const v of [0.8, 1, 1.5, 2, 3]) {
+      const y = this.yLoss(v);
+      this.hair(L, y, R, y, th.line, 0.7, [2, 3]);
+      this.label(v.toFixed(v < 1 ? 2 : 1), L - 4, y, alpha(th.text, 0.45), 8, "right");
+    }
+    for (let s = 0; s < n; s += 250) {
+      const x = this.x(s);
+      this.hair(x, B.loss[0], x, this.h - this.pad.b, th.line, s % 500 ? 0.35 : 0.7);
+      this.label(String(s), x, this.h - 6, alpha(th.text, 0.45), 8, "center");
+    }
+    this.label("STEP", R + 6, this.h - 6, alpha(th.text, 0.35), 7.5);
+    this.label("LOSS", L - 30, B.loss[0] + 2, alpha(th.text, 0.35), 7.5);
+    this.label("GRAD", L - 30, B.g[0] + 3, alpha(th.text, 0.35), 7.5);
+    this.label("LR", L - 30, B.lr[0] + 3, alpha(th.text, 0.35), 7.5);
+
+    const warm = this.x(d.meta.warmup);
+    g.fillStyle = alpha(th.text, 0.03);
+    g.fillRect(L, B.loss[0], warm - L, this.h - this.pad.b - B.loss[0]);
+    this.label("WARMUP", L + 3, B.loss[0] + 6, alpha(th.text, 0.3), 7);
+
+    for (const e of d.events) {
+      if (e.step > cur || e.kind !== "ckpt") continue;
+      const x = this.x(e.step);
+      this.hair(x, B.loss[0], x, B.lr[1], th.s3, 0.35, [1, 2]);
+      this.label("CKPT", x + 3, B.loss[0] + 6, alpha(th.s3, 0.6), 7);
+    }
+
+    if (run.fit && cur > 600) {
+      const f = run.fit;
+      const up = new Path2D(), dn = new Path2D(), mid = new Path2D();
+      const pts: number[] = [];
+      for (let s = f.from; s < n; s += 10) pts.push(s);
+      pts.push(n - 1);
+      pts.forEach((s, i) => {
+        const v = fitAt(s);
+        const spread = f.sd * (1 + Math.max(0, s - cur) / 700);
+        const x = this.x(s);
+        (i ? up.lineTo.bind(up) : up.moveTo.bind(up))(x, this.yLoss(v + spread * 2));
+        (i ? mid.lineTo.bind(mid) : mid.moveTo.bind(mid))(x, this.yLoss(v));
+      });
+      for (let i = pts.length - 1; i >= 0; i--) {
+        const s = pts[i];
+        const spread = f.sd * (1 + Math.max(0, s - cur) / 700);
+        up.lineTo(this.x(s), this.yLoss(fitAt(s) - spread * 2));
+      }
+      void dn;
+      up.closePath();
+      g.fillStyle = alpha(th.s2, 0.07);
+      g.fill(up);
+      g.setLineDash([3, 3]);
+      this.line(mid, alpha(th.s2, 0.8), 1, 0.7);
+      g.setLineDash([]);
+      const lit = hub.isLit("forecast");
+      const fx = this.x(n - 1), fy = this.yLoss(fitAt(n - 1));
+      g.strokeStyle = th.s2;
+      g.lineWidth = lit ? 1.5 : 1;
+      g.strokeRect(fx - 3, fy - 3, 6, 6);
+      this.label(`FIT ${fitAt(n - 1).toFixed(3)}`, fx + 6, fy, th.s2, 8);
+    }
+
+    const raw = new Path2D();
+    const sm = new Path2D();
+    const step = Math.max(1, Math.floor(n / (R - L)));
+    for (let s = 0; s <= cur; s += step) {
+      const x = this.x(s);
+      let lo = Infinity, hi = -Infinity;
+      for (let k = s; k < Math.min(cur + 1, s + step); k++) {
+        lo = Math.min(lo, d.ranks[0].gloss[k]);
+        hi = Math.max(hi, d.ranks[0].gloss[k]);
+      }
+      raw.moveTo(x, this.yLoss(hi));
+      raw.lineTo(x, this.yLoss(lo) + 0.5);
+      s ? sm.lineTo(x, this.yLoss(run.ewma[s])) : sm.moveTo(x, this.yLoss(run.ewma[s]));
+    }
+    g.strokeStyle = alpha(th.s1, 0.28);
+    g.lineWidth = 1;
+    g.stroke(raw);
+    this.line(sm, th.s1, 1.4);
+
+    for (const e of d.events) {
+      if (e.kind !== "eval" || e.step > cur) continue;
+      const x = this.x(e.step), y = this.yLoss(e.val!);
+      const lit = hub.isLit(`eval:${e.step}`);
+      g.fillStyle = lit ? th.s3 : th.void;
+      g.strokeStyle = th.s3;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(x, y - 3.5);
+      g.lineTo(x + 3.5, y);
+      g.lineTo(x, y + 3.5);
+      g.lineTo(x - 3.5, y);
+      g.closePath();
+      g.fill();
+      g.stroke();
+    }
+
+    const [gt, gb] = B.g;
+    const gy = (v: number) => gb - Math.min(1, Math.log1p(v) / Math.log1p(8)) * (gb - gt);
+    const env = new Path2D();
+    const med = new Path2D();
+    env.moveTo(L, gb);
+    let lastX = L;
+    for (let s = 0; s <= cur; s += step) {
+      let hi = 0, sum = 0, k = 0;
+      for (let q = s; q < Math.min(cur + 1, s + step); q++) {
+        hi = Math.max(hi, ...d.ranks.map((r) => r.gnorm[q]));
+        sum += d.ranks[0].gnorm[q];
+        k++;
+      }
+      lastX = this.x(s);
+      env.lineTo(lastX, gy(hi));
+      s ? med.lineTo(lastX, gy(sum / k)) : med.moveTo(lastX, gy(sum / k));
+    }
+    env.lineTo(lastX, gb);
+    env.closePath();
+    g.fillStyle = alpha(th.s4, 0.16);
+    g.fill(env);
+    this.line(med, alpha(th.s4, 0.85), 1, 0.9);
+    const clipY = gy(1);
+    this.hair(L, clipY, R, clipY, th.warn, 0.6, [3, 2]);
+    this.label("CLIP 1.0", R + 4, clipY, alpha(th.warn, 0.8), 7.5);
+    this.hair(L, gb, R, gb, th.line, 0.8);
+
+    const [lt, lb] = B.lr;
+    const lr = new Path2D();
+    for (let s = 0; s < n; s += step) {
+      const y = lb - (d.ranks[0].lr[Math.min(s, cur)] / d.meta.lr) * (lb - lt);
+      const yy = s <= cur ? y : lb - (lrAt(d, s) / d.meta.lr) * (lb - lt);
+      s ? lr.lineTo(this.x(s), yy) : lr.moveTo(this.x(s), yy);
+    }
+    this.line(lr, alpha(th.s3, 0.7), 1, 0.8);
+    this.label(d.meta.lr.toExponential(0).toUpperCase(), R + 4, lt + 2, alpha(th.s3, 0.6), 7.5);
+
+    const cx = this.x(cur);
+    this.hair(cx, B.loss[0], cx, B.lr[1], th.accent, 0.9);
+    g.fillStyle = th.accent;
+    g.fillRect(cx - 2, this.yLoss(run.ewma[cur]) - 2, 4, 4);
+    this.label(run.ewma[cur].toFixed(3), cx + 5, this.yLoss(run.ewma[cur]) - 7, th.accent, 9);
+
+    for (const id of hub.selection) {
+      if (!id.startsWith("step:")) continue;
+      const s = Number(id.slice(5));
+      const x = this.x(s);
+      this.hair(x, B.loss[0], x, B.lr[1], th.warn, 0.9, [2, 2]);
+    }
+
+    const hs = hoverStep();
+    if (hs != null && hs <= cur) {
+      const x = this.x(hs);
+      this.hair(x, B.loss[0], x, B.lr[1], th.text, 0.45);
+      const v = d.ranks[0].gloss[hs];
+      const tag = `S${hs}  L ${v.toFixed(3)}  G ${d.ranks[0].gnorm[hs].toFixed(2)}  LR ${d.ranks[0].lr[hs].toExponential(1)}`;
+      this.font(8);
+      const tw = g.measureText(tag).width + 10;
+      const tx = Math.min(R - tw, x + 6);
+      g.fillStyle = alpha(th.void, 0.92);
+      g.fillRect(tx, B.loss[0] + 1, tw, 12);
+      this.label(tag, tx + 5, B.loss[0] + 7, th.text, 8);
+    }
+
+    if (this.loupeAt) this.loupe(th);
+  }
+
+  /** A magnified window of raw per-rank losses around the dwell point, at full step resolution. */
+  private loupe(th: Theme) {
+    const d = run.d!;
+    const g = this.g;
+    const p = this.loupeAt!;
+    const r = 62;
+    const cx = Math.min(this.w - r - 6, Math.max(r + 6, p.x));
+    const cy = Math.min(this.bands.loss[1] - r + 20, Math.max(r + 4, p.y - r - 14));
+    const s0 = this.stepAt(p.x) ?? 0;
+    const span = 40;
+    const a = Math.max(0, s0 - span), b = Math.min(run.cursor, s0 + span);
+    let lo = Infinity, hi = -Infinity;
+    for (let s = a; s <= b; s++) for (const rk of d.ranks) (lo = Math.min(lo, rk.loss[s])), (hi = Math.max(hi, rk.loss[s]));
+    if (!isFinite(lo)) return;
+    const padv = (hi - lo) * 0.1 + 1e-3;
+    lo -= padv;
+    hi += padv;
+    g.save();
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.fillStyle = alpha(th.void, 0.94);
+    g.fill();
+    g.clip();
+    const X = (s: number) => cx - r + 8 + ((s - (s0 - span)) / (2 * span)) * (2 * r - 16);
+    const Y = (v: number) => cy + r * 0.62 - ((v - lo) / (hi - lo)) * r * 1.24;
+    for (let k = 0; k <= 4; k++) {
+      const v = lo + ((hi - lo) * k) / 4;
+      this.hair(cx - r, Y(v), cx + r, Y(v), th.line, 0.6);
+    }
+    const tones = [th.s1, th.s2, th.s3, th.s4];
+    d.ranks.forEach((rk, ri) => {
+      const path = new Path2D();
+      for (let s = a; s <= b; s++) s === a ? path.moveTo(X(s), Y(rk.loss[s])) : path.lineTo(X(s), Y(rk.loss[s]));
+      this.line(path, tones[ri], 1, 0.85);
+    });
+    this.hair(X(s0), cy - r, X(s0), cy + r, th.accent, 0.8);
+    g.restore();
+    g.strokeStyle = alpha(th.accent, 0.8);
+    g.lineWidth = 1;
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.stroke();
+    for (let k = 0; k < 48; k++) {
+      const t = (k / 48) * Math.PI * 2;
+      const l = k % 6 ? 3 : 6;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(t) * r, cy + Math.sin(t) * r);
+      g.lineTo(cx + Math.cos(t) * (r + l), cy + Math.sin(t) * (r + l));
+      g.strokeStyle = alpha(th.accent, k % 6 ? 0.35 : 0.8);
+      g.stroke();
+    }
+    this.label(`×${Math.round(((this.w - this.pad.l - this.pad.r) / d.meta.steps) ** -1 * ((2 * r - 16) / (2 * span)))}  S${a}–${b}`, cx, cy - r - 10, th.accent, 7.5, "center");
+    this.label(`${lo.toFixed(2)}–${hi.toFixed(2)}  ×4 RANKS`, cx, cy + r + 10, alpha(th.text, 0.6), 7.5, "center");
+  }
+}
+
+function fitAt(s: number) {
+  const f = run.fit!;
+  return f.a + f.b * Math.pow(s, -f.c);
+}
+
+function lrAt(d: TrainData, s: number) {
+  const { lr, warmup, steps } = d.meta;
+  if (s < warmup) return (lr * (s + 1)) / warmup;
+  const k = (s - warmup) / Math.max(1, steps - warmup);
+  return lr * (0.1 + 0.9 * 0.5 * (1 + Math.cos(Math.PI * k)));
+}
+
+/* per-rank step timing heatmap ------------------------------------------------------------------------------ */
+
+export class RankHeat extends AxCanvas {
+  private pad = { l: 40, r: 8, t: 4, b: 14 };
+
+  protected setup() {
+    hub.addEventListener("change", () => this.invalidate());
+    hub.anchor((id) => this.anchorOf(id));
+    this.cv.addEventListener("pointermove", () => {
+      const c = this.cellAt(this.hover!);
+      hub.setHover(c ? `step:${c.s}` : null);
+    });
+    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
+    this.cv.addEventListener("click", () => {
+      const c = this.cellAt(this.hover!);
+      if (c) hub.select([`rank:${c.r}`, `step:${c.s}`]);
+    });
+  }
+
+  private rowH() {
+    const n = run.d!.meta.world;
+    return (this.h - this.pad.t - this.pad.b) / n;
+  }
+
+  private x(s: number) {
+    return this.pad.l + (s / (run.d!.meta.steps - 1)) * (this.w - this.pad.l - this.pad.r);
+  }
+
+  private cellAt(p: { x: number; y: number }) {
+    const d = run.d;
+    if (!d || p.x < this.pad.l) return null;
+    const s = Math.round(((p.x - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (d.meta.steps - 1));
+    const r = Math.floor((p.y - this.pad.t) / this.rowH());
+    if (r < 0 || r >= d.meta.world || s < 0 || s > run.cursor) return null;
+    return { r, s };
+  }
+
+  private anchorOf(id: string) {
+    if (!run.d || !this.isConnected) return null;
+    const rc = this.cv.getBoundingClientRect();
+    const rh = this.rowH();
+    let p: { x: number; y: number } | null = null;
+    if (id.startsWith("rank:")) {
+      const r = Number(id.slice(5));
+      p = { x: rc.left + this.pad.l - 2, y: rc.top + this.pad.t + rh * (r + 0.5) };
+    } else if (id.startsWith("rs:")) {
+      const [r, s] = id.slice(3).split(":").map(Number);
+      if (s > run.cursor) return null;
+      p = { x: rc.left + this.x(s), y: rc.top + this.pad.t + rh * (r + 0.5) };
+    }
+    return p && within(this, p) ? p : null;
+  }
+
+  protected draw(th: Theme) {
+    const d = run.d;
+    if (!d) return;
+    const g = this.g;
+    const rh = this.rowH();
+    const W = this.w - this.pad.l - this.pad.r;
+    const cols = Math.max(1, Math.floor(W / 2));
+    const per = d.meta.steps / cols;
+    const med = median(run.step.slice(0, Math.max(1, run.cursor)));
+    for (let r = 0; r < d.meta.world; r++) {
+      const rk = d.ranks[r];
+      const y0 = this.pad.t + r * rh;
+      const lit = hub.isLit(`rank:${r}`);
+      this.label(`R${r}`, 4, y0 + rh * 0.32, lit ? th.accent : alpha(th.text, 0.7), 9, "left", 1, true, 600);
+      this.label(`${fmt(median(rk.data.slice(Math.max(0, run.cursor - 50), run.cursor + 1)) * 1000, 1)}ms`, 4, y0 + rh * 0.72, alpha(th.text, 0.4), 7);
+      for (let c = 0; c < cols; c++) {
+        const s0 = Math.floor(c * per);
+        if (s0 > run.cursor) break;
+        const s1 = Math.min(run.cursor, Math.floor((c + 1) * per) - 1);
+        let tot = 0, wait = 0, dat = 0, k = 0;
+        for (let s = s0; s <= Math.max(s0, s1); s++) {
+          tot += stepTime(rk, s);
+          wait += run.arSum[r][s];
+          dat += rk.data[s];
+          k++;
+        }
+        tot /= k;
+        wait /= k;
+        dat /= k;
+        const x = this.pad.l + (c / cols) * W;
+        const v = Math.min(1, Math.max(0, (tot / med - 0.85) / 0.9));
+        g.fillStyle = heat(th, v);
+        g.fillRect(x, y0 + 1, W / cols + 0.5, rh * 0.6 - 1);
+        const wv = Math.min(1, wait / tot / 0.6);
+        g.fillStyle = alpha(th.s2, 0.1 + wv * 0.75);
+        g.fillRect(x, y0 + rh * 0.6 + 1, W / cols + 0.5, rh * 0.2 - 1);
+        const dv = Math.min(1, dat / tot / 0.4);
+        g.fillStyle = alpha(th.s4, 0.08 + dv * 0.85);
+        g.fillRect(x, y0 + rh * 0.8 + 1, W / cols + 0.5, rh * 0.2 - 2);
+      }
+      if (lit) {
+        g.strokeStyle = th.accent;
+        g.lineWidth = 1;
+        g.strokeRect(this.pad.l - 0.5, y0 + 0.5, W + 1, rh - 1);
+      }
+    }
+    for (let s = 0; s < d.meta.steps; s += 500) this.label(String(s), this.x(s), this.h - 5, alpha(th.text, 0.4), 7.5, "center");
+    const cx = this.x(run.cursor);
+    this.hair(cx, this.pad.t, cx, this.h - this.pad.b, th.accent, 0.9);
+    const hs = hoverStep();
+    if (hs != null) this.hair(this.x(hs), this.pad.t, this.x(hs), this.h - this.pad.b, th.text, 0.6);
+    for (const id of hub.selection)
+      if (id.startsWith("step:")) this.hair(this.x(Number(id.slice(5))), this.pad.t, this.x(Number(id.slice(5))), this.h - this.pad.b, th.warn, 0.9, [2, 2]);
+  }
+}
+
+function heat(th: Theme, v: number) {
+  if (v > 0.8) return alpha(th.alert, 0.5 + (v - 0.8) * 2.5);
+  if (v > 0.5) return alpha(th.warn, 0.35 + (v - 0.5) * 1.5);
+  return alpha(th.s1, 0.08 + v * 0.6);
+}
+
+function median(a: number[]) {
+  if (!a.length) return 0;
+  const s = [...a].sort((x, y) => x - y);
+  return s[s.length >> 1];
+}
+
+/* phase breakdown per rank over a window --------------------------------------------------------------------- */
+
+export class PhaseBars extends AxCanvas {
+  protected setup() {
+    hub.addEventListener("change", () => this.invalidate());
+    hub.anchor((id) => this.anchorOf(id));
+  }
+
+  window(): [number, number] {
+    const r = hub.inspect?.range;
+    if (r) return [r[0], Math.min(run.cursor, r[1])];
+    const hs = hoverStep();
+    const c = hs ?? run.cursor;
+    return [Math.max(0, c - 24), Math.min(run.cursor, c)];
+  }
+
+  private geom() {
+    const d = run.d!;
+    const top = 14, rh = (this.h - top - 12) / d.meta.world;
+    return { top, rh, L: 26, W: this.w - 26 - 52 };
+  }
+
+  private means(r: number) {
+    const d = run.d!;
+    const [a, b] = this.window();
+    const m: Record<string, number> = { data: 0, fwd: 0, bwd: 0, ar: 0, opt: 0 };
+    const rk = d.ranks[r];
+    for (let s = a; s <= b; s++) {
+      m.data += rk.data[s];
+      m.fwd += rk.fwd[s];
+      m.bwd += rk.bwd[s];
+      m.ar += run.arSum[r][s];
+      m.opt += rk.opt[s];
+    }
+    for (const k in m) m[k] /= b - a + 1;
+    return m;
+  }
+
+  private anchorOf(id: string) {
+    if (!run.d || !this.isConnected || !id.startsWith("phase:")) return null;
+    const [r, k] = id.slice(6).split(":");
+    const { top, rh, L, W } = this.geom();
+    const m = this.means(Number(r));
+    const total = Math.max(...run.d.ranks.map((_, i) => Object.values(this.means(i)).reduce((a, b) => a + b, 0)));
+    let x = L;
+    for (const p of PHASES) {
+      const w = (m[p] / total) * W;
+      if (p === k) {
+        const rc = this.cv.getBoundingClientRect();
+        const pt = { x: rc.left + x + w / 2, y: rc.top + top + rh * Number(r) + rh * 0.45 };
+        return within(this, pt) ? pt : null;
+      }
+      x += w;
+    }
+    return null;
+  }
+
+  protected draw(th: Theme) {
+    const d = run.d;
+    if (!d) return;
+    const g = this.g;
+    const { top, rh, L, W } = this.geom();
+    const [a, b] = this.window();
+    this.label(`S${a}–${b}  MEAN/STEP`, 0, 6, alpha(th.text, 0.45), 7.5);
+    let x0 = this.w - 4;
+    for (const p of [...PHASES].reverse()) {
+      this.font(7.5);
+      const t = PHASE_LABEL[p];
+      const w = g.measureText(t).width;
+      x0 -= w;
+      this.label(t, x0, 6, toneColor(th, p), 7.5);
+      x0 -= 12;
+      g.fillStyle = toneColor(th, p);
+      g.fillRect(x0 + 4, 4, 5, 5);
+      x0 -= 2;
+    }
+    const all = d.ranks.map((_, r) => this.means(r));
+    const total = Math.max(...all.map((m) => Object.values(m).reduce((u, v) => u + v, 0)));
+    all.forEach((m, r) => {
+      const y = top + r * rh;
+      this.label(`R${r}`, 0, y + rh * 0.45, hub.isLit(`rank:${r}`) ? th.accent : alpha(th.text, 0.7), 8.5, "left", 1, true, 600);
+      let x = L;
+      for (const p of PHASES) {
+        const w = (m[p] / total) * W;
+        const lit = hub.isLit(`phase:${r}:${p}`);
+        g.fillStyle = alpha(toneColor(th, p), lit ? 0.85 : 0.42);
+        g.fillRect(x, y + 2, Math.max(0, w - 1), rh * 0.62);
+        g.fillStyle = toneColor(th, p);
+        g.fillRect(x, y + 2, Math.max(0, w - 1), 1.5);
+        if (lit) {
+          g.strokeStyle = th.text;
+          g.strokeRect(x - 0.5, y + 1.5, w, rh * 0.62 + 1);
+        }
+        x += w;
+      }
+      const sum = Object.values(m).reduce((u, v) => u + v, 0);
+      this.label(`${fmt(sum * 1000, 0)}ms`, this.w - 2, y + rh * 0.36, th.text, 8.5, "right");
+      this.label(`${Math.round((m.ar / sum) * 100)}% AR`, this.w - 2, y + rh * 0.72, alpha(th.s2, 0.8), 7, "right");
+    });
+  }
+}
+
+function toneColor(th: Theme, p: string) {
+  return th[PHASE_TONE[p]] as string;
+}
+
+/* per-layer update ratio and attention entropy ---------------------------------------------------------------- */
+
+export class LayerHeat extends AxCanvas {
+  private pad = { l: 58, r: 8, t: 4, b: 14 };
+
+  protected setup() {
+    hub.addEventListener("change", () => this.invalidate());
+    hub.anchor((id) => this.anchorOf(id));
+    this.cv.addEventListener("pointermove", () => {
+      const r = this.rowAt(this.hover!.y);
+      hub.setHover(r != null && this.hover!.x < this.pad.l ? `layer:${run.d!.model.groups[r]}` : null);
+    });
+    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
+  }
+
+  private rows() {
+    return run.d!.model.groups;
+  }
+
+  private rowAt(y: number) {
+    const n = this.rows().length;
+    const r = Math.floor((y - this.pad.t) / ((this.h - this.pad.t - this.pad.b) / n));
+    return r >= 0 && r < n ? r : null;
+  }
+
+  private anchorOf(id: string) {
+    if (!run.d || !this.isConnected || !id.startsWith("layer:")) return null;
+    const r = this.rows().indexOf(id.slice(6));
+    if (r < 0) return null;
+    const rh = (this.h - this.pad.t - this.pad.b) / this.rows().length;
+    const rc = this.cv.getBoundingClientRect();
+    const p = { x: rc.left + this.pad.l - 3, y: rc.top + this.pad.t + rh * (r + 0.5) };
+    return within(this, p) ? p : null;
+  }
+
+  protected draw(th: Theme) {
+    const d = run.d;
+    if (!d) return;
+    const g = this.g;
+    const m = d.model;
+    const rows = this.rows();
+    const rh = (this.h - this.pad.t - this.pad.b) / rows.length;
+    const W = this.w - this.pad.l - this.pad.r;
+    const last = m.steps.findIndex((s) => s > run.cursor);
+    const nCols = last < 0 ? m.steps.length : last;
+    const cw = W / m.steps.length;
+    rows.forEach((name, r) => {
+      const y = this.pad.t + r * rh;
+      const lit = hub.isLit(`layer:${name}`);
+      this.label(name.toUpperCase(), this.pad.l - 6, y + rh / 2, lit ? th.accent : alpha(th.text, name.endsWith("mlp") ? 0.55 : 0.75), 7.5, "right");
+      for (let c = 0; c < nCols; c++) {
+        const ratio = m.u[c][r] / (m.w[c][r] + 1e-9);
+        const v = (Math.log10(ratio + 1e-9) + 4.2) / 2.4;
+        g.fillStyle = v > 0.82 ? alpha(th.warn, 0.4 + (v - 0.82) * 3) : alpha(th.s1, 0.05 + Math.max(0, v) * 0.75);
+        g.fillRect(this.pad.l + c * cw, y + 0.5, cw + 0.4, rh - 1);
+      }
+      if (lit) {
+        g.strokeStyle = th.accent;
+        g.strokeRect(this.pad.l - 0.5, y + 0.5, W + 1, rh - 1);
+      }
+    });
+    for (let s = 0; s < d.meta.steps; s += 500) {
+      const c = m.steps.findIndex((x) => x >= s);
+      this.label(String(s), this.pad.l + c * cw, this.h - 5, alpha(th.text, 0.4), 7.5, "center");
+    }
+    const cx = this.pad.l + nCols * cw;
+    this.hair(cx, this.pad.t, cx, this.h - this.pad.b, th.accent, 0.9);
+  }
+}
+
+export class HeadEntropy extends AxCanvas {
+  protected setup() {
+    hub.addEventListener("change", () => this.invalidate());
+    hub.anchor((id) => {
+      if (!run.d || !this.isConnected || !id.startsWith("head:")) return null;
+      const [l, h] = id.slice(5).split(":").map(Number);
+      const { x0, y0, c } = this.geom();
+      const rc = this.cv.getBoundingClientRect();
+      const p = { x: rc.left + x0 + h * c + c / 2, y: rc.top + y0 + l * c + c / 2 };
+      return within(this, p) ? p : null;
+    });
+  }
+
+  private geom() {
+    const d = run.d!;
+    const L = d.meta.layers, H = d.meta.heads;
+    const c = Math.min((this.w - 30) / H, (this.h - 22) / L);
+    return { x0: 24, y0: 12, c, L, H };
+  }
+
+  protected draw(th: Theme) {
+    const d = run.d;
+    if (!d) return;
+    const g = this.g;
+    const m = d.model;
+    let idx = m.steps.findIndex((s) => s > run.cursor) - 1;
+    if (idx < 0) idx = m.steps.length - 1;
+    const ent = m.ent[idx];
+    const { x0, y0, c, L, H } = this.geom();
+    const maxE = Math.log(d.meta.ctx);
+    this.label(`ENTROPY @S${m.steps[idx]}  NATS / ${maxE.toFixed(1)} MAX`, 0, 5, alpha(th.text, 0.45), 7.5);
+    for (let l = 0; l < L; l++) {
+      this.label(`L${l}`, x0 - 4, y0 + l * c + c / 2, alpha(th.text, 0.6), 7.5, "right");
+      for (let h = 0; h < H; h++) {
+        const v = ent[l][h] / maxE;
+        const sharp = 1 - v;
+        const x = x0 + h * c, y = y0 + l * c;
+        g.fillStyle = alpha(th.s2, 0.06 + sharp * 0.85);
+        g.fillRect(x + 1, y + 1, c - 2, c - 2);
+        if (hub.isLit(`head:${l}:${h}`)) {
+          g.strokeStyle = th.text;
+          g.strokeRect(x + 0.5, y + 0.5, c - 1, c - 1);
+        }
+        if (c > 18) this.label(ent[l][h].toFixed(1), x + c / 2, y + c / 2, sharp > 0.55 ? th.void : alpha(th.text, 0.6), 7, "center");
+      }
+    }
+    for (let h = 0; h < H; h++) this.label(`H${h}`, x0 + h * c + c / 2, y0 + L * c + 6, alpha(th.text, 0.45), 7, "center");
+  }
+}
+
+/* analyst jobs over the replayed prefix ----------------------------------------------------------------------- */
+
+export function trainJobs(): Job[] {
+  const d = run.d!;
+  const cur = run.cursor;
+  const W = d.meta.world;
+  const jobs: Job[] = [];
+
+  jobs.push({
+    id: "skew", label: "Rank skew scan", reads: `step log ×${W} › phase split › MAD z`, min: 1.1,
+    run: function* () {
+      const out: Finding[] = [];
+      const win = 50;
+      const flagged: { r: number; a: number; b: number; data: number; others: number; wait: number }[] = [];
+      for (let a = 0; a + win <= cur; a += win) {
+        const meds = d.ranks.map((rk) => median(rk.data.slice(a, a + win)));
+        const all = [...meds].sort((x, y) => x - y);
+        const mid = all[W >> 1];
+        meds.forEach((m, r) => {
+          if (m > mid * 5 && m - mid > 0.005) {
+            const others = d.ranks.filter((_, i) => i !== r).map((_, i) => i);
+            const wait = median(others.map((i) => median(run.arSum[i < r ? i : i + 1].slice(a, a + win))));
+            const last = flagged[flagged.length - 1];
+            if (last && last.r === r && last.b === a) (last.b = a + win), (last.data += m), (last.others += mid), (last.wait += wait);
+            else flagged.push({ r, a, b: a + win, data: m, others: mid, wait });
+          }
+        });
+        yield a / cur;
+      }
+      for (const f of flagged) {
+        const n = (f.b - f.a) / win;
+        const dm = (f.data / n) * 1000, om = (f.others / n) * 1000, wm = (f.wait / n) * 1000;
+        const ids = [`rank:${f.r}`, `phase:${f.r}:data`];
+        for (let i = 0; i < W; i++) if (i !== f.r) ids.push(`phase:${i}:ar`);
+        for (let s = f.a; s < f.b; s += 100) ids.push(`rs:${f.r}:${s}`);
+        out.push({
+          id: `skew:${f.r}:${f.a}`, job: "skew", severity: "alert", confidence: Math.min(0.97, 0.7 + n * 0.04),
+          title: `Rank ${f.r} data stall`, metric: `+${fmt(dm - om, 1)} ms`,
+          detail: `Steps ${f.a}–${f.b - 1}: rank ${f.r} spends ${fmt(dm, 1)} ms per step loading data against ${fmt(om, 2)} ms on the other ranks. They wait for it in all-reduce, ${fmt(wm, 1)} ms per step.`,
+          evidence: ids, focus: `rank:${f.r}`, range: [f.a, f.b - 1],
+        });
+      }
+      return out;
+    },
+  });
+
+  jobs.push({
+    id: "spike", label: "Loss spike detector", reads: `loss ×${W} › EWMA residual › robust z`, min: 0.9,
+    run: function* () {
+      const out: Finding[] = [];
+      for (let r = 0; r < W; r++) {
+        const L = d.ranks[r].loss;
+        for (let s = 200; s <= cur; s++) {
+          const ref = run.ewma[s - 1];
+          const resid = L[s] - ref;
+          if (resid > 1.0) {
+            const g = d.ranks[r].gnorm[s];
+            out.push({
+              id: `spike:${r}:${s}`, job: "spike", severity: "warn", confidence: Math.min(0.95, 0.6 + resid / 6),
+              title: `Loss spike on rank ${r}`, metric: `${L[s].toFixed(2)}`,
+              detail: `Step ${s}: rank ${r} loss ${L[s].toFixed(3)} against a running mean of ${ref.toFixed(3)}. The other ranks stayed flat, which points at the batch rather than the model. Grad norm ${g.toFixed(1)} was clipped to 1.0, so the update stayed bounded.`,
+              evidence: [`step:${s}`, `gnorm:${s}`, `rank:${r}`, `rs:${r}:${s}`], focus: `step:${s}`,
+            });
+          }
+          if (s % 200 === 0) yield (r + s / cur) / W;
+        }
+      }
+      return out;
+    },
+  });
+
+  jobs.push({
+    id: "clip", label: "Clip rate", reads: "grad norm › threshold 1.0 › window 100", min: 0.6,
+    run: function* () {
+      const g = d.ranks[0].gnorm;
+      const win = 100;
+      let last = -1;
+      for (let a = 0; a + win <= cur; a += win) {
+        const k = g.slice(a, a + win).filter((v) => v > 1).length / win;
+        if (k > 0.25) last = a + win;
+        yield a / cur;
+      }
+      const total = g.slice(0, cur + 1).filter((v) => v > 1).length;
+      if (cur < 300) return [];
+      return [{
+        id: "clip", job: "clip", severity: "info", confidence: 0.9, title: "Clipping ends early", metric: `${fmt((total / (cur + 1)) * 100, 1)}%`,
+        detail: `${total} of ${cur + 1} steps exceeded the clip norm. ${last > 0 ? `Clipping was frequent until step ${last}; after that the gradient norm stays under 1.0.` : "Clipping never exceeded a quarter of a window."}`,
+        evidence: [`gnorm:${Math.max(0, last - 50)}`, `step:${Math.max(0, last)}`],
+      }];
+    },
+  });
+
+  jobs.push({
+    id: "fit", label: "Loss forecast fit", reads: "loss mean › EWMA › power law a+b·s^-c", min: 1.2,
+    run: function* () {
+      if (cur < 400) return [];
+      const from = d.meta.warmup + 50;
+      const xs: number[] = [], ys: number[] = [];
+      for (let s = from; s <= cur; s += 5) xs.push(s), ys.push(run.ewma[s]);
+      let best = { a: 0, b: 0, c: 0, err: Infinity };
+      for (let ci = 0; ci < 40; ci++) {
+        const c = 0.15 + ci * 0.03;
+        const X = xs.map((s) => Math.pow(s, -c));
+        const mx = X.reduce((u, v) => u + v, 0) / X.length, my = ys.reduce((u, v) => u + v, 0) / ys.length;
+        let sxy = 0, sxx = 0;
+        X.forEach((x, i) => ((sxy += (x - mx) * (ys[i] - my)), (sxx += (x - mx) ** 2)));
+        const b = sxy / sxx, a = my - b * mx;
+        const err = X.reduce((u, x, i) => u + (a + b * x - ys[i]) ** 2, 0);
+        if (err < best.err) best = { a, b, c, err };
+        yield ci / 40;
+      }
+      const resid = xs.map((s, i) => d.ranks[0].gloss[s] - (best.a + best.b * Math.pow(s, -best.c)));
+      const sd = Math.sqrt(resid.reduce((u, v) => u + v * v, 0) / resid.length);
+      run.fit = { a: best.a, b: best.b, c: best.c, sd, from };
+      const end = d.meta.steps - 1;
+      const proj = best.a + best.b * Math.pow(end, -best.c);
+      const dbl = best.a + best.b * Math.pow(end * 2, -best.c);
+      return [{
+        id: "fit", job: "fit", severity: "info", confidence: Math.max(0.4, Math.min(0.92, 1 - sd)), title: "Projected final loss", metric: proj.toFixed(3),
+        detail: `A power-law fit over steps ${from}–${cur} puts the loss at ${proj.toFixed(3)} by step ${end}, within ±${(sd * 2).toFixed(3)}. Doubling the run would reach about ${dbl.toFixed(3)}; the floor of the fit is ${best.a.toFixed(3)}.`,
+        evidence: ["forecast", `step:${cur}`],
+      }];
+    },
+  });
+
+  jobs.push({
+    id: "gap", label: "Generalization gap", reads: "eval events › val loss − train EWMA", min: 0.7,
+    run: function* () {
+      const evs = d.events.filter((e) => e.kind === "eval" && e.step <= cur && e.step > 0);
+      yield 0.5;
+      if (evs.length < 3) return [];
+      const gaps = evs.map((e) => e.val! - run.ewma[e.step]);
+      const last = gaps[gaps.length - 1], first = gaps[Math.min(2, gaps.length - 1)];
+      const sev = last > 0.12 ? "warn" : "info";
+      return [{
+        id: "gap", job: "gap", severity: sev, confidence: 0.8, title: last > first + 0.03 ? "Validation gap widening" : "Validation tracks train", metric: `${last >= 0 ? "+" : ""}${last.toFixed(3)}`,
+        detail: `Validation loss sits ${last.toFixed(3)} ${last >= 0 ? "above" : "below"} the train mean at step ${evs[evs.length - 1].step}, from ${first.toFixed(3)} at step ${evs[Math.min(2, evs.length - 1)].step}. The corpus is ${fmt(d.meta.corpus_bytes / 1e6, 1)} MB of stdlib source, so ${(cur * d.meta.batch * d.meta.ctx * d.meta.world / d.meta.corpus_bytes).toFixed(1)} epochs have passed.`,
+        evidence: evs.slice(-4).map((e) => `eval:${e.step}`),
+      }];
+    },
+  });
+
+  jobs.push({
+    id: "layers", label: "Update ratio audit", reads: "param groups › |Δw|/|w| › log10", min: 0.9,
+    run: function* () {
+      const m = d.model;
+      const idx = Math.max(0, m.steps.findIndex((s) => s > cur) - 1);
+      const a = Math.max(0, idx - 20);
+      const out: Finding[] = [];
+      const ratios = m.groups.map((_, gi) => {
+        let s = 0;
+        for (let i = a; i <= idx; i++) s += m.u[i][gi] / (m.w[i][gi] + 1e-9);
+        return s / (idx - a + 1);
+      });
+      yield 0.6;
+      const med = median(ratios);
+      const hi = ratios.map((v, i) => [v, i] as const).filter(([v]) => v > med * 2.2).sort((x, y) => y[0] - x[0]);
+      const lo = ratios.map((v, i) => [v, i] as const).filter(([v]) => v < med / 2.2).sort((x, y) => x[0] - y[0]);
+      if (hi.length) out.push({
+        id: "layers:hi", job: "layers", severity: "info", confidence: 0.75, title: `${hi.length} groups update fast`, metric: `${(hi[0][0] / med).toFixed(1)}×`,
+        detail: `Over the last ${(idx - a) * 10} steps, ${hi.map(([, i]) => m.groups[i].toUpperCase()).join(", ")} change ${(hi[0][0] / med).toFixed(1)}× faster than the median group (median |Δw|/|w| ${med.toExponential(1)}).`,
+        evidence: hi.map(([, i]) => `layer:${m.groups[i]}`),
+      });
+      if (lo.length) out.push({
+        id: "layers:lo", job: "layers", severity: "info", confidence: 0.7, title: `${lo.length} groups nearly frozen`, metric: `${(med / lo[0][0]).toFixed(1)}×`,
+        detail: `${lo.map(([, i]) => m.groups[i].toUpperCase()).join(", ")} update ${(med / lo[0][0]).toFixed(1)}× slower than the median group.`,
+        evidence: lo.map(([, i]) => `layer:${m.groups[i]}`),
+      });
+      return out;
+    },
+  });
+
+  jobs.push({
+    id: "heads", label: "Attention sharpness", reads: "probe batch › softmax entropy › per head", min: 0.8,
+    run: function* () {
+      const m = d.model;
+      const idx = Math.max(0, m.steps.findIndex((s) => s > cur) - 1);
+      const e0 = m.ent[1], e1 = m.ent[idx];
+      const heads: { l: number; h: number; v: number; dv: number }[] = [];
+      e1.forEach((row, l) => row.forEach((v, h) => heads.push({ l, h, v, dv: e0[l][h] - v })));
+      yield 0.5;
+      heads.sort((a, b) => a.v - b.v);
+      const sharp = heads.slice(0, 4);
+      if (cur < 200) return [];
+      return [{
+        id: "heads", job: "heads", severity: "info", confidence: 0.7, title: "Sharpest attention heads", metric: `${sharp[0].v.toFixed(2)} nats`,
+        detail: `${sharp.map((x) => `L${x.l}H${x.h}`).join(", ")} attend over the fewest positions on the probe text, down ${sharp[0].dv.toFixed(2)} nats from step 10. Uniform attention over ${d.meta.ctx} positions would be ${Math.log(d.meta.ctx).toFixed(2)}.`,
+        evidence: sharp.map((x) => `head:${x.l}:${x.h}`),
+      }];
+    },
+  });
+
+  jobs.push({
+    id: "ckpt", label: "Checkpoint cost", reads: "ckpt events › barrier › step time", min: 0.6,
+    run: function* () {
+      const ck = d.events.filter((e) => e.kind === "ckpt" && e.step <= cur);
+      yield 0.5;
+      if (!ck.length) return [];
+      const med = median(run.step.slice(0, cur + 1));
+      const mean = ck.reduce((u, e) => u + e.dur, 0) / ck.length;
+      return [{
+        id: "ckpt", job: "ckpt", severity: mean > med * 5 ? "warn" : "info", confidence: 0.85, title: "Checkpoints block all ranks", metric: `${fmt(mean * 1000, 0)} ms`,
+        detail: `${ck.length} checkpoint${ck.length > 1 ? "s" : ""} of ${fmt((ck[0].bytes ?? 0) / 1e6, 1)} MB took ${fmt(mean * 1000, 0)} ms each on rank 0, ${(mean / med).toFixed(1)}× a median step. All ranks wait at the barrier for that time.`,
+        evidence: ck.map((e) => `step:${e.step}`),
+      }];
+    },
+  });
+
+  return jobs;
+}
+
+/* page -------------------------------------------------------------------------------------------------------- */
+
+export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalyst) {
+  stage.innerHTML = `
+  <ax-split id="tr-main" dir="row" sizes="76,24">
+    <ax-split id="tr-left" dir="col" sizes="9,48,43">
+      <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
+      <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
+        <ax-lineage slot="head" chain="loss ×4 ranks › all-reduce mean › EWMA 0.96"></ax-lineage>
+        <span slot="fold" class="t5" id="tr-fold-loss"></span>
+        <tr-loss></tr-loss>
+      </ax-panel>
+      <ax-split id="tr-bottom" dir="row" sizes="38,34,28">
+        <div class="col">
+          <ax-panel code="T2" title="Rank" sub="Timing" foldable class="fill">
+            <ax-lineage slot="head" chain="perf_counter › step wall › ÷ median"></ax-lineage>
+            <tr-ranks class="fill"></tr-ranks>
+          </ax-panel>
+          <ax-panel code="T3" title="Phase" sub="Split" foldable style="flex:0 0 38%">
+            <tr-phases class="fill"></tr-phases>
+          </ax-panel>
+        </div>
+        <div class="col">
+          <ax-panel code="T4" title="Update" sub="Ratio" foldable class="fill">
+            <ax-lineage slot="head" chain="AdamW step › |Δw|/|w| › log10"></ax-lineage>
+            <tr-layers class="fill"></tr-layers>
+          </ax-panel>
+          <ax-panel code="T5" title="Head" sub="Entropy" foldable style="flex:0 0 40%">
+            <tr-heads class="fill"></tr-heads>
+          </ax-panel>
+        </div>
+        <ax-panel code="T6" title="Eval" sub="Samples" foldable>
+          <div class="samples" id="tr-samples"></div>
+        </ax-panel>
+      </ax-split>
+    </ax-split>
+    <ax-panel code="AN" title="Analyst" sub="Findings" id="tr-an-panel">
+      <span slot="meta" id="tr-an-meta"></span>
+    </ax-panel>
+  </ax-split>`;
+  stage.querySelector("#tr-an-panel")!.querySelector(".ax-panel__body")?.append(analyst);
+
+  const d = run.d!;
+  ctx.innerHTML = "";
+  const tr = transport(d);
+  ctx.append(
+    kv("RUN", `gpt-byte-${d.meta.layers}L`),
+    kv("MODEL", `${fmt(d.meta.params / 1e6, 2)}M · d${d.meta.dim} · ${d.meta.heads}H`),
+    kv("DP", `${d.meta.world}× gloo · CPU`),
+    tr.root,
+  );
+
+  const kpis = stage.querySelector("#tr-kpis")!;
+  const stat = (label: string, foot: string, tone?: string) => {
+    const s = document.createElement("ax-stat");
+    s.setAttribute("size", "m");
+    s.setAttribute("label", label);
+    s.setAttribute("text", "–");
+    s.setAttribute("foot", foot);
+    if (tone) s.setAttribute("tone", tone), s.setAttribute("colored", "");
+    kpis.append(s);
+    return s;
+  };
+  const kStep = stat("Step", `of ${fmt(d.meta.steps)}`);
+  const kLoss = stat("Train loss", "EWMA 0.96 · nats/byte", "s1");
+  const kVal = stat("Val loss", "64 × 128 B held out", "s3");
+  const kTok = stat("Throughput", "tokens/s · all ranks");
+  const kStepT = stat("Step time", "p50 / p95 slowest rank");
+  const kEta = stat("ETA", "at current rate");
+  const kG = stat("Grad norm", "pre-clip · rank 0", "s4");
+
+  const samples = stage.querySelector("#tr-samples")!;
+  let shownEvals = 0;
+  const foldLoss = stage.querySelector("#tr-fold-loss")!;
+  let lastScan = -1;
+
+  const update = () => {
+    const c = run.cursor;
+    kStep.setAttribute("text", fmt(c));
+    kLoss.setAttribute("text", run.ewma[c].toFixed(3));
+    const ev = d.events.filter((e) => e.kind === "eval" && e.step <= c);
+    kVal.setAttribute("text", ev.length ? ev[ev.length - 1].val!.toFixed(3) : "–");
+    const a = Math.max(0, c - 50);
+    const dt = d.ranks[0].t1[c] - d.ranks[0].t0[a];
+    kTok.setAttribute("text", fmt(((c - a + 1) * d.meta.batch * d.meta.ctx * d.meta.world) / Math.max(dt, 1e-3), 0));
+    const win = run.step.slice(a, c + 1).sort((x, y) => x - y);
+    kStepT.setAttribute("text", `${fmt(win[win.length >> 1] * 1000, 0)} / ${fmt(win[Math.floor(win.length * 0.95)] * 1000, 0)}`);
+    const per = dt / Math.max(1, c - a);
+    const left = (d.meta.steps - 1 - c) * per;
+    kEta.setAttribute("text", c >= d.meta.steps - 1 ? "DONE" : `${Math.floor(left / 60)}:${String(Math.round(left % 60)).padStart(2, "0")}`);
+    kG.setAttribute("text", d.ranks[0].gnorm[c].toFixed(2));
+    setText(foldLoss, `S${c} · ${run.ewma[c].toFixed(3)}`);
+    if (ev.length !== shownEvals) {
+      shownEvals = ev.length;
+      samples.replaceChildren(
+        ...ev.slice().reverse().map((e) => {
+          const row = el("div", "sample");
+          row.dataset.id = `eval:${e.step}`;
+          const k = el("div", "sample__k");
+          k.append(el("b", "", `S${e.step}`), document.createTextNode(`VAL ${e.val!.toFixed(3)}`));
+          const t = el("div", "sample__t");
+          const seed = e.sample!.slice(0, 48).replace(/\s+/g, " ").trim(), gen = e.sample!.slice(48);
+          t.append(el("mark", "", seed.slice(-28) + " "), document.createTextNode(gen.replace(/\n/g, "↵\n").replace(/ {4}/g, "  ")));
+          row.append(k, t);
+          row.addEventListener("pointerenter", () => hub.setHover(`eval:${e.step}`));
+          row.addEventListener("pointerleave", () => hub.setHover(null));
+          return row;
+        }),
+      );
+    }
+    tr.paint();
+    const bucket = Math.floor(c / 250);
+    if (bucket !== lastScan && (c % 250 > 5 || c === d.meta.steps - 1)) {
+      lastScan = bucket;
+      analyst.submit(trainJobs());
+    }
+    for (const n of stage.querySelectorAll("tr-loss, tr-ranks, tr-phases, tr-layers, tr-heads")) (n as AxCanvas).invalidate();
+  };
+
+  hub.anchor((id) => {
+    if (!id.startsWith("eval:")) return null;
+    const row = samples.querySelector<HTMLElement>(`[data-id="${id}"]`);
+    if (!row) return null;
+    const r = row.getBoundingClientRect();
+    const p = { x: r.left, y: r.top + 8 };
+    return within(samples, p) ? p : null;
+  });
+  hub.addEventListener("change", () => {
+    for (const row of samples.querySelectorAll<HTMLElement>(".sample")) row.classList.toggle("is-lit", hub.isLit(row.dataset.id!));
+  });
+
+  let acc = 0;
+  const stop = onData((dt) => {
+    if (!run.playing || !store.s.live || run.cursor >= d.meta.steps - 1) return;
+    acc += dt * run.rate;
+    const n = Math.floor(acc);
+    if (!n) return;
+    acc -= n;
+    run.cursor = Math.min(d.meta.steps - 1, run.cursor + n);
+    update();
+  });
+  tr.onSeek = (s) => {
+    run.cursor = s;
+    if (s < 250) hub.resetFindings();
+    lastScan = -1;
+    update();
+  };
+  update();
+  return () => stop();
+}
+
+function kv(k: string, v: string) {
+  const w = el("span", "");
+  w.append(el("span", "ctx-k", k + " "), el("span", "ctx-v", v));
+  return w;
+}
+
+function transport(d: TrainData) {
+  const root = el("div", "transport");
+  const btn = el("span", "transport__btn");
+  const scrub = el("div", "transport__scrub");
+  const fill = el("div", "transport__fill");
+  const head = el("div", "transport__head");
+  const marks = el("div", "transport__marks");
+  const live = el("span", "transport__live");
+  const ev = el("span", "ctx-v");
+  for (const e of d.events) {
+    if (e.kind !== "ckpt") continue;
+    const i = el("i");
+    i.style.left = `${(e.step / (d.meta.steps - 1)) * 100}%`;
+    marks.append(i);
+  }
+  scrub.append(marks, fill, head);
+  root.append(btn, scrub, live, ev);
+  const api = {
+    root,
+    onSeek: (_s: number) => {},
+    paint() {
+      const k = run.cursor / (d.meta.steps - 1);
+      fill.style.width = `${k * 100}%`;
+      head.style.left = `${k * 100}%`;
+      btn.innerHTML = run.playing
+        ? `<svg viewBox="0 0 8 8"><rect x="1" y="1" width="2" height="6"/><rect x="5" y="1" width="2" height="6"/></svg>`
+        : `<svg viewBox="0 0 8 8"><path d="M1 1 L7 4 L1 7Z"/></svg>`;
+      const done = run.cursor >= d.meta.steps - 1;
+      setText(live, done ? "COMPLETE" : run.playing ? "● LIVE" : "PAUSED");
+      live.classList.toggle("is-replay", !run.playing || done);
+      setText(ev, `×${run.rate} STEP/S`);
+    },
+  };
+  btn.addEventListener("click", () => {
+    run.playing = !run.playing;
+    api.paint();
+  });
+  const seek = (e: PointerEvent) => {
+    const r = scrub.getBoundingClientRect();
+    const s = Math.round(Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (d.meta.steps - 1));
+    api.onSeek(s);
+  };
+  scrub.addEventListener("pointerdown", (e) => {
+    scrub.setPointerCapture(e.pointerId);
+    seek(e);
+    const mv = (ev: PointerEvent) => seek(ev);
+    scrub.addEventListener("pointermove", mv);
+    scrub.addEventListener("pointerup", () => scrub.removeEventListener("pointermove", mv), { once: true });
+  });
+  return api;
+}
+
+export async function loadTrain() {
+  if (run.d) return run.d;
+  const d = (await (await fetch("./data/train.json")).json()) as TrainData;
+  run.d = d;
+  prep(d);
+  return d;
+}
+
+export function defineTrain() {
+  const defs: [string, CustomElementConstructor][] = [
+    ["tr-loss", TrainLoss], ["tr-ranks", RankHeat], ["tr-phases", PhaseBars], ["tr-layers", LayerHeat], ["tr-heads", HeadEntropy],
+  ];
+  for (const [n, c] of defs) if (!customElements.get(n)) customElements.define(n, c);
+}

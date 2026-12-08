@@ -1,0 +1,69 @@
+import "@fontsource/chakra-petch/500.css";
+import "@fontsource/chakra-petch/600.css";
+import "@fontsource/chakra-petch/700.css";
+import "@fontsource/jetbrains-mono/400.css";
+import "@fontsource/jetbrains-mono/500.css";
+import "@fontsource/jetbrains-mono/700.css";
+import "./ax.css";
+import { AxScreen, AxPanel, AxRule, AxTabs } from "./frame";
+import { AxStat, AxKv, AxTag, AxPip, AxCode, AxClock } from "./type";
+import { AxSeg, AxBullet, AxMatrix } from "./meters";
+import { AxTable } from "./table";
+import { AxLine, AxTrack, AxBars, AxHeat, AxScatter, AxStrip, AxField } from "./plots";
+import { AxButton, AxToggle, AxSegment, AxSlider, AxRange, AxSearch } from "./controls";
+import { AxLog } from "./log";
+import { AxTiles, AxRing, AxDump, AxTimeline } from "./dense";
+import { AxTerrain, AxGlobe, AxSchematic, AxNetwork, ARCHS, type Arch } from "./space";
+import { installTips } from "./tip";
+
+export * from "./core";
+export { installTips };
+export type { Column, Row } from "./table";
+export { ARCHS, AxTerrain, AxNetwork, AxHeat, AxBars };
+export { AxView3D } from "./space";
+export type { Arch };
+export { AxTable, AxLine, AxTrack, AxScatter, AxSlider, AxRange, AxSegment, AxToggle, AxSearch, AxTabs, AxButton, AxPanel };
+
+const TAGS: [string, CustomElementConstructor][] = [
+  ["ax-screen", AxScreen],
+  ["ax-panel", AxPanel],
+  ["ax-rule", AxRule],
+  ["ax-tabs", AxTabs],
+  ["ax-stat", AxStat],
+  ["ax-kv", AxKv],
+  ["ax-tag", AxTag],
+  ["ax-pip", AxPip],
+  ["ax-code", AxCode],
+  ["ax-clock", AxClock],
+  ["ax-seg", AxSeg],
+  ["ax-bullet", AxBullet],
+  ["ax-matrix", AxMatrix],
+  ["ax-table", AxTable],
+  ["ax-line", AxLine],
+  ["ax-track", AxTrack],
+  ["ax-bars", AxBars],
+  ["ax-heat", AxHeat],
+  ["ax-scatter", AxScatter],
+  ["ax-strip", AxStrip],
+  ["ax-field", AxField],
+  ["ax-button", AxButton],
+  ["ax-toggle", AxToggle],
+  ["ax-segment", AxSegment],
+  ["ax-slider", AxSlider],
+  ["ax-range", AxRange],
+  ["ax-search", AxSearch],
+  ["ax-log", AxLog],
+  ["ax-tiles", AxTiles],
+  ["ax-ring", AxRing],
+  ["ax-dump", AxDump],
+  ["ax-timeline", AxTimeline],
+  ["ax-terrain", AxTerrain],
+  ["ax-globe", AxGlobe],
+  ["ax-schematic", AxSchematic],
+  ["ax-network", AxNetwork],
+];
+
+export function defineAll() {
+  for (const [name, ctor] of TAGS) if (!customElements.get(name)) customElements.define(name, ctor);
+  installTips();
+}

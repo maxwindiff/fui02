@@ -1,20 +1,9 @@
 {
-  "name": "vx-vector-crt",
+  "name": "fui02",
   "private": true,
-  "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
-  },
-  "devDependencies": {
-    "typescript": "^7.0.2",
-    "vite": "^8.4.1"
-  },
-  "dependencies": {
-    "@fontsource/barlow-condensed": "^5.3.1",
-    "@fontsource/ibm-plex-mono": "^5.3.2",
-    "@fontsource/noto-sans-jp": "^5.3.2"
+    "install:all": "npm ci --prefix vx && npm ci --prefix ax",
+    "build": "rm -rf dist && npm run build --prefix vx -- --base=/vx/ --outDir ../dist/vx && npm run build --prefix ax -- --base=/ax/ --outDir ../dist/ax && cp index.html dist/"
   }
 }

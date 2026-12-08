@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AX // analyst toolkit</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23060a12'/%3E%3Crect x='3' y='3' width='10' height='10' fill='none' stroke='%234fd6ec' stroke-width='1.5'/%3E%3Crect x='6' y='6' width='4' height='4' fill='%234fd6ec'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <ax-screen id="app">
+      <header class="top">
+        <div class="brand" data-boot><span class="brand__mark">AX</span><span class="brand__name">ANALYST</span><span class="brand__meta">TOOLKIT 0.1 // BUILD 26.342</span></div>
+        <ax-tabs id="tabs" options="overview=Overview,frame=Frame,type=Type,table=Table,plot=Plot,field=Field,spatial=Spatial,model=Model,control=Control"></ax-tabs>
+        <div class="top__right">
+          <ax-code k="UTC" v=""><ax-clock ms></ax-clock></ax-code>
+          <ax-code k="FPS" class="fps" v="60"></ax-code>
+          <ax-button id="dev-btn" kbd="`" tip="Opens the tuning panel for palette, text scale, density and rendering." tip-code="`">Dev</ax-button>
+        </div>
+      </header>
+
+      <main class="main">
+        <div class="stage">
+          <!-- 00 overview ------------------------------------------------ -->
+          <section class="sec sec-overview" data-sec="overview">
+            <ax-panel class="ov-seq" code="S0" title="Data sequence" sub="Analysis" meta="Run 062">
+              <div class="stack">
+                <ax-dump lines="2" groups="7" seed="3" live></ax-dump>
+                <ax-strip class="seq-strip" rows="6" points="72" seed="27" select="1" labels="79097,19328,71033,11089,86939,40218" live period="0.35"></ax-strip>
+                <ax-rule class="gap" meta="34 42356 · 4561">Encoding feed</ax-rule>
+                <div class="rings">
+                  <div class="ring-cell"><ax-ring value="64" label="Decode" live></ax-ring><div><ax-kv k="In" v="06.12" u="Gb"></ax-kv><ax-kv k="Out" v="05.88" u="Gb" jitter="0.04"></ax-kv><ax-kv k="Err" v="0.02" u="%" tone="ok"></ax-kv></div></div>
+                  <div class="ring-cell"><ax-ring value="83" label="Index" live tone="s2"></ax-ring><div><ax-kv k="Keys" v="8,412"></ax-kv><ax-kv k="Hit" v="97.1" u="%" jitter="0.3"></ax-kv><ax-kv k="Miss" v="2.9" u="%" tone="warn"></ax-kv></div></div>
+                  <div class="ring-cell"><ax-ring value="91" label="Verify" live tone="ok"></ax-ring><div><ax-kv k="CRC" v="OK" tone="ok"></ax-kv><ax-kv k="Drift" v="0.004" jitter="0.001"></ax-kv><ax-kv k="Lag" v="0.5" u="ms"></ax-kv></div></div>
+                </div>
+                <ax-rule class="gap" meta="24 x 6">Sector map</ax-rule>
+                <ax-matrix dots cols="28" rows="6" seed="4" live></ax-matrix>
+                <ax-rule class="gap" meta="4 ch">Channel gain</ax-rule>
+                <ax-seg k="CH 01" value="0.72" cells="28" live warn="0.85"></ax-seg>
+                <ax-seg k="CH 02" value="0.54" cells="28" live warn="0.85" tone="s2"></ax-seg>
+                <ax-seg k="CH 03" value="0.88" cells="28" live warn="0.85" tone="s3"></ax-seg>
+                <ax-seg k="CH 04" value="0.31" cells="28" live warn="0.85" tone="s4"></ax-seg>
+                <ax-rule class="gap" meta="HEX // 21 grp">Raw frame</ax-rule>
+                <ax-dump lines="3" groups="7" seed="11" hot="0.15"></ax-dump>
+              </div>
+            </ax-panel>
+
+            <ax-panel class="ov-kpis" variant="bare">
+              <div class="kpi-row">
+                <ax-stat size="m" label="Rows ingested" value="1284302" live amp="900" period="0.6" delta="2.4" foot="Window 24h // 6 feeds"></ax-stat>
+                <ax-stat size="m" label="P95 latency" value="38.6" decimals="1" unit="ms" live amp="0.8" invert foot="SLO 50 ms"></ax-stat>
+                <ax-stat size="m" label="Anomaly rate" value="0.82" decimals="2" unit="%" live amp="0.03" invert colored tone="s4" foot="Thr 1.00 · 14 flag"></ax-stat>
+                <ax-stat size="m" label="Quality gate" text="PASS" colored tone="s2" foot="CRC ok"></ax-stat>
+                <ax-tiles items="91:DCS 056,99:DCS 057,88:DCS 059,78:DCS 060" warn="85" live tone="s1"></ax-tiles>
+              </div>
+            </ax-panel>
+
+            <ax-panel class="ov-main" code="A1" title="Channel" sub="Response" meta="Normalized // 160 samples" tone="s1">
+              <div slot="head" class="ax-legend" id="ov-legend"></div>
+              <div class="ov-plot">
+                <ax-line id="ov-line" series="3" points="160" seed="4" tags strip live period="0.5" threshold="0.86" labels="CH 01,CH 02,CH 03"></ax-line>
+                <div class="ov-track-row">
+                  <span class="mini-k">Window</span>
+                  <ax-track for="ov-line" from="0.45" to="1"></ax-track>
+                </div>
+              </div>
+            </ax-panel>
+
+            <ax-panel class="ov-tl" code="A2" title="Temporal event" sub="Sequencing" meta="5 tracks // 360 samples" tone="s4" flush>
+              <ax-timeline live></ax-timeline>
+            </ax-panel>
+
+            <ax-panel class="ov-rail" code="S" title="System" meta="6 feeds">
+              <div class="stack">
+                <ax-seg k="CPU" value="0.46" live warn="0.7" alert="0.9"></ax-seg>
+                <ax-seg k="Memory" value="0.71" live amp="0.03" warn="0.7" alert="0.9"></ax-seg>
+                <ax-seg k="Queue" value="0.88" live amp="0.04" warn="0.7" alert="0.9"></ax-seg>
+                <ax-seg k="Disk IO" value="0.24" live warn="0.7" alert="0.9"></ax-seg>
+                <ax-seg k="Net" value="0.38" live warn="0.7" alert="0.9"></ax-seg>
+                <ax-rule class="gap" meta="24 x 5">Shards</ax-rule>
+                <ax-matrix cols="24" rows="5" seed="7" live></ax-matrix>
+                <ax-rule class="gap" meta="SYS 001 · SECTOR 96042">Replicas</ax-rule>
+                <div class="rep-grid">
+                  <ax-kv k="R-01" v="0.4" u="ms" jitter="0.1"></ax-kv><ax-kv k="R-02" v="0.6" u="ms" jitter="0.1"></ax-kv>
+                  <ax-kv k="R-03" v="2.8" u="ms" tone="warn"></ax-kv><ax-kv k="R-04" v="0.5" u="ms" jitter="0.1"></ax-kv>
+                  <ax-kv k="R-05" v="0.4" u="ms" jitter="0.1"></ax-kv><ax-kv k="R-06" v="OFF" tone="alert"></ax-kv>
+                </div>
+                <ax-rule class="gap" meta="LIVE">Events</ax-rule>
+                <ax-log lines="30" live></ax-log>
+              </div>
+            </ax-panel>
+
+            <ax-panel class="ov-table" code="B2" title="Entity" sub="Index" tone="s2" flush>
+              <ax-search slot="head" id="ov-search" placeholder="Filter entities"></ax-search>
+              <ax-table id="ov-tbl" live></ax-table>
+            </ax-panel>
+
+            <ax-panel class="ov-heat" code="D4" title="Load" sub="Matrix" meta="8 CH x 24 H">
+              <ax-heat rows="8" cols="24" live></ax-heat>
+            </ax-panel>
+          </section>
+
+          <!-- 01 frame --------------------------------------------------- -->
+          <section class="sec sec-grid" data-sec="frame" hidden>
+            <figure class="spec w4"><figcaption>AX-PANEL <i>variant=band</i></figcaption>
+              <ax-panel code="04" title="Thermal" sub="Array" meta="CH 01-16 // 60 HZ">
+                <ax-kv k="Azimuth" v="041.30" u="deg"></ax-kv>
+                <ax-kv k="Elevation" v="12.001" u="deg" jitter="0.004"></ax-kv>
+                <ax-kv k="Delta-V" v="+0.042" u="m/s" tone="ok"></ax-kv>
+                <ax-kv k="Power" v="88.1" u="%"></ax-kv>
+              </ax-panel>
+            </figure>
+            <figure class="spec w4"><figcaption>AX-PANEL <i>variant=rail · tone=s2</i></figcaption>
+              <ax-panel variant="rail" code="B2" title="Containment" meta="kPa" tone="s2">
+                <ax-stat label="Pressure" value="042.74" decimals="2" unit="kPa" colored tone="s2"></ax-stat>
+              </ax-panel>
+            </figure>
+            <figure class="spec w4"><figcaption>AX-PANEL <i>active · tone=s4</i></figcaption>
+              <ax-panel active code="C9" title="Relay" sub="Node" meta="Sync" tone="s4">
+                <ax-kv k="Node" v="HX-9"></ax-kv>
+                <ax-kv k="Latency" v="003.84" u="ms" jitter="0.2"></ax-kv>
+                <ax-kv k="Hops" v="7"></ax-kv>
+              </ax-panel>
+            </figure>
+            <figure class="spec w6"><figcaption>AX-RULE <i>code · meta</i></figcaption>
+              <div class="stack">
+                <ax-rule code="01" meta="12 items">Ingest</ax-rule>
+                <ax-rule code="02" meta="CH 01-04">Normalize</ax-rule>
+                <ax-rule code="03" meta="p99.5">Clip outliers</ax-rule>
+              </div>
+            </figure>
+            <figure class="spec w6"><figcaption>AX-TABS <i>options · start</i></figcaption>
+              <div class="stack">
+                <ax-tabs options="sum=Summary,ser=Series,dist=Distribution,raw=Raw" class="tabs-demo"></ax-tabs>
+                <ax-tabs options="1h=1H,6h=6H,24h=24H,7d=7D,30d=30D" value="24h" start="1"></ax-tabs>
+              </div>
+            </figure>
+            <figure class="spec w6"><figcaption>AX-TAG <i>outline · solid · ghost · tone</i></figcaption>
+              <div class="row-wrap">
+                <ax-tag>Nominal</ax-tag><ax-tag tone="ok" solid>Pass</ax-tag><ax-tag tone="warn">Drift</ax-tag><ax-tag tone="alert" solid>Critical</ax-tag>
+                <ax-tag tone="s2" ghost>Coherent</ax-tag><ax-tag tone="s4" ghost>Upd</ax-tag><ax-tag tone="text">R3.8 / Pas</ax-tag>
+              </div>
+            </figure>
+            <figure class="spec w6"><figcaption>AX-PIP · AX-CODE <i>state · pulse · k / v</i></figcaption>
+              <div class="row-wrap">
+                <span class="pip-lbl"><ax-pip tone="ok" pulse="1.2"></ax-pip>SYNC</span>
+                <span class="pip-lbl"><ax-pip tone="warn"></ax-pip>LAG</span>
+                <span class="pip-lbl"><ax-pip tone="alert" pulse="0.8"></ax-pip>FAULT</span>
+                <span class="pip-lbl"><ax-pip state="hollow"></ax-pip>ARMED</span>
+                <span class="pip-lbl"><ax-pip state="off"></ax-pip>IDLE</span>
+                <ax-code k="RST ID" v="016378"></ax-code>
+                <ax-code k="Unit" v="OFA-CRG-07"></ax-code>
+                <ax-code k="Page" v="01/03"></ax-code>
+              </div>
+            </figure>
+            <figure class="spec w8 tall"><figcaption>AX-PANEL <i>flush · head slots · table</i></figcaption>
+              <ax-panel code="05" title="Batch" sub="Queue" tone="s1" flush class="fill">
+                <ax-segment slot="head" id="fr-seg" options="all=All,ok=Run,warn=Wait,alert=Fail" value="all"></ax-segment>
+                <ax-table id="fr-tbl" live period="0.6"></ax-table>
+              </ax-panel>
+            </figure>
+            <figure class="spec w4 tall"><figcaption>AX-PANEL <i>variant=bare · log</i></figcaption>
+              <ax-panel variant="bare" code="06" title="Audit" sub="Trail" meta="Live" class="fill">
+                <ax-log lines="16" live period="2.2"></ax-log>
+              </ax-panel>
+            </figure>
+          </section>
+
+          <!-- 02 type ---------------------------------------------------- -->
+          <section class="sec sec-grid" data-sec="type" hidden>
+            <figure class="spec w7"><figcaption>TIER LADDER <i>t1 – t5 at text scale 1.0</i></figcaption>
+              <div class="tiers">
+                <div class="tier"><b>T1</b><span class="t1">068.2<small>%</small></span><i>JetBrains Mono 500 · 32px · tabular</i></div>
+                <div class="tier"><b>T2</b><span class="t2">R2/PWR <em>Status</em></span><i>Chakra Petch 600 · 11px · +0.12em</i></div>
+                <div class="tier"><b>T3</b><span class="t3">19.440 <u>ms</u> · +0.042 · 004.12</span><i>JetBrains Mono 500 · 10px</i></div>
+                <div class="tier"><b>T4</b><span class="t4">Azimuth · Delta-V · Satellite response</span><i>Chakra Petch 500 · 8.5px · +0.12em · 70%</i></div>
+                <div class="tier"><b>T5</b><span class="t5">000 058 144 258 · X:0412 Y:0088 · 00:40:23 / 10:05:00</span><i>JetBrains Mono 500 · 8px · 56%</i></div>
+              </div>
+            </figure>
+            <figure class="spec w5"><figcaption>AX-STAT <i>size · colored · spark · live</i></figcaption>
+              <div class="stat-grid">
+                <ax-stat label="Total load" value="68.2" decimals="1" unit="%" delta="3.1" live amp="0.4"></ax-stat>
+                <ax-stat label="Reconstructed" value="6" digits="2" foot="96 acquired"></ax-stat>
+                <ax-stat size="m" label="Quality gate" text="PASS" colored tone="s2" foot="0 dropped / CRC ok"></ax-stat>
+                <ax-stat size="m" label="Throughput" value="4210" unit="r/s" spark seed="9" live amp="40" tone="s1"></ax-stat>
+                <ax-stat size="s" label="Error budget" value="12.5" decimals="1" unit="%" delta="-4.2" invert colored tone="warn"></ax-stat>
+                <ax-stat size="s" label="Drift" value="0.018" decimals="3" unit="σ" delta="0.6" colored tone="alert"></ax-stat>
+              </div>
+            </figure>
+            <figure class="spec w4"><figcaption>AX-KV <i>k · v · u · jitter</i></figcaption>
+              <div>
+                <ax-kv k="Satellite response" v="392" u="ms" jitter="6"></ax-kv>
+                <ax-kv k="Phase lag" v="0.5" u="ms"></ax-kv>
+                <ax-kv k="Target map" v="ACTIVE" tone="ok"></ax-kv>
+                <ax-kv k="Coordinate lat" v="40°52'00.0&quot;N"></ax-kv>
+                <ax-kv k="Coordinate lon" v="34°34'00.0&quot;E"></ax-kv>
+                <ax-kv k="Retries" v="3" u="/ 5" tone="warn"></ax-kv>
+              </div>
+            </figure>
+            <figure class="spec w4"><figcaption>DENSE COLUMNS <i>names left · values right · code column</i></figcaption>
+              <div class="dense">
+                <div><span>CF-007 Bulldog</span><b>26%</b><em class="c-alert">H56</em></div>
+                <div><span>CF-117 Badger</span><b>41%</b><em class="c-alert">H67</em></div>
+                <div><span>CT-221 Firebrand</span><b>88%</b><em class="c-ok">OK</em></div>
+                <div><span>RX-004 Sentry</span><b>53%</b><em class="c-warn">W12</em></div>
+                <div><span>RX-019 Lantern</span><b>07%</b><em>IDLE</em></div>
+                <div><span>DV-330 Corsair</span><b>72%</b><em class="c-ok">OK</em></div>
+              </div>
+            </figure>
+            <figure class="spec w4"><figcaption>AX-CLOCK · TIMECODES</figcaption>
+              <div class="stack">
+                <div class="clock-row"><ax-clock ms></ax-clock></div>
+                <div class="clock-row"><ax-clock span="10:05:00"></ax-clock></div>
+                <div class="clock-row t5">FRAME 004812 · 59.94 FPS · DROP 0</div>
+              </div>
+            </figure>
+            <figure class="spec w12"><figcaption>NUMBERS · UNITS <i>tabular · signed · padded · grouped · timecode</i></figcaption>
+              <div class="numgrid">
+                <div><span>Signed</span><b>+0.042 <i>/</i> −1.317</b></div>
+                <div><span>Padded id</span><b>016378 <i>/</i> 000196</b></div>
+                <div><span>Timecode</span><b>00:40:23 <i>/ 10:05:00</i></b></div>
+                <div><span>Grouped</span><b>1,284,302</b></div>
+                <div><span>Percent</span><b>97.4<i>%</i></b></div>
+                <div><span>Ratio</span><b>1,212 <i>/ 1,244</i></b></div>
+                <div><span>Range</span><b>12–64<i>ms</i></b></div>
+                <div><span>Scientific</span><b>4.21<i>e-3</i></b></div>
+                <div><span>Delta</span><b class="c-ok">▲ +2.4<i>%</i></b></div>
+                <div><span>Delta</span><b class="c-alert">▼ −0.9<i>%</i></b></div>
+                <div><span>Duration</span><b>3<i>h</i> 12<i>m</i> 04<i>s</i></b></div>
+                <div><span>Coordinate</span><b>40°52'00.0"N</b></div>
+              </div>
+            </figure>
+            <figure class="spec w8 tall"><figcaption>ROW DENSITY <i>dense 15px · 9.5px mono · no zebra</i></figcaption>
+              <ax-panel code="07" title="Dense" sub="Grid" meta="48 rows" tone="s2" flush class="fill dense-15">
+                <ax-table id="ty-tbl"></ax-table>
+              </ax-panel>
+            </figure>
+            <figure class="spec w4 tall"><figcaption>AX-LOG <i>info · sync · warn · crit</i></figcaption>
+              <ax-panel variant="bare" code="08" title="Levels" class="fill">
+                <ax-log lines="20" live period="1.6"></ax-log>
+              </ax-panel>
+            </figure>
+          </section>
+
+          <!-- 03 table --------------------------------------------------- -->
+          <section class="sec sec-table" data-sec="table" hidden>
+            <ax-panel class="tb-main" code="T1" title="Series" sub="Registry" tone="s1" flush>
+              <ax-segment slot="head" id="tb-status" options="all=All,ok=OK,warn=Warn,alert=Alert,idle=Idle" value="all"></ax-segment>
+              <ax-search slot="head" id="tb-search" placeholder="Filter series"></ax-search>
+              <ax-table id="tb" live period="0.3"></ax-table>
+            </ax-panel>
+            <ax-panel class="tb-side" code="T2" title="Selection" tone="s2" id="tb-detail">
+              <div class="stack">
+                <ax-stat id="tb-sel-stat" label="Latency" value="0" decimals="1" unit="ms" colored tone="s2"></ax-stat>
+                <div id="tb-sel-kv"></div>
+                <ax-rule class="gap">Trend</ax-rule>
+                <ax-line id="tb-sel-line" series="2" points="64" seed="40" class="sel-line" min="0" max="1" tones="s2,s1" labels="LAT,P95"></ax-line>
+                <ax-rule class="gap">Load</ax-rule>
+                <ax-bullet k="vs target" value="0.62" target="0.75" bands="0.5,0.8,1" id="tb-sel-bullet"></ax-bullet>
+                <ax-rule class="gap">Recent</ax-rule>
+                <ax-log lines="14" live period="1.8"></ax-log>
+              </div>
+            </ax-panel>
+          </section>
+
+          <!-- 04 plot ---------------------------------------------------- -->
+          <section class="sec sec-plot" data-sec="plot" hidden>
+            <ax-panel class="pl-a" code="P1" title="Series" sub="Compare" meta="Hatch · threshold · tags" tone="s1">
+              <div slot="head" class="ax-legend" data-legend="pl-line"></div>
+              <ax-line id="pl-line" series="4" points="120" seed="22" tags hatch threshold="0.8" labels="CH 01,CH 02,CH 03,CH 04"></ax-line>
+            </ax-panel>
+            <ax-panel class="pl-b" code="P2" title="Latency" sub="Distribution" meta="32 bins // 4 ms" tone="s2">
+              <ax-bars bins="32" seed="21" tone="s1" live></ax-bars>
+            </ax-panel>
+            <ax-panel class="pl-c" code="P3" title="Feature" sub="Space" tone="s4">
+              <span slot="meta" id="sc-count">1,100 pts // 3 clusters</span>
+              <ax-scatter id="sc" points="1100" seed="8"></ax-scatter>
+            </ax-panel>
+            <ax-panel class="pl-d" code="P4" title="Overview" sub="Detail" meta="240 samples // 2 ch" tone="s1">
+              <div class="ov-plot">
+                <ax-line id="pl-detail" series="2" points="240" seed="61" strip live period="0.4" labels="IN,OUT"></ax-line>
+                <div class="ov-track-row"><span class="mini-k">Window</span><ax-track for="pl-detail" from="0.2" to="0.6"></ax-track></div>
+              </div>
+            </ax-panel>
+          </section>
+
+          <!-- 05 field --------------------------------------------------- -->
+          <section class="sec sec-field" data-sec="field" hidden>
+            <ax-panel class="fd-map" code="F1" title="Temporal event" sub="Sequencing" meta="7 sites // 5 routes" tone="s1">
+              <ax-field seed="31"></ax-field>
+            </ax-panel>
+            <ax-panel class="fd-heat" code="F2" title="Site" sub="Load" meta="7 sites x 48 h">
+              <ax-heat rows="7" cols="48" seed="9" labels="A-07,B-12,C-03,D-41,E-09,F-22,G-05" live period="1.2"></ax-heat>
+            </ax-panel>
+            <ax-panel class="fd-strip" code="F3" title="Route" sub="Activity" meta="5 tracks // 128 samples" tone="s2">
+              <ax-strip rows="5" points="128" seed="18" select="1" live period="0.2"></ax-strip>
+            </ax-panel>
+            <ax-panel class="fd-side" code="F4" title="Satellite" sub="Feed" tone="ok">
+              <div class="stack">
+                <ax-kv k="Satellite response" v="392" u="ms" jitter="5"></ax-kv>
+                <ax-kv k="Phase lag" v="0.5" u="ms"></ax-kv>
+                <ax-kv k="Retinotopic" v="ACTIVE" tone="ok"></ax-kv>
+                <ax-rule class="gap">Uplinks</ax-rule>
+                <ax-seg k="SAT-01" value="0.82" live cells="16"></ax-seg>
+                <ax-seg k="SAT-02" value="0.64" live cells="16"></ax-seg>
+                <ax-seg k="SAT-03" value="0.31" live cells="16" warn="0.0"></ax-seg>
+                <ax-rule class="gap">Feed</ax-rule>
+                <ax-log lines="30" live period="2"></ax-log>
+              </div>
+            </ax-panel>
+          </section>
+
+          <!-- 06 spatial ------------------------------------------------ -->
+          <section class="sec sec-spatial" data-sec="spatial" hidden>
+            <ax-panel class="sp-terrain" code="G1" title="Terrain" sub="Survey" meta="84 x 84 // 7,056 pts" tone="s1">
+              <ax-terrain id="terrain"></ax-terrain>
+            </ax-panel>
+            <ax-panel class="sp-globe" code="G2" title="Orbital" sub="Network" meta="6 sites // 3 sat" tone="s2">
+              <ax-globe></ax-globe>
+            </ax-panel>
+            <ax-panel class="sp-schem" code="G3" title="Assembly" sub="SX-7" meta="5 parts // exploded" tone="s4">
+              <ax-schematic></ax-schematic>
+            </ax-panel>
+            <ax-panel class="sp-prof" code="G4" title="Scan" sub="Profile" tone="s1">
+              <span slot="meta" id="scan-meta">X 0.00 // COL 000</span>
+              <ax-line id="scan-line" series="1" points="84" min="0" max="1" xstep="12" hatch labels="H" tones="s1"></ax-line>
+            </ax-panel>
+            <ax-panel class="sp-hist" code="G5" title="Elevation" sub="Bands" meta="18 bands" tone="s2">
+              <ax-bars id="elev-bars" bins="18" step="1" every="3" prefix="B" measure="Share" tone="s2"></ax-bars>
+            </ax-panel>
+            <ax-panel class="sp-side" code="G6" title="Survey" sub="State" tone="ok">
+              <div class="survey">
+                <div>
+                  <ax-kv k="Area" v="84.0" u="km²"></ax-kv>
+                  <ax-kv k="Points" v="7,056"></ax-kv>
+                  <ax-kv k="Peak" v="0.982" u="h" tone="alert"></ax-kv>
+                  <ax-kv k="Scan rate" v="12.0" u="col/s" jitter="0.2"></ax-kv>
+                  <ax-kv k="Uplink" v="ACTIVE" tone="ok"></ax-kv>
+                </div>
+                <div class="stack">
+                  <ax-matrix dots cols="16" rows="4" seed="12" live></ax-matrix>
+                  <ax-dump lines="3" groups="4" seed="19" live></ax-dump>
+                  <div class="survey-rings"><ax-ring value="72" label="Cover" live></ax-ring><ax-ring value="88" label="Fix" live tone="ok"></ax-ring><ax-ring value="41" label="Batt" live tone="warn"></ax-ring></div>
+                </div>
+              </div>
+            </ax-panel>
+          </section>
+
+          <!-- 07 model --------------------------------------------------- -->
+          <section class="sec sec-model" data-sec="model" hidden>
+            <ax-panel class="md-net" code="M1" title="Transformer" sub="Stack" tone="s1">
+              <ax-segment slot="head" id="arch-seg" options="gpt2=GPT-2 small,llama3=Llama 3 8B" value="gpt2"></ax-segment>
+              <span slot="meta" id="net-meta">L03 // 12 layers</span>
+              <ax-network id="net" arch="gpt2"></ax-network>
+            </ax-panel>
+            <ax-panel class="md-cfg" code="M2" title="Config" tone="s2">
+              <div class="stack">
+                <div id="arch-kv"></div>
+                <ax-rule class="gap" id="layer-rule">Layer 03</ax-rule>
+                <ax-stat id="layer-stat" size="m" label="Residual norm" value="0" decimals="2" colored tone="s1" foot=""></ax-stat>
+                <ax-seg id="layer-seg-a" k="Attn share" value="0.4" cells="24"></ax-seg>
+                <ax-seg id="layer-seg-m" k="MLP share" value="0.6" cells="24" tone="s2"></ax-seg>
+                <ax-rule class="gap">Heads</ax-rule>
+                <ax-matrix id="head-matrix" cols="12" rows="1" seed="21" live></ax-matrix>
+                <ax-rule class="gap" meta="8 heads // 64 tok">Head activity</ax-rule>
+                <ax-strip class="head-strip" rows="8" points="64" seed="44" select="3" labels="H00,H01,H02,H03,H04,H05,H06,H07" live period="0.2"></ax-strip>
+                <ax-rule class="gap">Memory</ax-rule>
+                <ax-kv k="Weights fp16" v="248" u="MB" id="mem-w"></ax-kv>
+                <ax-kv k="KV cache / tok" v="36.9" u="KB" id="mem-kv"></ax-kv>
+                <ax-kv k="Non-embedding" v="85.1" u="M" id="mem-ne"></ax-kv>
+              </div>
+            </ax-panel>
+            <ax-panel class="md-attn" code="M3" title="Attention" sub="Pattern" tone="s2">
+              <span slot="meta" id="attn-meta">L03 H00 // causal</span>
+              <ax-heat id="attn" rows="16" cols="16" tone="s2"></ax-heat>
+            </ax-panel>
+            <ax-panel class="md-norm" code="M4" title="Activation" sub="Norm" meta="Per layer" tone="s1">
+              <ax-bars id="act-bars" bins="12" step="1" every="1" prefix="L" measure="Norm" tone="s1"></ax-bars>
+            </ax-panel>
+            <ax-panel class="md-params" code="M5" title="Parameter" sub="Budget" tone="s4" flush>
+              <span slot="meta" id="param-meta"></span>
+              <ax-table id="param-tbl"></ax-table>
+              <div class="param-foot">
+                <ax-tiles id="param-tiles" items="12:LAYERS,12:HEADS,64:HEAD DIM,04:FF RATIO" warn="0"></ax-tiles>
+              </div>
+            </ax-panel>
+          </section>
+
+          <!-- 06 control ------------------------------------------------- -->
+          <section class="sec sec-grid" data-sec="control" hidden>
+            <figure class="spec w4"><figcaption>AX-BUTTON <i>primary · active · tone · kbd · disabled</i></figcaption>
+              <div class="row-wrap">
+                <ax-button primary kbd="⏎">Run query</ax-button>
+                <ax-button>Export</ax-button>
+                <ax-button tone="s2" active>Pinned</ax-button>
+                <ax-button tone="alert">Purge</ax-button>
+                <ax-button disabled>Locked</ax-button>
+              </div>
+            </figure>
+            <figure class="spec w4"><figcaption>AX-TOGGLE</figcaption>
+              <div class="stack">
+                <ax-toggle label="Auto refresh" checked></ax-toggle>
+                <ax-toggle label="Log scale"></ax-toggle>
+                <ax-toggle label="Show outliers" checked tone="s4"></ax-toggle>
+              </div>
+            </figure>
+            <figure class="spec w4"><figcaption>AX-SEGMENT</figcaption>
+              <div class="stack">
+                <ax-segment label="Aggregate" options="avg=AVG,p50=P50,p95=P95,max=MAX" value="p95"></ax-segment>
+                <ax-segment label="Bucket" options="1m=1M,5m=5M,1h=1H,1d=1D" value="5m" tone="s2"></ax-segment>
+              </div>
+            </figure>
+            <figure class="spec w4"><figcaption>AX-SLIDER · AX-RANGE</figcaption>
+              <div class="stack">
+                <ax-slider label="Confidence" value="0.95" min="0.5" max="0.999" step="0.001" decimals="3"></ax-slider>
+                <ax-slider label="Smoothing" value="4" min="0" max="20" step="1" decimals="0" unit="pts" tone="s2"></ax-slider>
+                <ax-range label="Latency band" lo="12" hi="64" min="0" max="200" step="1" decimals="0" unit="ms"></ax-range>
+              </div>
+            </figure>
+            <figure class="spec w4"><figcaption>AX-SEARCH</figcaption>
+              <div class="stack">
+                <ax-search placeholder="Search series" id="ctl-search"></ax-search>
+              </div>
+            </figure>
+            <figure class="spec w4"><figcaption>AX-SEG <i>cells · warn · alert · live</i></figcaption>
+              <div class="stack">
+                <ax-seg k="Load" value="0.42" live></ax-seg>
+                <ax-seg k="Error budget" value="0.78" warn="0.6" alert="0.85" live tone="s2"></ax-seg>
+                <ax-seg k="Saturation" value="0.93" warn="0.6" alert="0.85" cells="30"></ax-seg>
+              </div>
+            </figure>
+            <figure class="spec w6"><figcaption>AX-BULLET <i>value · target · bands</i></figcaption>
+              <div class="stack">
+                <ax-bullet k="Recall" value="0.81" target="0.8" live></ax-bullet>
+                <ax-bullet k="Precision" value="0.66" target="0.75" strict live tone="s2"></ax-bullet>
+                <ax-bullet k="Uptime" value="0.97" target="0.99" bands="0.9,0.97,1" strict></ax-bullet>
+              </div>
+            </figure>
+            <figure class="spec w6"><figcaption>AX-MATRIX <i>cols · rows · live</i></figcaption>
+              <ax-matrix cols="32" rows="5" seed="2" live tone="s1"></ax-matrix>
+            </figure>
+            <figure class="spec w12"><figcaption>COMPOSED <i>filter rail · result distribution · summary</i></figcaption>
+              <ax-panel code="Q1" title="Query" sub="Builder" meta="events_2026_12 // 1.28M rows" tone="s1" class="query">
+                <div class="query__grid">
+                  <div class="stack">
+                    <ax-segment label="Source" options="ing=Ingest,api=API,job=Jobs" value="api"></ax-segment>
+                    <ax-range label="Latency" lo="8" hi="120" min="0" max="400" step="1" decimals="0" unit="ms"></ax-range>
+                    <ax-toggle label="Errors only"></ax-toggle>
+                    <ax-toggle label="Exclude retries" checked></ax-toggle>
+                    <div class="row-wrap"><ax-button primary kbd="⏎">Run</ax-button><ax-button>Save view</ax-button></div>
+                  </div>
+                  <ax-bars bins="48" seed="77" tone="s2" live></ax-bars>
+                  <div class="stack">
+                    <ax-stat size="m" label="Matched rows" value="84213" live amp="60" period="0.9"></ax-stat>
+                    <ax-kv k="P50" v="31.4" u="ms" jitter="0.3"></ax-kv>
+                    <ax-kv k="P95" v="88.2" u="ms" jitter="0.8"></ax-kv>
+                    <ax-kv k="Max" v="391" u="ms" tone="warn"></ax-kv>
+                    <ax-seg k="Share" value="0.066" cells="20"></ax-seg>
+                  </div>
+                </div>
+              </ax-panel>
+            </figure>
+          </section>
+        </div>
+
+        <aside class="dev" id="dev" tip-at="left">
+          <ax-panel code="DEV" title="Tuning" variant="rail">
+            <div class="dev__body">
+              <ax-rule>Palette</ax-rule>
+              <ax-segment class="dev__pal" data-key="palette" tip="Color preset: void, panel, band, hairline, text, accent, four series inks and three status inks." tip-code="--ax-*"></ax-segment>
+              <div class="dev__inks" id="dev-inks"></div>
+              <ax-rule>Type · Density</ax-rule>
+              <ax-slider label="Text scale" data-key="scale" min="0.85" max="1.3" step="0.01" unit="x" tip="Multiplier on every type tier, row height and plot label." tip-code="--ax-scale"></ax-slider>
+              <ax-segment label="Row density" data-key="density" options="dense=Dense,compact=Compact,cozy=Cozy" tip="Height of table rows, key/value rows and log lines: 15, 18 or 22 px at scale 1." tip-code="--ax-row"></ax-segment>
+              <ax-toggle label="Zebra rows" data-key="zebra" tip="Alternate row tint in tables. Off leaves only the header rule, as in the references." tip-code=".ax-zebra"></ax-toggle>
+              <ax-rule>Surface</ax-rule>
+              <ax-slider label="Glow" data-key="glow" min="0" max="1" step="0.01" tip="Soft halo on plotted lines and status pips. Text never glows." tip-code="--ax-glow"></ax-slider>
+              <ax-slider label="Panel glass" data-key="glass" min="0" max="1" step="0.01" tip="Opacity of panel fills over the background." tip-code="--ax-glass"></ax-slider>
+              <ax-slider label="Rules" data-key="rules" min="0" max="1" step="0.01" tip="Strength of hairlines, panel edges and plot gridlines." tip-code="--ax-rules"></ax-slider>
+              <ax-slider label="Grid" data-key="grid" min="0" max="1" step="0.01" tip="Opacity of the background coordinate grid." tip-code="--ax-grid"></ax-slider>
+              <ax-rule>Data · Motion</ax-rule>
+              <ax-toggle label="Live data" data-key="live" tip="Demo feeds push samples into plots, tables, meters and logs. Off freezes them." tip-code=".ax-still"></ax-toggle>
+              <ax-slider label="Data speed" data-key="speed" min="0.1" max="3" step="0.05" unit="x" tip="Multiplier on feed rates and the playheads." tip-code="--ax-speed"></ax-slider>
+              <ax-segment label="Frame rate" data-key="rate" options="30=30,60=60,max=Max" tip="Cap on how often the ticker runs. Plots redraw only when their data changes, so this matters mostly for hover and live feeds." tip-code="rate"></ax-segment>
+              <div class="dev__acts">
+                <ax-button id="act-boot" tip="Replays the mount sequence for the current section.">Replay boot</ax-button>
+                <ax-button id="act-reset" tone="warn" tip="Restores every setting to its default.">Reset</ax-button>
+                <ax-button id="act-copy" tone="s2" tip="Copies the current settings as a :root block of CSS custom properties.">Copy CSS</ax-button>
+              </div>
+            </div>
+          </ax-panel>
+        </aside>
+      </main>
+
+      <footer class="foot">
+        <span class="t5" id="coord">X:0000 Y:0000</span>
+        <span class="foot__sep"></span>
+        <span class="foot__item"><ax-pip tone="ok" pulse="2"></ax-pip>SYS::NOMINAL</span>
+        <span class="foot__item"><ax-pip tone="s1" pulse="1.1"></ax-pip>BUS 04</span>
+        <span class="foot__item"><ax-pip state="hollow" tone="s4"></ax-pip>REC</span>
+        <span class="t5 foot__stamp">CHK 0x3F2A // AX-01</span>
+      </footer>
+    </ax-screen>
+    <script type="module" src="/src/demo/main.ts"></script>
+  </body>
+</html>

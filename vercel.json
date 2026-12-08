@@ -1,6 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "vite",
+  "framework": null,
+  "installCommand": "npm run install:all",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "redirects": [
+    { "source": "/vx", "destination": "/vx/" },
+    { "source": "/ax", "destination": "/ax/" }
+  ]
 }
