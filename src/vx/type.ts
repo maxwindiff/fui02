@@ -1,4 +1,4 @@
-import { VxElement, el, pad, scramble, ticker, seeded, store } from "./core";
+import { VxElement, el, pad, setText, scramble, ticker, seeded, store } from "./core";
 
 export class VxStamp extends VxElement {
   static observedAttributes = ["kanji", "romaji"];
@@ -100,7 +100,7 @@ export class VxReadout extends VxElement {
 
   private paint() {
     if ((this.n as any).__vxScrambling) return;
-    this.n.textContent = this.format();
+    setText(this.n, this.format());
   }
 
   boot(delay: number) {
@@ -139,7 +139,7 @@ export class VxKv extends VxElement {
 
   set value(s: string) {
     this.text = s;
-    if (!(this.ve as any).__vxBusy) this.ve.textContent = s;
+    if (!(this.ve as any).__vxBusy) setText(this.ve, s);
   }
 
   protected connected() {

@@ -14,12 +14,9 @@
   --vx-alert: #ff2b62;
   --vx-glow: 1;
   --vx-beam: 1;
-  --vx-scan: 0.3;
-  --vx-scan-pitch: 3px;
   --vx-vignette: 0.65;
   --vx-curve: 0.5;
   --vx-grain: 0.07;
-  --vx-flicker: 0.25;
   --vx-ab: 0.6px;
   --vx-grid: 0.5;
   --vx-speed: 1;
@@ -36,6 +33,8 @@
 
 [tone="ink"] { --vx-tone: var(--vx-ink); }
 [tone="ink2"] { --vx-tone: var(--vx-ink-2); }
+[tone="ink3"] { --vx-tone: var(--vx-ink-3); }
+[tone="ink4"] { --vx-tone: var(--vx-ink-4); }
 [tone="alert"] { --vx-tone: var(--vx-alert); }
 
 /* screen ------------------------------------------------------------- */
@@ -100,41 +99,10 @@ vx-screen * {
 }
 .vx-crt > * { position: absolute; inset: 0; }
 
-.vx-crt__scan {
-  background: repeating-linear-gradient(
-    to bottom,
-    transparent 0 calc(var(--vx-scan-pitch) / 2),
-    rgb(0 0 0 / var(--vx-scan)) calc(var(--vx-scan-pitch) / 2) var(--vx-scan-pitch)
-  );
-}
-.vx-no-scan .vx-crt__scan { display: none; }
-
-.vx-crt__roll {
-  display: none;
-  background: linear-gradient(
-    to bottom,
-    transparent 42%,
-    color-mix(in srgb, var(--vx-ink) 5%, transparent) 49%,
-    color-mix(in srgb, var(--vx-ink) 9%, transparent) 50%,
-    transparent 58%
-  );
-  mix-blend-mode: screen;
-  animation: vx-roll calc(8s / var(--vx-speed)) linear infinite;
-}
-.vx-roll .vx-crt__roll { display: block; }
-
 .vx-crt__grain {
   inset: -64px;
   opacity: var(--vx-grain);
-  mix-blend-mode: screen;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.6 -.3'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
-  animation: vx-grain 0.6s steps(5) infinite;
-}
-
-.vx-crt__flicker {
-  background: #000;
-  opacity: 0;
-  animation: vx-flicker calc(4.3s / var(--vx-speed)) steps(1) infinite;
 }
 
 .vx-crt__vignette {
@@ -145,22 +113,13 @@ vx-screen * {
   box-shadow: inset 0 0 calc(var(--vx-curve) * 80px) calc(var(--vx-curve) * 14px) rgb(0 0 0 / 0.8);
 }
 
-.vx-still .vx-crt__roll,
-.vx-still .vx-crt__grain,
-.vx-still .vx-crt__flicker,
 .vx-still [data-ambient],
-.vx-still vx-hazard[crawl],
 .vx-still vx-pip,
-.vx-still vx-badge[blink],
-.vx-still .vx-arc__inner,
-.vx-still .vx-callout__ring {
+.vx-still vx-badge[blink] {
   animation: none !important;
 }
 
-.vx-vec,
-.vx-canvas > canvas {
-  filter: var(--vx-vec-filter);
-}
+.vx-vec { filter: var(--vx-vec-filter); }
 
 .vx-canvas {
   position: relative;
@@ -308,15 +267,28 @@ vx-hazard {
   --hz: 5px;
   display: block;
   height: 9px;
+}
+vx-hazard,
+vx-hazard[crawl]::before {
   background: repeating-linear-gradient(-45deg, var(--vx-tone) 0 var(--hz), transparent var(--hz) calc(var(--hz) * 2));
   background-size: calc(var(--hz) * 2.8284) 100%;
 }
-vx-hazard[orient="v"] { width: 9px; height: auto; background-size: 100% calc(var(--hz) * 2.8284); }
+vx-hazard[orient="v"] { width: 9px; height: auto; }
+vx-hazard[orient="v"],
+vx-hazard[orient="v"][crawl]::before { background-size: 100% calc(var(--hz) * 2.8284); }
 vx-hazard[size="l"] { --hz: 9px; height: 22px; }
 vx-hazard[orient="v"][size="l"] { width: 22px; height: auto; }
 vx-hazard[dim] { opacity: 0.4; }
-vx-hazard[crawl] { animation: vx-crawl calc(1.4s / var(--vx-speed)) linear infinite; }
-vx-hazard[orient="v"][crawl] { animation-name: vx-crawl-v; }
+/* the stripes sit on a composited pseudo-element, so each crawl step moves a layer without repainting it */
+vx-hazard[crawl] { --crawl: 0; position: relative; overflow: hidden; background: none; }
+vx-hazard[crawl]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 calc(var(--hz) * -2.8284);
+  will-change: transform;
+  transform: translateX(calc(var(--crawl) * var(--hz) * 2.8284));
+}
+vx-hazard[orient="v"][crawl]::before { inset: calc(var(--hz) * -2.8284) 0 0 0; transform: translateY(calc(var(--crawl) * var(--hz) * 2.8284)); }
 
 vx-tag {
   display: inline-block;
@@ -349,13 +321,7 @@ vx-callout {
 }
 .vx-callout__svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .vx-callout__line { fill: none; stroke: currentColor; stroke-width: calc(var(--vx-beam) * 1px); stroke-dasharray: 1; }
-.vx-callout__ring {
-  fill: none;
-  stroke: currentColor;
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: vx-breathe calc(2.6s / var(--vx-speed)) ease-in-out infinite;
-}
+.vx-callout__ring { fill: none; stroke: currentColor; }
 .vx-callout__dot { fill: currentColor; }
 .vx-callout__box { position: absolute; height: 0; white-space: nowrap; }
 .vx-callout__label,
@@ -376,6 +342,8 @@ vx-stamp {
 }
 vx-stamp[text="ink"] { --vx-stamp-ink: var(--vx-ink); }
 vx-stamp[text="ink2"] { --vx-stamp-ink: var(--vx-ink-2); }
+vx-stamp[text="ink3"] { --vx-stamp-ink: var(--vx-ink-3); }
+vx-stamp[text="ink4"] { --vx-stamp-ink: var(--vx-ink-4); }
 vx-stamp[text="alert"] { --vx-stamp-ink: var(--vx-alert); }
 vx-stamp[hazard="right"] { flex-direction: row-reverse; }
 .vx-stamp__hz {
@@ -385,27 +353,30 @@ vx-stamp[hazard="right"] { flex-direction: row-reverse; }
 }
 vx-stamp[hazard="none"] .vx-stamp__hz { display: none; }
 .vx-stamp__body {
+  --r: 15px;
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
   padding: 5px 10px 5px;
   border: 1.5px solid var(--vx-tone);
   color: var(--vx-stamp-ink);
   line-height: 1;
   min-width: 0;
 }
-.vx-stamp__k { font: 700 32px/1.05 var(--vx-f-jp); letter-spacing: 0.02em; white-space: nowrap; }
-.vx-stamp__r { margin-top: 2px; font: 700 15px/1 var(--vx-f-display); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.vx-stamp__k { grid-area: 1 / 1; font: 700 32px/1.05 var(--vx-f-jp); letter-spacing: 0.02em; white-space: nowrap; }
+.vx-stamp__r { grid-area: 2 / 1; margin-top: 2px; font: 700 var(--r)/1 var(--vx-f-display); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+vx-stamp[size="s"] .vx-stamp__body { --r: 11px; }
 vx-stamp[size="s"] .vx-stamp__k { font-size: 20px; }
-vx-stamp[size="s"] .vx-stamp__r { font-size: 11px; }
 vx-stamp[size="s"] .vx-stamp__hz { width: 12px; }
+vx-stamp[size="l"] .vx-stamp__body { --r: 20px; }
 vx-stamp[size="l"] .vx-stamp__k { font-size: 52px; }
-vx-stamp[size="l"] .vx-stamp__r { font-size: 20px; }
 vx-stamp[variant="solid"] .vx-stamp__body { background: var(--vx-tone); color: var(--vx-void); }
 vx-stamp[variant="solid"] .vx-stamp__body * { text-shadow: none; }
-.vx-no-kanji .vx-stamp__k { display: none; }
-.vx-no-kanji .vx-stamp__r { margin: 0; font-size: 26px; }
+/* without kanji the stamp keeps its kanji-on box: the hidden kanji and a spacer hold the height, and the romaji is centered over both rows */
+.vx-no-kanji .vx-stamp__k { visibility: hidden; }
+.vx-no-kanji .vx-stamp__body::after { content: ""; grid-area: 2 / 1; height: calc(var(--r) + 2px); }
+.vx-no-kanji .vx-stamp__r { grid-area: 1 / 1 / 3 / 2; align-self: center; margin: 0; font-size: 26px; }
 .vx-no-kanji vx-stamp[size="s"] .vx-stamp__r { font-size: 16px; }
 .vx-no-kanji vx-stamp[size="l"] .vx-stamp__r { font-size: 40px; }
 
@@ -695,6 +666,7 @@ vx-arc { display: inline-block; width: 140px; aspect-ratio: 1; color: var(--vx-t
 .vx-arc__svg { display: block; width: 100%; height: 100%; overflow: visible; }
 .vx-arc__seg { fill: currentColor; opacity: 0.12; }
 .vx-arc__seg.is-on { opacity: 0.95; }
+.vx-arc__seg.is-mid { fill: var(--vx-ink-3); }
 .vx-arc__seg.is-warn { fill: var(--vx-alert); }
 .vx-arc__ticks { fill: none; stroke: currentColor; stroke-width: 1; opacity: 0.5; }
 .vx-arc__inner {
@@ -705,7 +677,6 @@ vx-arc { display: inline-block; width: 140px; aspect-ratio: 1; color: var(--vx-t
   opacity: 0.35;
   transform-box: fill-box;
   transform-origin: center;
-  animation: vx-spin calc(24s / var(--vx-speed)) linear infinite;
 }
 .vx-arc__num { fill: currentColor; font: 700 22px var(--vx-f-display); font-variant-numeric: tabular-nums; }
 .vx-arc__lbl { fill: currentColor; font: 600 7.5px var(--vx-f-mono); letter-spacing: 0.12em; opacity: 0.8; }
@@ -731,37 +702,7 @@ vx-arc { display: inline-block; width: 140px; aspect-ratio: 1; color: var(--vx-t
   71% { background: var(--vx-tone); }
   78% { background: transparent; }
 }
-@keyframes vx-crawl { to { background-position: calc(var(--hz) * 2.8284) 0; } }
-@keyframes vx-crawl-v { to { background-position: 0 calc(var(--hz) * 2.8284); } }
-@keyframes vx-roll { from { transform: translateY(-60%); } to { transform: translateY(60%); } }
-@keyframes vx-grain {
-  0% { transform: translate(0, 0); }
-  20% { transform: translate(-23px, 11px); }
-  40% { transform: translate(17px, -29px); }
-  60% { transform: translate(-9px, 31px); }
-  80% { transform: translate(27px, 7px); }
-}
-@keyframes vx-flicker {
-  0% { opacity: 0; }
-  31% { opacity: calc(var(--vx-flicker) * 0.12); }
-  32% { opacity: 0; }
-  57% { opacity: calc(var(--vx-flicker) * 0.06); }
-  58% { opacity: 0; }
-  59% { opacity: calc(var(--vx-flicker) * 0.18); }
-  60% { opacity: 0; }
-  88% { opacity: calc(var(--vx-flicker) * 0.05); }
-  90% { opacity: 0; }
-}
-@keyframes vx-spin { to { transform: rotate(360deg); } }
-@keyframes vx-breathe { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.5); opacity: 0.35; } }
 @keyframes vx-hit { 0% { filter: invert(1); } 100% { filter: none; } }
-
-@media (prefers-reduced-motion: reduce) {
-  .vx-crt__roll,
-  .vx-crt__grain,
-  .vx-crt__flicker,
-  vx-hazard[crawl] { animation: none; }
-}
 
 /* tooltip ------------------------------------------------------------ */
 

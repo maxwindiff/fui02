@@ -19,7 +19,7 @@ To deploy on Vercel, import the repo. `vercel.json` already selects the Vite pre
 ```ts
 import { defineAll, store } from "./src/vx";
 defineAll();
-store.set("palette", "nerv");
+store.set("palette", "p2");
 ```
 
 ```html
@@ -33,7 +33,7 @@ store.set("palette", "nerv");
 
 `<vx-screen>` lays down the void, grid and CRT overlay layers. Elements outside a screen still render, but without scanlines or vignette.
 
-Most elements accept `tone="ink | ink2 | alert"`, which maps to the active palette's primary, secondary and alert hues. Each palette is a void color plus those three inks.
+Most elements accept `tone="ink | ink2 | ink3 | ink4 | alert"`. Each palette is a void color plus those five inks: a primary, a secondary, two accents and an alert hue. The palettes are numbered `p1` to `p5`.
 
 | Group | Elements |
 |---|---|
@@ -48,12 +48,14 @@ Controls dispatch ordinary `input` and `change` events and expose `.value` or `.
 
 ## Tube settings
 
-`store` keeps the settings, saves them to `localStorage` and writes them to `:root` as CSS custom properties (`--vx-glow`, `--vx-scan`, `--vx-ab` and so on). Canvas instruments read the same values on every frame. The dev panel's Copy CSS button exports the current values as a `:root` block.
+`store` keeps the settings, saves them to `localStorage` and writes them to `:root` as CSS custom properties (`--vx-glow`, `--vx-grain`, `--vx-ab` and so on). Canvas instruments read the same values on every frame. The dev panel's Copy CSS button exports the current values as a `:root` block.
 
 Canvas instruments draw on two layers:
 
 - a static layer, cleared every frame
 - a beam layer, faded by the persistence setting so that moving traces leave phosphor trails
+
+A shared ticker drives every redraw. It runs at the frame rate setting (60 fps by default, 30, or the display rate), so a 120 Hz screen redraws half as often. Looping ambient motion goes through `ambientLoop()` on the same ticker, not through CSS animations: the grain jitter, hazard crawl, callout ring pulse and arc spin. That's because Chrome processes a running CSS animation on every vsync, even when the animation is stepped, which keeps the GPU compositing at the display rate. The remaining CSS loops are the `steps(1)` blinkers, which measured as negligible.
 
 ## Boot
 

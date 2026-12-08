@@ -48,6 +48,7 @@ export class VxScope extends VxCanvas {
     const A = (h / 2 - pad_ - 4) * Math.min(1, k * 1.5) * this.num("gain", 1);
     const N = 220;
     const reveal = Math.min(1, k * 1.25);
+    let x0 = 0, xe = 0;
     for (let i = 0; i <= N * reveal; i++) {
       const u = i / N;
       let x: number, y: number;
@@ -66,9 +67,47 @@ export class VxScope extends VxCanvas {
         const s = Math.sin(u * Math.PI * 6 + this.phase) * 0.62 + Math.sin(u * Math.PI * 17 - this.phase * 1.7) * 0.18;
         y = cy - (s + (Math.random() - 0.5) * 0.04) * A;
       }
-      i === 0 ? p.moveTo(x, y) : p.lineTo(x, y);
+      if (i === 0) {
+        p.moveTo(x, y);
+        x0 = x;
+      } else p.lineTo(x, y);
+      xe = x;
     }
-    this.stroke(b, p, ink, 1.4, 0.95);
+    if (mode !== "lissajous" && xe > x0) {
+      const area = new Path2D(p);
+      area.lineTo(xe, cy);
+      area.lineTo(x0, cy);
+      area.closePath();
+      this.fillArea(g, area, ink, pad_, h - pad_, true);
+    }
+    this.stroke(b, p, ink, 1.4, 0.95, "trace");
+    if (mode === "wave" && reveal > 0) {
+      const p2 = new Path2D();
+      for (let i = 0; i <= N * reveal; i++) {
+        const u = i / N;
+        const x = pad_ + u * (w - pad_ * 2);
+        const y = cy - (Math.sin(u * Math.PI * 4 - this.phase * 0.6) * 0.38 + (Math.random() - 0.5) * 0.03) * A;
+        i === 0 ? p2.moveTo(x, y) : p2.lineTo(x, y);
+      }
+      this.stroke(b, p2, this.ch2(th), 1, 0.6, "trace");
+    } else if (mode === "pulse" && k > 0.5) {
+      const ty = Math.round(cy - A * 0.55) + 0.5;
+      g.strokeStyle = th.ink3;
+      g.globalAlpha = 0.6;
+      g.setLineDash([3, 3]);
+      g.beginPath();
+      g.moveTo(pad_, ty);
+      g.lineTo(w - pad_, ty);
+      g.stroke();
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+      this.text(g, "TRIG", w - pad_ - 2, ty - 6, th.ink3, 8, "right", 0.85);
+    }
+  }
+
+  private ch2(th: Theme) {
+    const tone = this.getAttribute("tone");
+    return tone === "ink4" ? th.ink3 : th.ink4;
   }
 }
 
@@ -125,12 +164,28 @@ export class VxSpectrum extends VxCanvas {
         started = true;
       } else p.lineTo(x, y);
     }
-    this.stroke(b, p, ink, 1.3, 1);
+    if (started) {
+      const area = new Path2D(p);
+      area.lineTo(x0 + Math.floor(N * reveal) / N * (x1 - x0), y1);
+      area.lineTo(x0, y1);
+      area.closePath();
+      this.fillArea(g, area, ink, y0, y1);
+    }
+    this.stroke(b, p, ink, 1.3, 1, "trace");
     this.peaks.forEach((pk, j) => {
       if (pk.x > reveal) return;
       const x = x0 + pk.x * (x1 - x0);
       const y = y1 - 1 - pk.h * (y1 - y0);
-      this.text(g, String(j + 1), x, y - 8, j === 3 ? th.alert : ink, 9, "center", 0.9);
+      const tones = [th.ink3, th.ink4, th.ink2];
+      const color = j === 3 ? th.alert : tones[j % 3];
+      const mk = new Path2D();
+      mk.moveTo(x, y - 3);
+      mk.lineTo(x + 3, y);
+      mk.lineTo(x, y + 3);
+      mk.lineTo(x - 3, y);
+      mk.closePath();
+      this.stroke(g, mk, color, 1, 0.9);
+      this.text(g, String(j + 1), x, y - 10, color, 9, "center", 0.9);
     });
     this.cursor = (this.cursor + dt * 0.12) % 1;
     const cx = x0 + this.cursor * (x1 - x0);
@@ -164,7 +219,7 @@ export class VxRibbon extends VxCanvas {
     const lines = this.num("lines", 14);
     const reveal = Math.min(1, k * 1.3);
     const t = this.t * 0.8;
-    const bands: [string, number][] = [[th.ink, 0], [th.alert, Math.PI]];
+    const bands: [string, number][] = [[th.ink, 0], [th.ink4, Math.PI]];
     for (const [color, off] of bands) {
       for (let i = 0; i < lines; i++) {
         const o = i / (lines - 1) - 0.5;
@@ -177,10 +232,10 @@ export class VxRibbon extends VxCanvas {
           const y = mid + Math.sin(ph) * A + o * W * 2 * Math.cos(ph * 0.5 + t * 0.4);
           s === 0 ? p.moveTo(x, y) : p.lineTo(x, y);
         }
-        this.stroke(b, p, color, 0.8, 0.55);
+        this.stroke(b, p, color, 0.8, 0.55, "trace");
       }
     }
-    g.strokeStyle = th.ink;
+    g.strokeStyle = th.ink3;
     g.lineWidth = 1;
     g.globalAlpha = 0.55;
     g.beginPath();

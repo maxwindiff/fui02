@@ -79,7 +79,7 @@ function syncControls() {
   const p = PALETTES[store.s.palette];
   const inks = $("#dev-inks");
   inks.innerHTML = "";
-  for (const [k, c] of [["void", p.void], ["ink", p.ink], ["ink2", p.ink2], ["alert", p.alert]]) {
+  for (const [k, c] of [["void", p.void], ["ink", p.ink], ["ink2", p.ink2], ["ink3", p.ink3], ["ink4", p.ink4], ["alert", p.alert]]) {
     const row = document.createElement("div");
     row.className = "dev__ink";
     row.innerHTML = `<i style="background:${c}"></i><span>${k.toUpperCase()}</span><b>${c.toUpperCase()}</b>`;

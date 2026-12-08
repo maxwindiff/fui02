@@ -59,14 +59,14 @@
         <section class="sec sec-console" data-sec="console">
           <div class="con-left">
             <vx-stamp kanji="照準" romaji="Targeting" text="ink2"></vx-stamp>
-            <vx-stamp kanji="同期" romaji="Sync" hazard="right" text="ink2"></vx-stamp>
+            <vx-stamp kanji="同期" romaji="Sync" hazard="right" tone="ink4" text="ink3"></vx-stamp>
             <vx-plate label="Data Count" code="A1" meta="SRV RESP" class="con-data">
               <vx-kv k="Cyber" v="19505" jitter="3"></vx-kv>
               <vx-kv k="Ghost" v="59767" jitter="4"></vx-kv>
               <vx-kv k="Link" v="10683" jitter="2"></vx-kv>
               <vx-kv k="Future" v="03247" jitter="2"></vx-kv>
-              <vx-kv k="Delta" v="-0.82" u="σ" jitter="0.04"></vx-kv>
-              <vx-kv k="Flux" v="175.0" u="mT" jitter="0.6"></vx-kv>
+              <vx-kv tone="ink3" k="Delta" v="-0.82" u="σ" jitter="0.04"></vx-kv>
+              <vx-kv tone="ink4" k="Flux" v="175.0" u="mT" jitter="0.6"></vx-kv>
             </vx-plate>
             <div class="con-arcs">
               <vx-arc value="0.72" label="CORE TEMP" live amp="0.08"></vx-arc>
@@ -87,7 +87,7 @@
             <vx-wire mode="station" class="con-wire" name="Asteria :: Station" labels="GRAV::MATRIX|ORBIT 03|PYLON B"></vx-wire>
             <div class="con-cmd">
               <vx-button jp sub="FIRE">発火</vx-button>
-              <vx-button jp sub="FAST">速い</vx-button>
+              <vx-button jp sub="FAST" tone="ink3">速い</vx-button>
               <vx-button jp sub="BREAK" tone="alert">壊す</vx-button>
               <vx-button jp sub="RETREAT" active>退却</vx-button>
             </div>
@@ -100,20 +100,20 @@
 
           <div class="con-right">
             <vx-readout label="Time remaining to collapse" value="223231" digits="6" group unit="sec." live="down" rate="1"></vx-readout>
-            <vx-readout label="Time since screen raised" value="7" digits="6" group unit="sec." live="up" rate="1" tone="ink2"></vx-readout>
+            <vx-readout label="Time since screen raised" value="7" digits="6" group unit="sec." live="up" rate="1" tone="ink4"></vx-readout>
             <vx-plate label="Sweep" code="R2" meta="RNG 40KM" fill="none" class="con-radar-plate">
               <vx-radar class="con-radar" rings="8"></vx-radar>
             </vx-plate>
-            <vx-plate label="Bus Log" code="L7" corners="tr bl" class="con-log-plate">
+            <vx-plate tone="ink4" label="Bus Log" code="L7" corners="tr bl" class="con-log-plate">
               <vx-log live class="con-log"></vx-log>
             </vx-plate>
           </div>
 
           <div class="con-bottom">
-            <vx-plate label="Phase Ribbon" code="Φ" meta="±5 σ" fill="none" class="con-ribbon-plate" corners="tl">
+            <vx-plate tone="ink3" label="Phase Ribbon" code="Φ" meta="±5 σ" fill="none" class="con-ribbon-plate" corners="tl">
               <vx-ribbon class="con-ribbon"></vx-ribbon>
             </vx-plate>
-            <vx-plate label="Carrier" code="S4" meta="CH B" fill="none" corners="br" class="con-scope-plate">
+            <vx-plate tone="ink2" label="Carrier" code="S4" meta="CH B" fill="none" corners="br" class="con-scope-plate">
               <vx-scope mode="pulse" class="con-scope" tone="ink2"></vx-scope>
             </vx-plate>
           </div>
@@ -132,7 +132,7 @@
           </figure>
           <figure class="spec s-plate2">
             <figcaption>VX-PLATE <i>variant=double fill=hatch</i></figcaption>
-            <vx-plate variant="double" fill="hatch" corners="tl tr br bl" cut="16" label="Containment" code="B2">
+            <vx-plate tone="ink3" variant="double" fill="hatch" corners="tl tr br bl" cut="16" label="Containment" code="B2">
               <vx-readout frame="none" label="Pressure" value="42.87" digits="3" decimals="2" unit="kPa" size="m" live="jitter" rate="0.4" align="left"></vx-readout>
             </vx-plate>
           </figure>
@@ -145,7 +145,7 @@
           </figure>
           <figure class="spec s-bracket">
             <figcaption>VX-BRACKET</figcaption>
-            <vx-bracket>
+            <vx-bracket tone="ink4">
               <vx-readout frame="none" label="Orbital lock" value="97.4" digits="2" decimals="1" unit="%" size="m" align="left"></vx-readout>
             </vx-bracket>
           </figure>
@@ -156,16 +156,16 @@
                 <vx-hazard></vx-hazard>
                 <vx-hazard size="l" tone="ink2"></vx-hazard>
                 <vx-hazard crawl tone="alert"></vx-hazard>
-                <vx-hazard dim size="l"></vx-hazard>
+                <vx-hazard dim size="l" tone="ink3"></vx-hazard>
               </div>
-              <vx-hazard orient="v" size="l" crawl></vx-hazard>
+              <vx-hazard orient="v" size="l" crawl tone="ink4"></vx-hazard>
               <vx-hazard orient="v" tone="ink2"></vx-hazard>
             </div>
           </figure>
           <figure class="spec s-tag">
             <figcaption>VX-TAG</figcaption>
             <div class="tag-demo">
-              <vx-tag>Scan :: Tron</vx-tag>
+              <vx-tag tone="ink3">Scan :: Tron</vx-tag>
               <vx-tag tone="ink2">Gravitation :: Matrix</vx-tag>
               <vx-tag solid tone="alert">Atronik</vx-tag>
             </div>
@@ -213,8 +213,8 @@
               <vx-stamp kanji="照準" romaji="Target"></vx-stamp>
               <vx-stamp kanji="同期" romaji="Sync" text="ink2"></vx-stamp>
               <vx-stamp kanji="警告" romaji="Warning" tone="alert" variant="solid" hazard="right"></vx-stamp>
-              <vx-stamp kanji="解析" romaji="Analysis" tone="ink2" hazard="right"></vx-stamp>
-              <vx-stamp kanji="防壁" romaji="Barrier" size="s"></vx-stamp>
+              <vx-stamp kanji="解析" romaji="Analysis" tone="ink4" hazard="right"></vx-stamp>
+              <vx-stamp kanji="防壁" romaji="Barrier" size="s" tone="ink3"></vx-stamp>
               <vx-stamp kanji="冷却" romaji="Coolant" size="s" tone="ink2" variant="solid" hazard="none"></vx-stamp>
             </div>
           </figure>
@@ -223,14 +223,14 @@
             <div class="readouts">
               <vx-readout label="Time remaining" value="223231" digits="6" group unit="sec." live="down"></vx-readout>
               <vx-readout label="Protect No." value="666" digits="3" tone="ink2"></vx-readout>
-              <vx-readout label="Mission clock" live="clock" size="m" unit="UTC"></vx-readout>
+              <vx-readout label="Mission clock" live="clock" size="m" unit="UTC" tone="ink3"></vx-readout>
               <vx-readout label="Field" value="315.37" digits="3" decimals="2" unit="g/mol" size="m" live="jitter" rate="0.2" tone="alert"></vx-readout>
             </div>
           </figure>
           <figure class="spec s-badges">
             <figcaption>VX-BADGE · VX-PIP</figcaption>
             <div class="badges">
-              <vx-badge>SYNC</vx-badge><vx-badge solid>LOCK</vx-badge><vx-badge tone="ink2">SCM</vx-badge><vx-badge solid tone="ink2">OVR</vx-badge><vx-badge solid tone="alert" blink>WARN</vx-badge>
+              <vx-badge>SYNC</vx-badge><vx-badge solid>LOCK</vx-badge><vx-badge tone="ink2">SCM</vx-badge><vx-badge solid tone="ink2">OVR</vx-badge><vx-badge tone="ink3">AUX</vx-badge><vx-badge solid tone="ink4">NAV</vx-badge><vx-badge solid tone="alert" blink>WARN</vx-badge>
             </div>
             <div class="pips">
               <span><vx-pip state="on"></vx-pip> PWR</span>
@@ -246,8 +246,8 @@
               <vx-kv k="Formula" v="C8H10N4O2"></vx-kv>
               <vx-kv k="Mass" v="194.19" u="g/mol"></vx-kv>
               <vx-kv k="Melt" v="235.0" u="°C" jitter="0.3"></vx-kv>
-              <vx-kv k="Purity" v="99.12" u="%" jitter="0.02"></vx-kv>
-              <vx-kv k="Batch" v="Q-40/7"></vx-kv>
+              <vx-kv tone="ink3" k="Purity" v="99.12" u="%" jitter="0.02"></vx-kv>
+              <vx-kv tone="ink4" k="Batch" v="Q-40/7"></vx-kv>
             </div>
           </figure>
           <figure class="spec s-log">
@@ -261,7 +261,7 @@
           <figure class="spec s-buttons">
             <figcaption>VX-BUTTON <i>outline · solid · hazard · tone · disabled</i></figcaption>
             <div class="buttons">
-              <vx-button>Engage</vx-button>
+              <vx-button tone="ink3">Engage</vx-button>
               <vx-button variant="solid">Commit</vx-button>
               <vx-button variant="hazard" tone="alert">Purge</vx-button>
               <vx-button tone="ink2" sub="CH 04">Relay</vx-button>
@@ -271,9 +271,9 @@
           <figure class="spec s-cmd">
             <figcaption>VX-BUTTON <i>jp · sub · active</i></figcaption>
             <div class="cmd-grid">
-              <vx-button jp sub="BOOT">起動</vx-button>
+              <vx-button jp sub="BOOT" tone="ink4">起動</vx-button>
               <vx-button jp sub="SYNC" active>同期</vx-button>
-              <vx-button jp sub="SCAN">解析</vx-button>
+              <vx-button jp sub="SCAN" tone="ink3">解析</vx-button>
               <vx-button jp sub="HALT" tone="alert">停止</vx-button>
               <vx-button jp sub="INJECT" tone="ink2">注入</vx-button>
               <vx-button jp sub="COOL" tone="ink2">冷却</vx-button>
@@ -284,7 +284,7 @@
           <figure class="spec s-toggles">
             <figcaption>VX-TOGGLE</figcaption>
             <div class="stack">
-              <vx-toggle label="Auto track" checked></vx-toggle>
+              <vx-toggle label="Auto track" checked tone="ink4"></vx-toggle>
               <vx-toggle label="Failsafe" tone="ink2"></vx-toggle>
               <vx-toggle label="Arm" tone="alert" off="SAFE" on="ARM"></vx-toggle>
             </div>
@@ -292,7 +292,7 @@
           <figure class="spec s-sliders">
             <figcaption>VX-SLIDER</figcaption>
             <div class="stack">
-              <vx-slider label="Gain" min="0" max="48" step="0.5" value="18" unit="dB" decimals="1"></vx-slider>
+              <vx-slider label="Gain" min="0" max="48" step="0.5" value="18" unit="dB" decimals="1" tone="ink3"></vx-slider>
               <vx-slider label="Bearing" min="0" max="360" step="1" value="214" unit="°" decimals="0" tone="ink2"></vx-slider>
               <vx-slider label="Threshold" min="0" max="1" step="0.01" value="0.82" tone="alert"></vx-slider>
             </div>
@@ -300,7 +300,7 @@
           <figure class="spec s-segments">
             <figcaption>VX-SEGMENT</figcaption>
             <div class="stack">
-              <vx-segment label="Mode" options="SCAN,TRACK,LOCK,IDLE" value="TRACK"></vx-segment>
+              <vx-segment label="Mode" options="SCAN,TRACK,LOCK,IDLE" value="TRACK" tone="ink4"></vx-segment>
               <vx-segment label="Band" options="L,S,C,X,KU,KA" value="X" tone="ink2"></vx-segment>
               <vx-segment label="Priority" options="lo=LOW,md=MED,hi=HIGH,cr=CRIT" value="hi" tone="alert"></vx-segment>
             </div>
@@ -311,7 +311,7 @@
               <vx-plate label="Emitter" code="E1" meta="BANK 2" fill="hatch" class="deck__ctl">
                 <div class="stack">
                   <vx-segment id="deck-mode" label="Waveform" options="wave=WAVE,lissajous=LISSAJOUS,pulse=PULSE" value="wave"></vx-segment>
-                  <vx-slider id="deck-gain" label="Output" min="0" max="1" step="0.01" value="0.62"></vx-slider>
+                  <vx-slider id="deck-gain" label="Output" min="0" max="1" step="0.01" value="0.62" tone="ink3"></vx-slider>
                   <vx-slider id="deck-rate" label="Rate" min="0.2" max="3" step="0.05" value="1" unit="x" tone="ink2"></vx-slider>
                   <vx-toggle id="deck-arm" label="Arm" tone="alert" off="SAFE" on="ARM"></vx-toggle>
                   <vx-button id="deck-fire" variant="hazard" tone="alert" disabled>Discharge</vx-button>
@@ -319,7 +319,7 @@
               </vx-plate>
               <vx-scope id="deck-scope" class="deck__scope"></vx-scope>
               <div class="deck__meters">
-                <vx-arc id="deck-arc" value="0.62" label="OUTPUT"></vx-arc>
+                <vx-arc id="deck-arc" value="0.62" label="OUTPUT" tone="ink3"></vx-arc>
                 <vx-bar id="deck-bar" label="Charge" value="0" tone="alert"></vx-bar>
                 <vx-readout id="deck-count" label="Discharges" value="0" digits="4" size="m" tone="ink2"></vx-readout>
               </div>
@@ -334,7 +334,7 @@
             <div class="arcs">
               <vx-arc value="0.68" label="CORE TEMP" live></vx-arc>
               <vx-arc value="0.35" label="SHIELD" live tone="ink2" amp="0.2"></vx-arc>
-              <vx-arc value="0.9" label="LOAD" live amp="0.08" warn="0.8"></vx-arc>
+              <vx-arc value="0.9" label="LOAD" live amp="0.08" warn="0.8" tone="ink4"></vx-arc>
             </div>
           </figure>
           <figure class="spec s-bars">
@@ -342,9 +342,9 @@
             <div class="stack">
               <vx-bar label="Reactor" value="0.72" live></vx-bar>
               <vx-bar label="Coolant" value="0.41" live tone="ink2"></vx-bar>
-              <vx-bar label="Uplink" value="0.88" live amp="0.08"></vx-bar>
+              <vx-bar tone="ink3" label="Uplink" value="0.88" live amp="0.08"></vx-bar>
               <vx-bar label="Drift" value="0.18" live tone="alert" amp="0.1"></vx-bar>
-              <vx-bar label="Buffer" value="0.55"></vx-bar>
+              <vx-bar label="Buffer" value="0.55" tone="ink4"></vx-bar>
               <vx-bar label="Memory" value="0.63" live tone="ink2"></vx-bar>
             </div>
           </figure>
@@ -370,7 +370,7 @@
           </figure>
           <figure class="spec s-scope3">
             <figcaption>VX-SCOPE <i>mode=pulse</i></figcaption>
-            <vx-scope mode="pulse" tone="alert" class="scope"></vx-scope>
+            <vx-scope mode="pulse" tone="ink4" class="scope"></vx-scope>
           </figure>
           <figure class="spec s-spectrum">
             <figcaption>VX-SPECTRUM</figcaption>
@@ -406,7 +406,7 @@
             <figcaption>VX-HEXNET</figcaption>
             <div class="hexnet-wrap">
               <div class="hexnet-tags">
-                <vx-badge solid>NETWORK STATUS</vx-badge>
+                <vx-badge solid tone="ink3">NETWORK STATUS</vx-badge>
                 <vx-badge tone="alert" blink>3 DISCONNECTED</vx-badge>
               </div>
               <vx-hexnet class="hexnet"></vx-hexnet>
@@ -418,28 +418,30 @@
       <aside class="dev" id="dev" tip-at="left">
         <vx-plate label="Dev" code="調整" meta="LIVE" class="dev__plate" corners="tl bl" cut="14">
           <div class="dev__scroll">
-            <vx-segment label="Palette" data-key="palette" tip="Phosphor set. Each palette is a void color plus primary, secondary and alert inks." class="dev__pal"></vx-segment>
+            <vx-segment label="Palette" data-key="palette" tip="Phosphor set. Each palette is a void color plus a primary, a secondary, two accent inks and an alert ink." class="dev__pal"></vx-segment>
             <div class="dev__group"><span>BEAM</span><vx-hazard dim></vx-hazard></div>
             <div class="dev__grid">
               <vx-slider label="Glow" data-key="glow" tip="Bloom around strokes and text." tip-code="--vx-glow" min="0" max="2" step="0.05" unit="x"></vx-slider>
-              <vx-slider label="Width" data-key="beam" tip="Stroke width of canvas traces." tip-code="--vx-beam" min="0.5" max="2.5" step="0.05" unit="x"></vx-slider>
+              <vx-slider label="Width" data-key="beam" tip="Stroke width of canvas traces." tip-code="--vx-beam" min="0.5" max="2" step="0.05" unit="x"></vx-slider>
               <vx-slider label="Persist" data-key="persistence" tip="Phosphor decay on canvas traces. Higher values leave longer trails behind moving lines." tip-code="persistence" min="0" max="0.95" step="0.01"></vx-slider>
               <vx-slider label="Chroma" data-key="aberration" tip="Red and cyan fringe offset on vectors and text, like a misconverged tube." tip-code="--vx-ab" min="0" max="3" step="0.1" unit="px" decimals="1"></vx-slider>
             </div>
             <div class="dev__group"><span>TUBE · MOTION</span><vx-hazard dim></vx-hazard></div>
             <div class="dev__grid">
-              <vx-slider label="Scan" data-key="scan" tip="Darkness of the scanlines." tip-code="--vx-scan" min="0" max="0.9" step="0.01"></vx-slider>
-              <vx-slider label="Pitch" data-key="pitch" tip="Scanline spacing. At 0 the scanlines are off." tip-code="--vx-scan-pitch" min="0" max="8" step="1" unit="px" decimals="0"></vx-slider>
               <vx-slider label="Vignette" data-key="vignette" tip="Darkening toward the screen edges." tip-code="--vx-vignette" min="0" max="1" step="0.01"></vx-slider>
               <vx-slider label="Curve" data-key="curve" tip="Corner rounding and edge shading of the tube face." tip-code="--vx-curve" min="0" max="1" step="0.01"></vx-slider>
               <vx-slider label="Grain" data-key="grain" tip="Static noise over the whole screen." tip-code="--vx-grain" min="0" max="0.4" step="0.01"></vx-slider>
-              <vx-slider label="Flicker" data-key="flicker" tip="Strength of the brightness flicker." tip-code="--vx-flicker" min="0" max="1" step="0.01"></vx-slider>
               <vx-slider label="Grid" data-key="grid" tip="Opacity of the background coordinate grid." tip-code="--vx-grid" min="0" max="1" step="0.01"></vx-slider>
               <vx-slider label="Speed" data-key="speed" tip="Multiplier on every animation, sweep and ticker." tip-code="--vx-speed" min="0.1" max="2.5" step="0.05" unit="x"></vx-slider>
             </div>
-            <vx-toggle label="Refresh roll" data-key="roll" tip="A faint bright band rolling down the screen." tip-code=".vx-roll"></vx-toggle>
+            <vx-segment label="Frame rate" data-key="rate" tip="Cap on redraws per second for canvases, meters and looping CSS animations. MAX follows the display, which costs the most GPU time on 120 Hz screens." tip-code="rate" options="30=30,60=60,max=MAX"></vx-segment>
             <vx-toggle label="Ambient life" data-key="ambient" tip="Live jitter on meters, readouts and logs. Off freezes them at rest values." tip-code=".vx-still"></vx-toggle>
-            <vx-toggle label="Kanji stamps" data-key="kanji" tip="Japanese text on stamps, plates and buttons." tip-code=".vx-no-kanji"></vx-toggle>
+            <vx-toggle label="Kanji stamps" data-key="kanji" tip="Kanji on stamps. Off shows the romaji alone, at a larger size." tip-code=".vx-no-kanji"></vx-toggle>
+            <div class="dev__group"><span>LINES</span><vx-hazard dim></vx-hazard></div>
+            <vx-segment label="Texture" data-key="lineTex" tip="Surface texture on plotted traces and wireframes." tip-code="lineTex" options="none=OFF,beads=BEAD,dash=DASH,noise=NOISE,drop=DROP,echo=ECHO"></vx-segment>
+            <vx-slider label="Amount" data-key="lineAmt" tip="Strength of the line texture: grain depth, gap size, bead size or ghost offset." tip-code="lineAmt" min="0" max="1" step="0.01"></vx-slider>
+            <vx-segment label="Fill" data-key="fill" tip="Fill under scope and spectrum traces." tip-code="fill" options="none=OFF,grad=GRAD,diag=DIAG,vert=VERT,dots=DOTS"></vx-segment>
+            <vx-toggle label="Hidden lines" data-key="hidden" tip="Dash the far side of 3D wireframes, like hidden lines in a drawing." tip-code="hidden"></vx-toggle>
             <div class="dev__group"><span>INKS</span><vx-hazard dim></vx-hazard></div>
             <div class="dev__inks" id="dev-inks"></div>
           </div>

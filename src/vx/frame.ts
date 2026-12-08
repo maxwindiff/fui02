@@ -1,4 +1,4 @@
-import { VxElement, el, svg } from "./core";
+import { VxElement, el, svg, ambientLoop } from "./core";
 
 type Pt = [number, number];
 
@@ -91,7 +91,17 @@ export class VxBracket extends VxElement {
 }
 
 export class VxHazard extends VxElement {
+  private stop: (() => void) | null = null;
+
   protected init() {}
+
+  protected connected() {
+    if (this.hasAttribute("crawl")) this.stop = ambientLoop(1.4, (k) => this.style.setProperty("--crawl", k.toFixed(3)));
+  }
+
+  protected disconnected() {
+    this.stop?.();
+  }
 }
 
 export class VxTag extends VxElement {
@@ -165,18 +175,38 @@ export class VxCallout extends VxElement {
   private sv!: SVGSVGElement;
   private box!: HTMLElement;
   private line!: SVGPathElement;
+  private ring!: SVGCircleElement;
+  private stop: (() => void) | null = null;
 
   protected init() {
     this.sv = svg("svg", { class: "vx-callout__svg vx-vec", "aria-hidden": "true", width: 1, height: 1 });
     this.line = svg("path", { class: "vx-callout__line", pathLength: 1 });
+    this.ring = svg("circle", { class: "vx-callout__ring", cx: 0, cy: 0, r: 4.5 });
     this.sv.append(
-      svg("circle", { class: "vx-callout__ring", cx: 0, cy: 0, r: 4.5 }),
+      this.ring,
       svg("circle", { class: "vx-callout__dot", cx: 0, cy: 0, r: 1.6 }),
       this.line,
     );
     this.box = el("div", "vx-callout__box");
     this.append(this.sv, this.box);
     this.render();
+  }
+
+  protected connected() {
+    // 24 updates a second look smooth on a ring this small, and each one repaints the callout
+    this.stop = ambientLoop(
+      2.6,
+      (k) => {
+        const f = (1 - Math.cos(k * Math.PI * 2)) / 2;
+        this.ring.setAttribute("r", (4.5 * (1 + 0.5 * f)).toFixed(2));
+        this.ring.style.opacity = (1 - 0.65 * f).toFixed(2);
+      },
+      24,
+    );
+  }
+
+  protected disconnected() {
+    this.stop?.();
   }
 
   attributeChangedCallback() {

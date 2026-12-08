@@ -115,10 +115,12 @@ export class VxWire extends VxCanvas {
     else this.station(k, th);
   }
 
-  private flush(ctx: CanvasRenderingContext2D, batch: Batch, color: string, width: number, near = 1, far = 0.25) {
+  /** Strokes each depth band of `batch`, fading toward `far`. With `hidden`, the back half counts as hidden lines, which the settings can dash. */
+  private flush(ctx: CanvasRenderingContext2D, batch: Batch, color: string, width: number, near = 1, far = 0.25, hidden = false) {
+    const n = batch.paths.length;
     batch.paths.forEach((p, i) => {
-      const a = near - ((near - far) * i) / Math.max(1, batch.paths.length - 1);
-      this.stroke(ctx, p, color, width, a);
+      const a = near - ((near - far) * i) / Math.max(1, n - 1);
+      this.stroke(ctx, p, color, width, a, hidden && i >= n / 2 ? "back" : "trace");
     });
   }
 
@@ -232,9 +234,9 @@ export class VxWire extends VxCanvas {
       prev = cur;
     }
     this.flush(b, base, th.ink, 1.1, 1, 0.35);
-    this.flush(b, rings, th.ink, 0.9, 0.9, 0.25);
-    this.flush(b, sph, th.ink2, 1, 1, 0.18);
-    this.flush(b, inner, th.ink, 0.8, 0.7, 0.2);
+    this.flush(b, rings, th.ink4, 0.9, 0.9, 0.25);
+    this.flush(b, sph, th.ink2, 1, 1, 0.18, true);
+    this.flush(b, inner, th.ink3, 0.8, 0.7, 0.2);
 
     if (orb > 0.98) {
       for (let n = 0; n < 3; n++) {
@@ -243,7 +245,7 @@ export class VxWire extends VxCanvas {
         const q = cam.p(Math.cos(a) * 0.82, sy + z0 * Math.sin(tilt), z0 * Math.cos(tilt));
         const sq = new Path2D();
         sq.rect(q[0] - 3.5, q[1] - 3.5, 7, 7);
-        this.stroke(g, sq, n === 0 ? th.alert : th.ink, 1.2, 1);
+        this.stroke(g, sq, n === 0 ? th.alert : n === 1 ? th.ink3 : th.ink2, 1.2, 1);
       }
     }
 
@@ -268,7 +270,7 @@ export class VxWire extends VxCanvas {
       spots.forEach(([x, z, hgt, side], i) => {
         if (!labels[i]) return;
         const bse = cam.p(x, 0, z), top = cam.p(x, hgt, z);
-        this.flag(g, bse, top, labels[i], i === 0 ? th.alert : th.ink, th, side);
+        this.flag(g, bse, top, labels[i], [th.alert, th.ink2, th.ink3][i] ?? th.ink, th, side);
       });
     }
   }
@@ -288,6 +290,7 @@ export class VxWire extends VxCanvas {
     const mesh = new Batch(4, -1.8, 1.8);
     const frame = new Batch(3, -1.8, 1.8);
     const hot = new Batch(3, -1.8, 1.8);
+    const halo = new Batch(3, -1.8, 1.8);
     const reveal = Math.min(1, k * 1.25);
     const grid: P[][] = [];
     for (let i = 0; i <= N; i++) {
@@ -307,10 +310,11 @@ export class VxWire extends VxCanvas {
     this.plate(frame, S + 0.12, -0.08, -0.22, 0.22, Math.min(1, k * 2));
     this.plate(frame, S + 0.02, -0.04, -0.04, 0.18, Math.min(1, k * 2));
     const tx = 0.35, tz = -0.2, ty = this.height(tx, tz, t);
-    for (let r = 1; r <= 3; r++) this.ring(hot, 0.12 * r + 0.04 * Math.sin(t * 2 - r), ty + 0.02, 48, tx, tz, r === 3 ? 3 : 0, Math.min(1, k * 1.5));
+    for (let r = 1; r <= 3; r++) this.ring(halo, 0.12 * r + 0.04 * Math.sin(t * 2 - r), ty + 0.02, 48, tx, tz, r === 3 ? 3 : 0, Math.min(1, k * 1.5));
     this.sphere(hot, tx, ty + 0.12, tz, 0.11, this.spin, Math.max(0, (k - 0.5) * 2));
-    this.flush(b, mesh, th.ink2, 1, 0.9, 0.2);
+    this.flush(b, mesh, th.ink2, 1, 0.9, 0.2, true);
     this.flush(b, frame, th.ink, 1.1, 1, 0.35);
+    this.flush(b, halo, th.ink3, 1.1, 1, 0.5);
     this.flush(b, hot, th.alert, 1.1, 1, 0.5);
     if (k > 0.8) {
       const labels = this.str("labels", "TGT 54:34:12|RIDGE 0.62|BASE K-4").split("|");
@@ -318,7 +322,7 @@ export class VxWire extends VxCanvas {
       spots.forEach(([x, z, side], i) => {
         if (!labels[i]) return;
         const y = this.height(x, z, t);
-        this.flag(g, cam.p(x, y, z), cam.p(x, y + 0.5, z), labels[i], i === 0 ? th.alert : th.ink, th, side);
+        this.flag(g, cam.p(x, y, z), cam.p(x, y + 0.5, z), labels[i], [th.alert, th.ink3, th.ink4][i] ?? th.ink, th, side);
       });
       const a = cam.p(-S - 0.12, -0.22, S + 0.12 - 0.22), c = cam.p(S + 0.12 - 0.22, -0.22, S + 0.12);
       if (c[0] > a[0]) this.nameplate(g, a, c, this.str("name", "Map :: 54-34-12"), th.ink, th);
@@ -351,9 +355,9 @@ export class VxWire extends VxCanvas {
     const edges = [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
     const pc = corners.map(([x, y, z]) => cam.p(x, y * 0.75, z));
     edges.slice(0, Math.ceil(edges.length * kk(0, 0.4))).forEach(([a, c]) => box.seg(pc[a], pc[c]));
-    this.flush(b, box, th.ink, 1, 0.9, 0.3);
-    this.flush(b, outer, th.ink, 1, 1, 0.15);
-    this.flush(b, inner, th.ink2, 0.8, 0.85, 0.15);
+    this.flush(b, box, th.ink4, 1, 0.9, 0.3);
+    this.flush(b, outer, th.ink, 1, 1, 0.15, true);
+    this.flush(b, inner, th.ink2, 0.8, 0.85, 0.15, true);
     if (k > 0.85) {
       const pts: [V3, string, number][] = [
         [[0.6, 0.55, 0.55], this.str("label-a", "NODE A-11"), 1],
@@ -361,7 +365,7 @@ export class VxWire extends VxCanvas {
       ];
       pts.forEach(([v, lbl, side], i) => {
         const p = cam.p(v[0], v[1], v[2]);
-        const color = i === 0 ? th.alert : th.ink;
+        const color = i === 0 ? th.alert : th.ink3;
         const ln = new Path2D();
         ln.moveTo(p[0], p[1]);
         const ex = p[0] + side * 40, ey = p[1] - 30;
@@ -414,7 +418,7 @@ export class VxRadar extends VxCanvas {
       const pulse = Math.pow(0.5 + 0.5 * Math.sin(i * 0.85 - t * 3.2), 3);
       const p = new Path2D();
       p.arc(cx, cy, rr, 0, Math.PI * 2);
-      this.stroke(g, p, i % 3 === 0 ? th.ink2 : ink, i === n ? 1.4 : 1, 0.22 + 0.65 * pulse);
+      this.stroke(g, p, i % 3 === 0 ? th.ink2 : i % 3 === 1 ? ink : th.ink4, i === n ? 1.4 : 1, 0.22 + 0.65 * pulse, "trace");
     }
     this.arcs.forEach((segs, ri) => {
       const rr = R * (0.92 + ri * 0.06);
@@ -475,7 +479,7 @@ export class VxRadar extends VxCanvas {
       const d = (sweep - bl.a + Math.PI * 4) % (Math.PI * 2);
       const e = Math.exp(-d / 1.6);
       const x = cx + Math.cos(bl.a) * bl.r * R * 0.86, y = cy + Math.sin(bl.a) * bl.r * R * 0.86;
-      const color = i === 2 ? th.alert : ink;
+      const color = i === 2 ? th.alert : [th.ink3, ink, th.ink4][i % 3];
       const sq = new Path2D();
       sq.rect(x - 3, y - 3, 6, 6);
       this.stroke(g, sq, color, 1.2, 0.2 + 0.8 * e);
@@ -559,12 +563,12 @@ export class VxHexnet extends VxCanvas {
       const [a, c] = this.edges[i];
       batch.seg(pts[a], pts[c]);
     }
-    batch.paths.forEach((p, i) => this.stroke(g, p, th.ink2, 1.1, 0.95 - i * 0.28));
+    batch.paths.forEach((p, i) => this.stroke(g, p, th.ink2, 1.1, 0.95 - i * 0.28, "trace"));
     if (k < 0.5) return;
     pts.forEach((p, i) => {
       const near = Math.min(1, Math.max(0, (p[2] + 1.2) / 2.4));
       const isAlert = this.alerts.has(i);
-      const color = isAlert ? th.alert : th.ink;
+      const color = isAlert ? th.alert : i % 5 === 0 ? th.ink3 : i % 5 === 2 ? th.ink4 : th.ink;
       g.fillStyle = color;
       g.globalAlpha = 0.5 + near * 0.5;
       g.beginPath();
@@ -595,7 +599,7 @@ export class VxHexnet extends VxCanvas {
       const [a, c] = this.edges[pk.e];
       const pa = pts[a], pc = pts[c];
       const x = pa[0] + (pc[0] - pa[0]) * pk.u, y = pa[1] + (pc[1] - pa[1]) * pk.u;
-      b.fillStyle = th.ink;
+      b.fillStyle = this.packets.indexOf(pk) % 2 ? th.ink4 : th.ink3;
       if (th.glow > 0.02) {
         const halo = new Path2D();
         halo.arc(x, y, 5.5, 0, Math.PI * 2);

@@ -14,13 +14,13 @@ Sources: `library/themes/vector-crt.md`, with a second look at `references/theme
 - **Topology:** focal instrument with peripheral rails (the NERV board, tile 1) for the console view, and an isometric stage for the instruments.
 - **Framing:** chamfered plates drawn as SVG strokes, so the beam can trace them on mount. Open corner brackets for secondary zones. Hazard bars act as dividers.
 - **Type:** condensed heavy sans for T1/T2 and kanji stamps; IBM Plex Mono for T3 to T5. Kanji show up only as stamps paired with a romaji subtitle.
-- **Color:** palettes are swappable presets. Each one has a void, a primary ink (about 80% of the strokes), a secondary ink, and an alert hue.
+- **Color:** palettes are swappable presets. Each one has a void, a primary ink for most structural strokes, a secondary ink, two accent inks and an alert hue. The accents go to secondary channels, mid-range meter segments, flags and markers, so that no screen reads as two-tone.
   - `NERV`: lime + orange on black
   - `SCAN::TRON`: red-orange + teal on plum
   - `P1`: green monochrome
   - `P3`: amber monochrome
   - `SYNTH`: magenta + cyan on indigo
-- **CRT layer:** scanlines, bloom, vignette, slight barrel darkening at the corners, chromatic misregistration, flicker, a rolling refresh band and grain. Every one of these effects gets a control in the dev panel.
+- **CRT layer:** bloom, vignette, slight barrel darkening at the corners, chromatic misregistration and grain. Every one of these effects gets a control in the dev panel.
 - **Motion:** the mechanical / vector-CRT dialect.
   - On mount, stroke tracing runs first, followed by a phosphor double-flash and stepped decodes.
   - When idle, the screen shows MAGI-style ring luminance ripples, slow wireframe rotation, and telemetry ticking at 100 to 250 ms.

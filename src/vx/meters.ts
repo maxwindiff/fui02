@@ -1,4 +1,4 @@
-import { VxCanvas, VxElement, el, pad, svg, ticker, store, toneColor, type Theme } from "./core";
+import { VxCanvas, VxElement, ambientLoop, el, pad, setText, svg, ticker, store, toneColor, type Theme } from "./core";
 
 function walker(base: number, amp: number) {
   let v = base, target = base, acc = 0;
@@ -18,6 +18,7 @@ export class VxBar extends VxElement {
   private lbl!: HTMLElement;
   private val!: HTMLElement;
   private v = 0;
+  private css = "";
   private stop: (() => void) | null = null;
 
   protected init() {
@@ -37,8 +38,9 @@ export class VxBar extends VxElement {
 
   private set(v: number) {
     this.v = Math.min(1, Math.max(0, v));
-    this.style.setProperty("--v", this.v.toFixed(4));
-    this.val.textContent = pad(this.v * 100, 3, 0);
+    const css = this.v.toFixed(3);
+    if (css !== this.css) this.style.setProperty("--v", (this.css = css));
+    setText(this.val, pad(this.v * 100, 3, 0));
   }
 
   protected connected() {
@@ -59,6 +61,8 @@ export class VxArc extends VxElement {
   private lblT!: SVGTextElement;
   private v = 0;
   private shown = 0;
+  private inner!: SVGCircleElement;
+  private spin: (() => void) | null = null;
   private stop: (() => void) | null = null;
 
   protected init() {
@@ -83,7 +87,8 @@ export class VxArc extends VxElement {
       ticks += `M${Math.cos(a) * R} ${Math.sin(a) * R}L${Math.cos(a) * (R + l)} ${Math.sin(a) * (R + l)}`;
     }
     sv.append(svg("path", { d: ticks, class: "vx-arc__ticks" }));
-    sv.append(svg("circle", { r: 30, class: "vx-arc__inner" }));
+    this.inner = svg("circle", { r: 30, class: "vx-arc__inner" });
+    sv.append(this.inner);
     this.num_ = svg("text", { y: 4, class: "vx-arc__num", "text-anchor": "middle" });
     this.lblT = svg("text", { y: 18, class: "vx-arc__lbl", "text-anchor": "middle" });
     sv.append(this.num_, this.lblT);
@@ -107,10 +112,12 @@ export class VxArc extends VxElement {
       this.shown += d * Math.min(1, dt * 6);
       this.paint();
     });
+    this.spin = ambientLoop(24, (k) => (this.inner.style.transform = `rotate(${(k * 360).toFixed(1)}deg)`), 24);
   }
 
   protected disconnected() {
     this.stop?.();
+    this.spin?.();
   }
 
   boot() {
@@ -124,9 +131,10 @@ export class VxArc extends VxElement {
     const warn = this.num("warn", 0.85);
     this.segs.forEach((s, i) => {
       s.classList.toggle("is-on", i < lit);
+      s.classList.toggle("is-mid", i < lit && i / n >= warn - 0.22 && i / n < warn);
       s.classList.toggle("is-warn", i < lit && i / n >= warn);
     });
-    this.num_.textContent = pad(this.shown * this.num("scale", 100), 3, this.num("decimals", 0));
+    setText(this.num_, pad(this.shown * this.num("scale", 100), 3, this.num("decimals", 0)));
   }
 }
 
@@ -167,8 +175,8 @@ export class VxPips extends VxCanvas {
       for (let r = 0; r < rows; r++) {
         const y = h - (r + 1) * ch - r * gapY;
         const on = r < lit;
-        const hot = r / rows > 0.8;
-        g.fillStyle = on ? (hot ? th.ink2 : ink) : ink;
+        const f = r / rows;
+        g.fillStyle = on ? (f > 0.82 ? th.alert : f > 0.58 ? th.ink3 : ink) : ink;
         if (on && th.glow > 0.02) {
           g.globalCompositeOperation = "lighter";
           g.globalAlpha = 0.16 * th.glow;

@@ -113,6 +113,9 @@ export class VxSlider extends VxElement {
       this.setValue(this.min + k * (this.max - this.min), "input");
     };
     this.track.addEventListener("pointerdown", (e) => {
+      // without this, Safari and Chrome start a text selection once the drag leaves the track
+      e.preventDefault();
+      this.focus({ preventScroll: true });
       dragging = true;
       this.track.setPointerCapture(e.pointerId);
       this.classList.add("is-drag");
@@ -127,6 +130,7 @@ export class VxSlider extends VxElement {
     };
     this.track.addEventListener("pointerup", end);
     this.track.addEventListener("pointercancel", end);
+    this.track.addEventListener("lostpointercapture", end);
     this.addEventListener("keydown", (e) => {
       const s = this.step * (e.shiftKey ? 10 : 1);
       if (e.key === "ArrowRight" || e.key === "ArrowUp") this.setValue(this.v + s, "change");

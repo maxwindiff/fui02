@@ -172,7 +172,7 @@ body {
 .con-cmd vx-button .vx-btn__body { padding: 6px 4px 5px; }
 .con-big { display: flex; align-items: stretch; gap: 10px; }
 .con-big vx-stamp { flex: 1; min-width: 0; }
-.con-big .vx-stamp__body { align-items: center; }
+.con-big .vx-stamp__body { justify-items: center; }
 .con-big .vx-stamp__k { font-size: clamp(30px, 3.4vw, 48px); }
 .con-big__hz { width: 26px; }
 
