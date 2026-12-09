@@ -403,8 +403,6 @@ export class TraceView extends AxCanvas {
         const a = cls === "mem" || cls === "other" ? 0.22 : s[5] ? 0.38 : 0.5;
         g.fillStyle = alpha(tone, on || opLit ? Math.min(1, a + 0.35) : a);
         g.fillRect(x0, y + 1, x1 - x0 - 0.5, row.h - 2);
-        g.fillStyle = alpha(tone, 0.9);
-        g.fillRect(x0, y + 1, x1 - x0 - 0.5, 1);
         if (on) {
           g.strokeStyle = inspect.has(id) ? (hub.inspect?.severity === "alert" ? th.alert : th.warn) : th.text;
           g.lineWidth = 1;

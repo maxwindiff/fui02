@@ -120,14 +120,13 @@ ax-analyst { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 
 ax-links { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 .links__svg { width: 100%; height: 100%; overflow: visible; }
-.links__path { fill: none; stroke: var(--ax-accent); stroke-width: 1; opacity: 0.55; }
-.links__path.is-soft { opacity: 0.35; stroke-dasharray: 2 3; }
-.links__flow { fill: none; stroke: var(--ax-accent); stroke-width: 1.4; stroke-dasharray: 3 21; opacity: 0.95; }
+.links__path { fill: none; stroke: var(--ax-accent); stroke-width: 1; opacity: 0.8; }
+.links__path.is-soft { opacity: 0.45; stroke-dasharray: 2 3; }
 .links__ring { fill: color-mix(in srgb, var(--ax-void) 55%, transparent); stroke: var(--ax-accent); stroke-width: 1; }
 .links__dot, .links__src { fill: var(--ax-accent); }
-.links__path.is-warn, .links__flow.is-warn, .links__ring.is-warn { stroke: var(--ax-warn); }
+.links__path.is-warn, .links__ring.is-warn { stroke: var(--ax-warn); }
 .links__dot.is-warn { fill: var(--ax-warn); }
-.links__path.is-alert, .links__flow.is-alert, .links__ring.is-alert { stroke: var(--ax-alert); }
+.links__path.is-alert, .links__ring.is-alert { stroke: var(--ax-alert); }
 .links__dot.is-alert { fill: var(--ax-alert); }
 
 /* shared app widgets ------------------------------------------------- */

@@ -1,4 +1,4 @@
-import { AxElement, ambientLoop, onData, svg } from "../ax";
+import { AxElement, onData, svg } from "../ax";
 import { hub } from "./hub";
 
 type P = { x: number; y: number };
@@ -13,9 +13,6 @@ export class AxLinks extends AxElement {
   source: ((id: string) => P | null) | null = null;
   private root!: SVGSVGElement;
   private stopData?: () => void;
-  private stopLoop?: () => void;
-  private paths: SVGPathElement[] = [];
-  private phase = 0;
 
   protected init() {
     this.root = svg("svg", { class: "links__svg" });
@@ -25,21 +22,14 @@ export class AxLinks extends AxElement {
 
   protected connected() {
     this.stopData = onData(() => hub.active && this.draw());
-    this.stopLoop = ambientLoop(1.6, (ph) => {
-      if (!this.paths.length) return;
-      this.phase = ph;
-      for (const p of this.paths) p.style.strokeDashoffset = String(-ph * 24);
-    });
   }
 
   protected disconnected() {
     this.stopData?.();
-    this.stopLoop?.();
   }
 
   draw() {
     const g: SVGElement[] = [];
-    this.paths = [];
     const f = hub.inspect;
     if (f && this.source) {
       const s = this.source(f.id);
@@ -70,9 +60,6 @@ export class AxLinks extends AxElement {
     const mx = out + dir * diag;
     const d = `M${s.x},${s.y} H${out} L${mx},${s.y + Math.sign(dy) * diag} L${mx},${t.y} H${t.x}`;
     const base = svg("path", { d, class: `links__path is-${sev}${soft ? " is-soft" : ""}` });
-    const flow = svg("path", { d, class: `links__flow is-${sev}` });
-    flow.style.strokeDashoffset = String(-this.phase * 24);
-    this.paths.push(flow);
-    return [base, flow, svg("circle", { cx: t.x, cy: t.y, r: 4, class: `links__ring is-${sev}` }), svg("circle", { cx: t.x, cy: t.y, r: 1.4, class: `links__dot is-${sev}` })];
+    return [base, svg("circle", { cx: t.x, cy: t.y, r: 4, class: `links__ring is-${sev}` }), svg("circle", { cx: t.x, cy: t.y, r: 1.4, class: `links__dot is-${sev}` })];
   }
 }
