@@ -376,16 +376,17 @@ def main():
         pad = [site.at(ox + dx, dy) for dx in (-2.0, 0.0, 2.0) for dy in (-1.4, 1.4)]
         oz_from, BASE[1] = BASE[1], float(np.median(pad))
         oz_to = BASE[1]
-        sx, sy = ox + 4.2 + RNG.uniform(-1.0, 1.0), 7.3 + RNG.uniform(-0.3, 0.5)
+        # the truck faces -x: it comes in past the front of the excavator and leaves behind it
+        sx, sy = ox - 2.4 + RNG.uniform(-1.0, 1.0), 7.3 + RNG.uniform(-0.3, 0.5)
         if ei == 4:
-            sx, sy = ox + 0.6, 8.3
+            sx, sy = ox - 6.0, 8.3
         late = ei == 6
         arrive_delay = 48.0 if late else RNG.uniform(2.0, 7.0)
         arrive = 11.0
         tram_t = 9.0 if tram_to != tram_from else 0.0
         if tram_t:
             arrive_delay = max(arrive_delay, tram_t + 1.0 - arrive + 4.0)
-        truck = {"id": f"ADT-{ei + 1:02d}", "spot": [sx, sy], "yaw": 0.0, "late": late, "base": [round(tram_to, 2), round(oz_to, 3)], "tram": tram_t > 0}
+        truck = {"id": f"ADT-{ei + 1:02d}", "spot": [sx, sy], "yaw": round(math.pi, 4), "late": late, "base": [round(tram_to, 2), round(oz_to, 3)], "tram": tram_t > 0}
 
         def base_at(tt):
             if not tram_t:
@@ -399,12 +400,12 @@ def main():
 
         def truck_x(tt, t_leave):
             if tt < arrive_delay:
-                return sx - 34.0
+                return sx + 34.0
             if tt < arrive_delay + arrive:
-                return sx - 34.0 + 34.0 * minjerk((tt - arrive_delay) / arrive)
+                return sx + 34.0 - 34.0 * minjerk((tt - arrive_delay) / arrive)
             if t_leave is None or tt < t_leave:
                 return sx
-            return sx + 30.0 * minjerk((tt - t_leave) / 10.0)
+            return sx - 30.0 * minjerk((tt - t_leave) / 10.0)
 
         queue = [hold_seg(state, arrive_delay + arrive, "wait")]
         if tram_t:
@@ -436,13 +437,13 @@ def main():
                         queue.append(hold_seg(back, 8.0, "wait"))
                         state = back
                         continue
-                    bx = sx + BODY[0] + 0.6 + (0.25, 0.75, 0.5, 0.15, 0.85, 0.4, 0.6, 0.3)[k % 8] * (BODY[1] - BODY[0] - 1.2)
+                    bx = sx - BODY[0] - 0.6 - (0.25, 0.75, 0.5, 0.15, 0.85, 0.4, 0.6, 0.3)[k % 8] * (BODY[1] - BODY[0] - 1.2)
                     by = sy + RNG.uniform(-0.3, 0.3)
                     psi_t = math.atan2(by, bx - ox)
                     dump_r = math.hypot(bx - ox, by)
                     segs, state, psi_d = plan_pass(site, state, psi_t, dump_r, k)
                     queue.extend(segs)
-                    passes.append({"k": k, "t0": round(t, 2), "psi_dig": round(psi_d, 3), "psi_truck": round(psi_t, 3), "swing": round(math.degrees(abs(psi_t - psi_d)), 1), "u": round((bx - sx - BODY[0]) / (BODY[1] - BODY[0]), 3)})
+                    passes.append({"k": k, "t0": round(t, 2), "psi_dig": round(psi_d, 3), "psi_truck": round(psi_t, 3), "swing": round(math.degrees(abs(psi_t - psi_d)), 1), "u": round((sx - bx - BODY[0]) / (BODY[1] - BODY[0]), 3)})
                     cur_pass = passes[-1]
                     target_fill = RATED * RNG.uniform(0.9, 1.1)
                     cur_pass.update({"bank": 0.0, "fill": 0.0, "spill": 0.0, "relief": 0.0, "peak": 0.0, "hard": 0.0})
@@ -511,7 +512,7 @@ def main():
                 if a3_now > math.radians(-160):
                     out = min(fill, fill * 2.6 * dt + 0.6 * dt)
                     fill -= out
-                    lx, ly = tip[0] - sx, tip[1] - sy
+                    lx, ly = sx - tip[0], sy - tip[1]
                     if BODY[0] <= lx <= BODY[1] and abs(ly) <= BODY[2]:
                         payload += out * LOOSE_T
                         if dumps and dumps[-1]["pass"] == cur_pass["k"]:

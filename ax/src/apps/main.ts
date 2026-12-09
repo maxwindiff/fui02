@@ -82,7 +82,6 @@ mountDevPanel(dev, {
     <ax-rule>Sim · 3D scene</ax-rule>
     <ax-toggle label="Lidar terrain" data-key="sceneLidar" tip="The site heightfield as lidar returns, colored by height."></ax-toggle>
     <ax-toggle label="Recent cuts" data-key="sceneCuts" tip="Ground cut in the last 30 seconds, highlighted."></ax-toggle>
-    <ax-toggle label="Scan sweep" data-key="sceneSweep" tip="A bright wedge rotating from the cab lidar."></ax-toggle>
     <ax-toggle label="Heading ring" data-key="sceneRing" tip="Band, degree ticks and dig and dump headings around the swing axis."></ax-toggle>
     <ax-toggle label="Translucent faces" data-key="sceneGlass" tip="Faces filled and stacked back to front, in addition to edges."></ax-toggle>
     <ax-toggle label="Internals" data-key="sceneCore" tip="Engine, pumps, drives and hydraulic cylinders inside the shells."></ax-toggle>

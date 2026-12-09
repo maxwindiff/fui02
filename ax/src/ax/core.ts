@@ -52,7 +52,6 @@ export interface Settings {
   live: boolean;
   sceneLidar: boolean;
   sceneCuts: boolean;
-  sceneSweep: boolean;
   sceneRing: boolean;
   sceneGlass: boolean;
   sceneCore: boolean;
@@ -75,7 +74,6 @@ export const DEFAULTS: Settings = {
   live: true,
   sceneLidar: true,
   sceneCuts: true,
-  sceneSweep: true,
   sceneRing: true,
   sceneGlass: true,
   sceneCore: true,

@@ -7,7 +7,7 @@ interface Pass { k: number; t0: number; t_end?: number; psi_dig: number; psi_tru
 interface Ev { t: number; kind: string; pass: number; v?: number; joint?: string; phase?: string; hard?: boolean }
 interface Dump { t: number; pass: number; u: number; w: number; v: number }
 interface Frame { t: number; phase: string; pass: number; q: number[]; cmd: number[]; tau: number[]; bar: number[]; tip: number[]; fill: number; payload: number; truck: number; base: number[] }
-interface Truck { id: string; spot: number[]; late: boolean; base: number[]; tram: boolean; arrive: number; leave: number; payload: number; passes: Pass[]; dumps: Dump[]; events: Ev[]; frames: Frame[]; cuts: number[][] }
+interface Truck { id: string; spot: number[]; yaw: number; late: boolean; base: number[]; tram: boolean; arrive: number; leave: number; payload: number; passes: Pass[]; dumps: Dump[]; events: Ev[]; frames: Frame[]; cuts: number[][] }
 interface Doc {
   mujoco: string;
   machine: { model: string; L: number[]; pin: number[]; width: number; rated: number; relief: number; tau_max: Record<string, number> };
@@ -143,7 +143,7 @@ function cyl(axis: "x" | "y" | "z", c: V, r: number, len: number, n = 14) {
   for (let i = 0; i < n; i++) f.push([i, (i + 1) % n, n + ((i + 1) % n), n + i]);
   const e: [number, number][] = [];
   for (let i = 0; i < n; i++) e.push([i, (i + 1) % n], [n + i, n + ((i + 1) % n)]);
-  for (let i = 0; i < n; i += n / 4) e.push([i, n + i]);
+  for (let k = 0; k < 4; k++) e.push([Math.round((k * n) / 4), n + Math.round((k * n) / 4)]);
   return mesh(p, f, e);
 }
 
@@ -176,51 +176,51 @@ function buildParts() {
   const add = (frame: FrameId, m: Mesh, layer: Layer, label?: Lbl) => P.push({ frame, mesh: m, layer, label });
   const fr = () => F();
   const track: [number, number][] = [[-2.75, 0.4], [-2.4, 0], [2.4, 0], [2.75, 0.4], [2.45, 1.0], [-2.45, 1.0]];
-  add("base", prismY(track, 1.0, 1.75), "shell", { name: "TRACK FRAME", sub: () => "5.36 M · 750 SHOE", at: [2.0, 1.75, 0.9] });
+  add("base", prismY(track, 1.0, 1.75), "shell");
   add("base", prismY(track, -1.75, -1.0), "shell");
   for (const y of [1.375, -1.375]) {
     for (const x of [-2.3, 2.3]) add("base", cyl("y", [x, y, 0.52], 0.42, 0.55), "core");
     for (const x of [-1.5, -0.75, 0, 0.75, 1.5]) add("base", cyl("y", [x, y, 0.18], 0.14, 0.5, 8), "core");
   }
   add("base", box(-1.3, 1.3, -1.0, 1.0, 0.55, 1.15), "shell");
-  add("base", cyl("z", [0, 0, 1.22], 1.05, 0.15, 24), "core", { name: "SWING BEARING", sub: () => `${deg(fr().q[0]).toFixed(1)}°`, at: [-1.05, 0, 1.22] });
+  add("base", cyl("z", [0, 0, 1.22], 1.05, 0.15, 24), "core", { name: "TURRET", sub: () => `${deg(fr().q[0]).toFixed(1)}°`, at: [-1.05, 0, 1.22] });
   add("upper", box(-2.4, 1.6, -1.6, 1.6, 1.3, 1.55), "shell");
-  add("upper", prismZ([[-2.4, -1.6], [-3.1, -1.55], [-3.55, -1.0], [-3.7, 0], [-3.55, 1.0], [-3.1, 1.55], [-2.4, 1.6]], 1.35, 2.55), "shell", { name: "COUNTERWEIGHT", sub: () => "11.6 T", at: [-3.6, -0.6, 2.4] });
+  add("upper", prismZ([[-2.4, -1.6], [-3.1, -1.55], [-3.55, -1.0], [-3.7, 0], [-3.55, 1.0], [-3.1, 1.55], [-2.4, 1.6]], 1.35, 2.55), "shell");
   add("upper", box(-2.4, -0.3, -1.6, 0.35, 1.55, 2.75), "shell");
-  add("upper", box(-2.15, -1.0, -1.15, -0.05, 1.65, 2.45), "core", { name: "C15 ENGINE", sub: () => "403 KW", at: [-1.6, -1.15, 2.4] });
+  add("upper", box(-2.15, -1.0, -1.15, -0.05, 1.65, 2.45), "core");
   add("upper", box(-2.38, -2.22, -1.45, 0.25, 1.6, 2.65), "core");
-  add("upper", cyl("x", [-0.75, -0.6, 1.95], 0.22, 0.6, 12), "core", { name: "MAIN PUMPS", sub: () => `${Math.round(Math.max(...fr().bar))} BAR`, at: [-0.45, -0.6, 2.1] });
-  add("upper", box(-0.3, 0.75, -1.6, -0.85, 1.55, 2.6), "shell", { name: "HYD TANK", at: [0.75, -1.6, 2.5] });
+  add("upper", cyl("x", [-0.75, -0.6, 1.95], 0.22, 0.6, 12), "core");
+  add("upper", box(-0.3, 0.75, -1.6, -0.85, 1.55, 2.6), "shell");
   add("upper", box(0.75, 1.6, -1.6, -0.9, 1.55, 2.35), "shell");
-  add("upper", cyl("z", [0.15, -0.4, 1.85], 0.25, 0.6, 12), "core", { name: "SWING DRIVE", sub: () => `${Math.round(Math.abs(fr().tau[0]))} KN·M`, at: [0.15, -0.65, 2.0] });
+  add("upper", cyl("z", [0.15, -0.4, 1.85], 0.25, 0.6, 12), "core");
   add("upper", box(0.0, 0.6, -0.35, 0.3, 1.55, 1.95), "core");
-  add("upper", prismY([[0.1, 1.55], [1.8, 1.55], [2.05, 2.25], [1.85, 3.35], [0.1, 3.35]], 0.55, 1.6), "glass", { name: "CAB", sub: () => "AUTONOMY KIT", at: [1.9, 1.6, 2.9] });
+  add("upper", prismY([[0.1, 1.55], [1.8, 1.55], [2.05, 2.25], [1.85, 3.35], [0.1, 3.35]], 0.55, 1.6), "glass");
   add("upper", box(0.5, 1.05, 0.85, 1.35, 1.6, 2.25), "core");
-  add("upper", cyl("z", [1.55, 1.1, 3.43], 0.1, 0.16, 10), "sensor", { name: "LIDAR", sub: () => `${fmt(D().terrain.nx * D().terrain.ny)} PTS`, at: [1.55, 1.1, 3.5] });
-  add("upper", cyl("z", [-3.0, 1.05, 2.7], 0.06, 0.3, 6), "sensor", { name: "GNSS", sub: () => "RTK FIX", at: [-3.0, 1.05, 2.85] });
+  add("upper", cyl("z", [1.55, 1.1, 3.43], 0.1, 0.16, 10), "sensor");
+  add("upper", cyl("z", [-3.0, 1.05, 2.7], 0.06, 0.3, 6), "sensor");
   add("upper", cyl("z", [-3.0, -1.05, 2.7], 0.06, 0.3, 6), "sensor");
   add("upper", box(0.55, 1.25, -0.55, 0.55, 1.55, 2.3), "shell");
-  add("boom", loft([[0, 0, 0.55, 0.75], [1.6, 0.75, 0.9, 0.75], [3.4, 1.15, 1.0, 0.75], [5.4, 0.75, 0.8, 0.7], [7.0, 0, 0.5, 0.65]]), "shell", { name: "BOOM", sub: () => `${deg(fr().q[1]).toFixed(1)}° · 7.0 M`, at: [3.4, 0.38, 1.65] });
-  add("stick", loft([[-1.0, 0.5, 0.45, 0.6], [-0.2, 0.1, 0.8, 0.62], [1.6, 0, 0.62, 0.58], [3.35, 0, 0.42, 0.52]]), "shell", { name: "STICK", sub: () => `${deg(fr().q[2]).toFixed(1)}° · 3.35 M`, at: [1.6, 0.3, 0.3] });
+  add("boom", loft([[0, 0, 0.55, 0.75], [1.6, 0.75, 0.9, 0.75], [3.4, 1.15, 1.0, 0.75], [5.4, 0.75, 0.8, 0.7], [7.0, 0, 0.5, 0.65]]), "shell", { name: "BOOM", sub: () => `${deg(fr().q[1]).toFixed(1)}°`, at: [3.4, 0.38, 1.65] });
+  add("stick", loft([[-1.0, 0.5, 0.45, 0.6], [-0.2, 0.1, 0.8, 0.62], [1.6, 0, 0.62, 0.58], [3.35, 0, 0.42, 0.52]]), "shell", { name: "STICK", sub: () => `${deg(fr().q[2]).toFixed(1)}°`, at: [1.6, 0.3, 0.3] });
   add("stick", box(2.9, 3.4, -0.2, 0.2, 0.3, 0.6), "core");
   const bucket: [number, number][] = [[-0.1, -0.25], [0.05, 0.45], [0.45, 0.85], [1.05, 0.95], [1.55, 0.6], [1.85, 0.0]];
-  add("bucket", prismY(bucket, -0.9, 0.9), "shell", { name: "BUCKET", sub: () => `${fr().fill.toFixed(2)} / ${D().machine.rated} M³`, at: [1.05, 0.9, 0.95] });
+  add("bucket", prismY(bucket, -0.9, 0.9), "shell", { name: "BUCKET", sub: () => `${deg(fr().q[3]).toFixed(1)}°`, at: [1.05, 0.9, 0.95] });
   for (const v of [-0.72, -0.36, 0, 0.36, 0.72]) add("bucket", box(1.72, 1.98, v - 0.06, v + 0.06, -0.06, 0.06), "core");
   add("bucket", box(-0.25, 0.15, -0.22, 0.22, 0.3, 0.62), "core");
   // truck: John Deere 460E, origin at the articulation joint on the ground
   const T = (m: Mesh, layer: Layer, label?: Lbl) => add("truck", m, layer, label);
   T(box(0.0, 4.6, -0.55, 0.55, 0.8, 1.3), "core");
   T(prismY([[2.5, 1.2], [4.6, 1.25], [4.6, 2.3], [2.6, 2.55]], -1.15, 1.15), "shell");
-  T(box(2.8, 4.2, -0.6, 0.6, 1.35, 2.2), "core", { name: "ENGINE", sub: () => "JD 13.5L", at: [4.2, 0.6, 2.1] });
+  T(box(2.8, 4.2, -0.6, 0.6, 1.35, 2.2), "core");
   T(prismY([[0.7, 1.35], [2.55, 1.35], [2.65, 2.5], [2.45, 3.75], [0.8, 3.75]], -1.25, 0.95), "glass");
   T(box(-0.5, 0.6, -0.5, 0.5, 0.75, 1.55), "core");
   T(box(-6.3, -0.5, -0.6, 0.6, 0.85, 1.3), "core");
   for (const x of [3.6, -3.1, -4.85])
     for (const y of [1.45, -1.45]) {
-      T(cyl("y", [x, y, 0.85], 0.85, 0.75, 16), "shell", x === -4.85 && y > 0 ? { name: "TANDEM", sub: () => "6×6", at: [x, y + 0.38, 0.5] } : undefined);
+      T(cyl("y", [x, y, 0.85], 0.85, 0.75, 16), "shell");
       T(cyl("y", [x, y, 0.85], 0.4, 0.8, 10), "core");
     }
-  T(prismY([[-6.4, 1.95], [-0.7, 1.75], [-0.45, 3.4], [-0.9, 3.55], [-6.55, 3.3]], -1.7, 1.7), "shell", { name: "DUMP BODY", sub: () => "24.8 M³ HEAPED", at: [-6.5, 1.7, 3.3] });
+  T(prismY([[-6.4, 1.95], [-0.7, 1.75], [-0.45, 3.4], [-0.9, 3.55], [-6.55, 3.3]], -1.7, 1.7), "shell");
   parts = P;
 }
 
@@ -236,9 +236,7 @@ interface Face { z: number; xy: number[]; layer: Layer; a: number }
 export class SimScene extends AxView3D {
   private faces: Face[] = [];
   private edges: { xy: number[]; layer: Layer; a: number }[] = [];
-  private labels: { x: number; y: number; name: string; sub: string; layer: Layer; truck: boolean }[] = [];
-  private last = performance.now();
-  private sweep = 0;
+  private labels: { x: number; y: number; name: string; sub: string; layer: Layer }[] = [];
 
   protected setup3d() {
     this.spin = 0;
@@ -253,7 +251,7 @@ export class SimScene extends AxView3D {
       let w: V | null = null;
       if (id === "rock") w = [D().rock[0], D().rock[1], 1.5];
       else if (id === "tip") w = F().tip as V;
-      else if (id === `truck:${sim.ep}`) w = [F().truck - 3.3, E().spot[1], 3.4];
+      else if (id === `truck:${sim.ep}`) w = this.world("truck", [-3.3, 0, 3.4]);
       if (!w) return null;
       const rc = this.cv.getBoundingClientRect();
       this.cam();
@@ -279,7 +277,10 @@ export class SimScene extends AxView3D {
   /** Maps a point in a frame to world coordinates for the current frame. */
   private world(frame: FrameId, p: V): V {
     const fr = F(), d = D();
-    if (frame === "truck") return [fr.truck + p[0], E().spot[1] + p[1], p[2]];
+    if (frame === "truck") {
+      const c = Math.cos(E().yaw), s = Math.sin(E().yaw);
+      return [fr.truck + p[0] * c - p[1] * s, E().spot[1] + p[0] * s + p[1] * c, p[2]];
+    }
     const [bx, bz] = fr.base;
     if (frame === "base") return [bx + p[0], p[1], bz + p[2]];
     const psi = fr.q[0], c = Math.cos(psi), s = Math.sin(psi);
@@ -356,9 +357,6 @@ export class SimScene extends AxView3D {
     const fr = F(), d = D();
     const S = store.s;
     this.cam();
-    const now = performance.now();
-    this.sweep = (this.sweep + ((now - this.last) / 1000) * 2.2) % (Math.PI * 2);
-    this.last = now;
     if (S.sceneLidar) this.lidar(th);
     if (S.sceneRing) this.ring(th);
     this.rock(th);
@@ -373,7 +371,7 @@ export class SimScene extends AxView3D {
       if (pt.label) {
         const w = this.world(pt.frame, pt.label.at);
         this.P(w[0], w[1], w[2]);
-        this.labels.push({ x: this.px, y: this.py, name: pt.label.name, sub: pt.label.sub?.() ?? "", layer: pt.layer, truck: pt.frame === "truck" });
+        this.labels.push({ x: this.px, y: this.py, name: pt.label.name, sub: pt.label.sub?.() ?? "", layer: pt.layer });
       }
     }
     if (S.sceneCore) {
@@ -381,23 +379,14 @@ export class SimScene extends AxView3D {
       this.hyd(this.world("boom", [3.5, 0, 1.75]), this.world("stick", [-0.95, 0, 0.62]), 0.17);
       this.hyd(this.world("stick", [0.4, 0, 0.5]), this.world("stick", [3.05, 0, 0.62]), 0.14);
       for (const y of [-1.0, 1.0]) this.hyd(this.world("truck", [-0.9, y, 1.1]), this.world("truck", [-2.6, y, 1.95]), 0.13);
-      const a = this.world("upper", [1.55, 0.55, 1.65]), b = this.world("boom", [2.7, 0.55, 0.1]);
-      this.P((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
-      this.labels.push({ x: this.px, y: this.py, name: "BOOM CYL ×2", sub: `${Math.round(fr.bar[0])} BAR`, layer: "hyd", truck: false });
-      const c = this.world("boom", [3.5, 0, 1.75]), dd = this.world("stick", [-0.95, 0, 0.62]);
-      this.P((c[0] + dd[0]) / 2, (c[1] + dd[1]) / 2, (c[2] + dd[2]) / 2 + 0.2);
-      this.labels.push({ x: this.px, y: this.py, name: "STICK CYL", sub: `${Math.round(fr.bar[1])} BAR`, layer: "hyd", truck: false });
-      const h0 = this.world("stick", [0.4, 0, 0.5]), h1 = this.world("stick", [3.05, 0, 0.62]);
-      this.P((h0[0] + h1[0]) / 2, (h0[1] + h1[1]) / 2, (h0[2] + h1[2]) / 2);
-      this.labels.push({ x: this.px, y: this.py, name: "BUCKET CYL", sub: `${Math.round(fr.bar[2])} BAR`, layer: "hyd", truck: false });
     }
     this.bucketLoad(fr.fill / d.machine.rated);
     this.heap(th);
 
     this.faces.sort((a, b) => a.z - b.z);
     const tone = (l: Layer) => (l === "shell" ? th.text : l === "glass" || l === "sensor" ? th.s3 : l === "load" ? th.warn : th.s4);
-    const fillA: Record<Layer, number> = { shell: 0.045, core: 0.07, glass: 0.07, hyd: 0.12, sensor: 0.2, load: 0.22 };
-    const lineA: Record<Layer, number> = { shell: 0.5, core: 0.75, glass: 0.55, hyd: 0.9, sensor: 0.95, load: 0.7 };
+    const fillA: Record<Layer, number> = { shell: 0.045, core: 0.07, glass: 0.07, hyd: 0.035, sensor: 0.2, load: 0.22 };
+    const lineA: Record<Layer, number> = { shell: 0.5, core: 0.75, glass: 0.55, hyd: 0.4, sensor: 0.95, load: 0.7 };
     if (S.sceneGlass)
       for (const f of this.faces) {
         g.beginPath();
@@ -477,9 +466,6 @@ export class SimScene extends AxView3D {
     for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) f.push([j * nx + i, j * nx + i + 1, (j + 1) * nx + i + 1, (j + 1) * nx + i]);
     const m = mesh(pts, f);
     this.emit(pts.map((p) => this.world("truck", p)), m, "load");
-    const w = this.world("truck", [(bx0 + bx1) / 2, 0, d.truck.top + 0.4]);
-    this.P(w[0], w[1], w[2]);
-    this.labels.push({ x: this.px, y: this.py, name: "PAYLOAD", sub: `${fr.payload.toFixed(1)} / ${d.truck.rated} T`, layer: "load", truck: true });
     void th;
   }
 
@@ -491,10 +477,8 @@ export class SimScene extends AxView3D {
     const fr = F();
     const nb = 10;
     const bins = Array.from({ length: nb }, () => new Path2D());
-    const hot = new Path2D(), lit = new Path2D();
-    const sens = this.world("upper", [1.55, 1.1, 3.43]);
-    const sw = fr.q[0] + this.sweep;
-    const sz = Math.max(1.2, 1.7 * this.zoom * (this.w / 900));
+    const hot = new Path2D();
+    const sz = Math.max(0.8, 1.0 * this.zoom * (this.w / 900));
     for (let iy = 0; iy < t.ny; iy++)
       for (let ix = 0; ix < t.nx; ix++) {
         const c = iy * t.nx + ix;
@@ -509,17 +493,12 @@ export class SimScene extends AxView3D {
           hot.rect(px - 0.3, py - 0.3, sz + 0.6, sz + 0.6);
           continue;
         }
-        let da = Math.atan2(y - sens[1], x - sens[0]) - sw;
-        da = ((da % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
-        if (store.s.sceneSweep && da < 0 && da > -0.5) lit.rect(px, py, sz, sz);
-        else if (fz > 0.3) bins[k].rect(px, py, sz, sz);
+        if (fz > 0.3) bins[k].rect(px, py, sz, sz);
       }
     bins.forEach((p, k) => {
       g.fillStyle = alpha(mix(th.s3, th.s4, k / (nb - 1)), 0.4 + 0.45 * (k / (nb - 1)));
       g.fill(p);
     });
-    g.fillStyle = alpha(th.text, 0.85);
-    g.fill(lit);
     g.fillStyle = th.warn;
     g.fill(hot);
   }
@@ -547,16 +526,16 @@ export class SimScene extends AxView3D {
     g.lineWidth = 1;
     g.stroke();
     g.beginPath();
-    for (let dgr = 0; dgr < 360; dgr += 2) {
+    for (let dgr = 0; dgr < 360; dgr += 10) {
       const a = (dgr * Math.PI) / 180;
       const [x0, y0] = at(a, 11.1);
-      const [x1, y1] = at(a, dgr % 10 ? 11.3 : 11.6);
+      const [x1, y1] = at(a, dgr % 30 ? 11.3 : 11.6);
       g.moveTo(x0, y0);
       g.lineTo(x1, y1);
     }
     g.strokeStyle = alpha(th.text, 0.4);
     g.stroke();
-    for (let dgr = 0; dgr < 360; dgr += 10) {
+    for (let dgr = 0; dgr < 360; dgr += 30) {
       const [x, y] = at((dgr * Math.PI) / 180, 12.2);
       this.label(String((360 - dgr) % 360).padStart(3, "0"), x, y, th.text, 7, "center", 0.55);
     }
@@ -610,12 +589,10 @@ export class SimScene extends AxView3D {
   /** Pale component callouts: a marker on the part, an elbow leader and a two-line label, stacked per side. */
   private callouts(th: Theme) {
     const g = this.g;
-    const ex = this.labels.filter((l) => !l.truck), tr = this.labels.filter((l) => l.truck);
-    const mx = (ls: typeof ex) => ls.reduce((a, l) => a + l.x, 0) / Math.max(1, ls.length);
-    const sides = mx(tr) < mx(ex) ? [tr, ex] : [ex, tr];
-    const col = [Math.max(90, Math.min(...sides[0].map((l) => l.x)) - 40), Math.min(this.w - 90, Math.max(...sides[1].map((l) => l.x)) + 50)];
     const k = store.s.scale;
     const gap = 20 * k;
+    const sides = [[], this.labels];
+    const col = [0, Math.min(this.w - 90, Math.max(...this.labels.map((l) => l.x)) + 50)];
     sides.forEach((ls, si) => {
       ls.sort((a, b) => a.y - b.y);
       const ys = ls.map((l) => l.y - 10);

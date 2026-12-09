@@ -83,7 +83,7 @@ export abstract class AxView3D extends AxCanvas {
     });
     this.cv.addEventListener("pointermove", (e) => {
       if (!last) return;
-      this.yaw -= (e.clientX - last[0]) * 0.008;
+      this.yaw += (e.clientX - last[0]) * 0.008;
       this.pitch = Math.max(-1.35, Math.min(1.35, this.pitch + (e.clientY - last[1]) * 0.006));
       last = [e.clientX, e.clientY];
       this.invalidate();
