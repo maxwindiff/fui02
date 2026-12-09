@@ -16,11 +16,11 @@ export interface Palette {
 }
 
 export const PALETTES: Record<string, Palette> = {
-  p1: { label: "P1", void: "#060a12", panel: "#0b1322", band: "#13243d", line: "#1d3150", text: "#dbe6f3", accent: "#4fd6ec", s1: "#4fd6ec", s2: "#e3ec7a", s3: "#f2f6fb", s4: "#ff9a4a", ok: "#9be86a", warn: "#ffb547", alert: "#ff4d62" },
+  p1: { label: "P1", void: "#0b0c0f", panel: "#13151a", band: "#1f232b", line: "#2a2f39", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8f9bb0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
   p2: { label: "P2", void: "#f0ebe5", panel: "#fcf6ee", band: "#e2dbd5", line: "#cfc7ba", text: "#3a3630", accent: "#575349", s1: "#575349", s2: "#4f7bd6", s3: "#c3901c", s4: "#dd7436", ok: "#10a76f", warn: "#cf8a10", alert: "#e5485e" },
   p3: { label: "P3", void: "#161411", panel: "#1e1c18", band: "#2c2924", line: "#3e3a33", text: "#ede7df", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
-  p4: { label: "P4", void: "#050b0b", panel: "#0a1515", band: "#0f2a2a", line: "#173535", text: "#d6efea", accent: "#3fe0b8", s1: "#3fe0b8", s2: "#8ab6ff", s3: "#f0f4f2", s4: "#ffcf5a", ok: "#3fe0b8", warn: "#ffcf5a", alert: "#ff5a6e" },
-  p5: { label: "P5", void: "#0b0c0f", panel: "#13151a", band: "#1f232b", line: "#2a2f39", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8f9bb0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
+  p4: { label: "P4", void: "#060a12", panel: "#0b1322", band: "#13243d", line: "#1d3150", text: "#dbe6f3", accent: "#4fd6ec", s1: "#4fd6ec", s2: "#e3ec7a", s3: "#f2f6fb", s4: "#ff9a4a", ok: "#9be86a", warn: "#ffb547", alert: "#ff4d62" },
+  p5: { label: "P5", void: "#050b0b", panel: "#0a1515", band: "#0f2a2a", line: "#173535", text: "#d6efea", accent: "#3fe0b8", s1: "#3fe0b8", s2: "#8ab6ff", s3: "#f0f4f2", s4: "#ffcf5a", ok: "#3fe0b8", warn: "#ffcf5a", alert: "#ff5a6e" },
 };
 
 /** Typeface choices for labels and headings (`font`) and for numbers and code (`mono`), as CSS font stacks. */
@@ -61,7 +61,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  palette: "p5",
+  palette: "p1",
   font: "barlow",
   mono: "jetbrains",
   scale: 1.1,
