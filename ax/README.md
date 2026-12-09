@@ -12,7 +12,7 @@ npm run dev      # http://localhost:5173
 npm run build    # static build in dist/
 ```
 
-The page has five apps followed by four demo tabs. The keys 1 to 9 jump to the first nine tabs, the backtick key opens the dev panel, and `/` focuses the filter on the current tab.
+The page has five apps followed by four demo tabs. The keys 1 to 9 switch between the nine tabs, the backtick key opens the dev panel, and `/` focuses the filter on the current tab.
 
 ## Apps
 
