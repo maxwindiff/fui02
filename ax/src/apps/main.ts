@@ -80,14 +80,14 @@ const dev = document.getElementById("dev")!;
 mountDevPanel(dev, {
   extra: `
     <ax-rule>Sim · 3D scene</ax-rule>
-    <ax-toggle label="Floor rings" data-key="sceneFloor" tip="Dot field on the floor, range rings around the base and the reach limit as a hatched band."></ax-toggle>
-    <ax-toggle label="Glass fixtures" data-key="sceneGlass" tip="Table and bin as translucent faces with a bright top edge and a hatched table top."></ax-toggle>
-    <ax-toggle label="Arm shell" data-key="sceneShell" tip="Arm links as translucent shells over the joint chain."></ax-toggle>
-    <ax-toggle label="Box state" data-key="sceneState" tip="Boxes tinted by state: pending, held, placed, slipped or unreachable."></ax-toggle>
-    <ax-toggle label="Depth fade" data-key="sceneDepth" tip="Geometry dims with distance from the camera."></ax-toggle>
-    <ax-toggle label="Footprints" data-key="sceneShadow" tip="Box footprints on the surface below, and a drop line with the height under the tool point."></ax-toggle>
-    <ax-toggle label="Hidden lines" data-key="sceneHidden" tip="Edges on the far side of boxes drawn dashed and dim."></ax-toggle>
-    <ax-toggle label="Friction cones" data-key="sceneCones" tip="Cones at the finger contacts with the force each finger needs to hold the box."></ax-toggle>`,
+    <ax-toggle label="Lidar terrain" data-key="sceneLidar" tip="The site heightfield as lidar returns, colored by height."></ax-toggle>
+    <ax-toggle label="Recent cuts" data-key="sceneCuts" tip="Ground cut in the last 30 seconds, highlighted."></ax-toggle>
+    <ax-toggle label="Scan sweep" data-key="sceneSweep" tip="A bright wedge rotating from the cab lidar."></ax-toggle>
+    <ax-toggle label="Heading ring" data-key="sceneRing" tip="Band, degree ticks and dig and dump headings around the swing axis."></ax-toggle>
+    <ax-toggle label="Translucent faces" data-key="sceneGlass" tip="Faces filled and stacked back to front, in addition to edges."></ax-toggle>
+    <ax-toggle label="Internals" data-key="sceneCore" tip="Engine, pumps, drives and hydraulic cylinders inside the shells."></ax-toggle>
+    <ax-toggle label="Component labels" data-key="sceneLabels" tip="Leader-line callouts with live values."></ax-toggle>
+    <ax-toggle label="Depth fade" data-key="sceneDepth" tip="Geometry dims with distance from the camera."></ax-toggle>`,
 });
 function setDev(on: boolean) {
   app.classList.toggle("dev-open", on);

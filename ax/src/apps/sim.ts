@@ -1,58 +1,263 @@
-import { AxCanvas, AxView3D, alpha, el, fmt, setText, store, ticker, type Theme } from "../ax";
+import { AxCanvas, AxView3D, alpha, el, fmt, setText, store, type Theme } from "../ax";
 import type { AxTable, Column } from "../ax";
 import { hub, within } from "./hub";
 import { markRow, noteTag, panelTabs, type Analyzer, type Job } from "./issues";
 
-interface Box { i: number; x: number; y: number; yaw: number; h: number; m: number; mu: number; c: string }
-interface Ev { t: number; kind: string; phase?: string; box: number | null; z?: number }
-interface Frame { t: number; phase: string; box: number | null; pose: number[][]; q: number[]; qd: number[]; tau: number[]; cmd: number[]; tcp: number[]; grip: number; contacts: [string, string, number, number, number[]][] }
-interface Geom { body: string; type: string; size: number[]; pos: number[]; quat: number[]; rgba: number[] }
-interface Episode { seed: number; boxes: Box[]; events: Ev[]; outcome: { box: number; in_bin: boolean; pos: number[] }[]; geoms: Geom[]; bodies: string[]; static: number[][]; joints: string[]; ranges: number[][]; dt: number; frames: Frame[] }
+interface Pass { k: number; t0: number; t_end?: number; psi_dig: number; psi_truck: number; swing: number; u: number; bank: number; fill: number; spill: number; relief: number; peak: number; hard: number; cycle: number }
+interface Ev { t: number; kind: string; pass: number; v?: number; joint?: string; phase?: string; hard?: boolean }
+interface Dump { t: number; pass: number; u: number; w: number; v: number }
+interface Frame { t: number; phase: string; pass: number; q: number[]; cmd: number[]; tau: number[]; bar: number[]; tip: number[]; fill: number; payload: number; truck: number; base: number[] }
+interface Truck { id: string; spot: number[]; late: boolean; base: number[]; tram: boolean; arrive: number; leave: number; payload: number; passes: Pass[]; dumps: Dump[]; events: Ev[]; frames: Frame[]; cuts: number[][] }
+interface Doc {
+  mujoco: string;
+  machine: { model: string; L: number[]; pin: number[]; width: number; rated: number; relief: number; tau_max: Record<string, number> };
+  truck: { model: string; rated: number; body: number[]; top: number };
+  rock: number[];
+  terrain: { x0: number; y0: number; cell: number; nx: number; ny: number; h: number[] };
+  dt: number;
+  trucks: Truck[];
+}
 
-export const sim = { eps: [] as Episode[], mujoco: "", ep: 0, f: 0, playing: true, speed: 1 };
-const E = () => sim.eps[sim.ep];
+export const sim = { doc: null as unknown as Doc, trucks: [] as Truck[], ep: 0, f: 0, pos: 0, playing: true, speed: 4 };
+const E = () => sim.trucks[sim.ep];
 const F = () => E().frames[Math.min(sim.f, E().frames.length - 1)];
-const PHASES = ["approach", "descend", "grasp", "lift", "transfer", "lower", "release", "retreat", "home", "skip"];
-const BIN = [0.42, -0.36, 0.4];
-const REACH = 0.625;
-const TAU_MAX = 120;
+const D = () => sim.doc;
+const JOINTS = ["SWING", "BOOM", "STICK", "BUCKET"];
 
 function refresh() {
   for (const n of document.querySelectorAll("sm-scene, sm-time, sm-joints")) (n as AxCanvas).invalidate();
   document.dispatchEvent(new Event("sm-frame"));
 }
 
-/* quaternion helpers (MuJoCo order w, x, y, z) */
-function rot(q: number[], v: number[]) {
-  const [w, x, y, z] = q;
-  const tx = 2 * (y * v[2] - z * v[1]), ty = 2 * (z * v[0] - x * v[2]), tz = 2 * (x * v[1] - y * v[0]);
-  return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+function seek(f: number) {
+  sim.f = Math.max(0, Math.min(E().frames.length - 1, Math.round(f)));
+  sim.pos = sim.f;
+}
+
+function mix(a: string, b: string, k: number) {
+  const pa = parseInt(a.slice(1, 7), 16), pb = parseInt(b.slice(1, 7), 16);
+  const ch = (s: number) => Math.round(((pa >> s) & 255) * (1 - k) + ((pb >> s) & 255) * k).toString(16).padStart(2, "0");
+  return `#${ch(16)}${ch(8)}${ch(0)}`;
+}
+
+const deg = (r: number) => (r * 180) / Math.PI;
+
+/* terrain ---------------------------------------------------------------------------------------------------- */
+
+/**
+ * The lidar heightfield at the current frame. Each truck starts from the ground the previous truck left, and its
+ * cut list moves the ground forward frame by frame. `age` holds the time each cell last changed in this truck.
+ */
+const terr = { cur: new Float32Array(0), age: new Float32Array(0), starts: [] as Float32Array[], ep: -1, f: -1, ci: 0 };
+
+function startOf(ep: number): Float32Array {
+  if (terr.starts[ep]) return terr.starts[ep];
+  let h: Float32Array;
+  if (ep === 0) {
+    const t = D().terrain;
+    h = new Float32Array(t.nx * t.ny);
+    let v = 0;
+    t.h.forEach((d, i) => (h[i] = (v += d) / 100));
+  } else {
+    h = startOf(ep - 1).slice();
+    for (const [, c, v] of sim.trucks[ep - 1].cuts) h[c] = v / 100;
+  }
+  terr.starts[ep] = h;
+  return h;
+}
+
+function terrainNow() {
+  const e = E();
+  if (terr.ep !== sim.ep || sim.f < terr.f) {
+    terr.cur = startOf(sim.ep).slice();
+    terr.age = new Float32Array(terr.cur.length).fill(-1e9);
+    terr.ci = 0;
+    terr.ep = sim.ep;
+  }
+  const cuts = e.cuts;
+  while (terr.ci < cuts.length && cuts[terr.ci][0] <= sim.f) {
+    const [fi, c, v] = cuts[terr.ci++];
+    terr.cur[c] = v / 100;
+    terr.age[c] = e.frames[fi].t;
+  }
+  terr.f = sim.f;
+  return terr;
+}
+
+/* meshes ----------------------------------------------------------------------------------------------------- */
+
+type V = [number, number, number];
+interface Mesh { p: V[]; f: number[][]; e: [number, number][] }
+type Layer = "shell" | "core" | "glass" | "hyd" | "sensor" | "load";
+type FrameId = "base" | "upper" | "boom" | "stick" | "bucket" | "truck";
+interface Lbl { name: string; sub?: () => string; at: V }
+interface Part { frame: FrameId; mesh: Mesh; layer: Layer; label?: Lbl }
+
+function mesh(p: V[], f: number[][], e?: [number, number][]): Mesh {
+  if (!e) {
+    const seen = new Set<string>();
+    e = [];
+    for (const fc of f)
+      fc.forEach((a, i) => {
+        const b = fc[(i + 1) % fc.length];
+        const k = a < b ? `${a}:${b}` : `${b}:${a}`;
+        if (!seen.has(k)) (seen.add(k), e!.push([a, b]));
+      });
+  }
+  return { p, f, e };
+}
+
+function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number) {
+  const p: V[] = [];
+  for (const z of [z0, z1]) for (const [x, y] of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]) p.push([x, y, z]);
+  return mesh(p, [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]);
+}
+
+/** A side profile in x-z extruded across y. */
+function prismY(prof: [number, number][], y0: number, y1: number) {
+  const n = prof.length;
+  const p: V[] = [...prof.map(([x, z]) => [x, y0, z] as V), ...prof.map(([x, z]) => [x, y1, z] as V)];
+  const f = [prof.map((_, i) => i), prof.map((_, i) => n + i)];
+  for (let i = 0; i < n; i++) f.push([i, (i + 1) % n, n + ((i + 1) % n), n + i]);
+  return mesh(p, f);
+}
+
+/** A footprint in x-y extruded up z. */
+function prismZ(prof: [number, number][], z0: number, z1: number) {
+  const n = prof.length;
+  const p: V[] = [...prof.map(([x, y]) => [x, y, z0] as V), ...prof.map(([x, y]) => [x, y, z1] as V)];
+  const f = [prof.map((_, i) => i), prof.map((_, i) => n + i)];
+  for (let i = 0; i < n; i++) f.push([i, (i + 1) % n, n + ((i + 1) % n), n + i]);
+  return mesh(p, f);
+}
+
+/** A cylinder along an axis. Only the end rings and four lines along it are drawn as edges. */
+function cyl(axis: "x" | "y" | "z", c: V, r: number, len: number, n = 14) {
+  const p: V[] = [];
+  for (const s of [-len / 2, len / 2])
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, u = Math.cos(a) * r, v = Math.sin(a) * r;
+      p.push(axis === "x" ? [c[0] + s, c[1] + u, c[2] + v] : axis === "y" ? [c[0] + u, c[1] + s, c[2] + v] : [c[0] + u, c[1] + v, c[2] + s]);
+    }
+  const f = [Array.from({ length: n }, (_, i) => i), Array.from({ length: n }, (_, i) => n + i)];
+  for (let i = 0; i < n; i++) f.push([i, (i + 1) % n, n + ((i + 1) % n), n + i]);
+  const e: [number, number][] = [];
+  for (let i = 0; i < n; i++) e.push([i, (i + 1) % n], [n + i, n + ((i + 1) % n)]);
+  for (let i = 0; i < n; i += n / 4) e.push([i, n + i]);
+  return mesh(p, f, e);
+}
+
+/** A box section swept through stations (u, w, height, breadth) in a plane frame, as for a boom or stick. */
+function loft(st: [number, number, number, number][]) {
+  const p: V[] = [];
+  st.forEach(([u, w, h, b], i) => {
+    const a = st[Math.max(0, i - 1)], c = st[Math.min(st.length - 1, i + 1)];
+    let du = c[0] - a[0], dw = c[1] - a[1];
+    const l = Math.hypot(du, dw) || 1;
+    du /= l;
+    dw /= l;
+    const nu = -dw * (h / 2), nw = du * (h / 2);
+    p.push([u - nu, -b / 2, w - nw], [u - nu, b / 2, w - nw], [u + nu, b / 2, w + nw], [u + nu, -b / 2, w + nw]);
+  });
+  const f = [[0, 1, 2, 3]];
+  for (let i = 0; i + 1 < st.length; i++) {
+    const a = i * 4, b = a + 4;
+    f.push([a, a + 1, b + 1, b], [a + 1, a + 2, b + 2, b + 1], [a + 2, a + 3, b + 3, b + 2], [a + 3, a, b, b + 3]);
+  }
+  const k = (st.length - 1) * 4;
+  f.push([k, k + 1, k + 2, k + 3]);
+  return mesh(p, f);
+}
+
+let parts: Part[] = [];
+
+function buildParts() {
+  const P: Part[] = [];
+  const add = (frame: FrameId, m: Mesh, layer: Layer, label?: Lbl) => P.push({ frame, mesh: m, layer, label });
+  const fr = () => F();
+  const track: [number, number][] = [[-2.75, 0.4], [-2.4, 0], [2.4, 0], [2.75, 0.4], [2.45, 1.0], [-2.45, 1.0]];
+  add("base", prismY(track, 1.0, 1.75), "shell", { name: "TRACK FRAME", sub: () => "5.36 M · 750 SHOE", at: [2.0, 1.75, 0.9] });
+  add("base", prismY(track, -1.75, -1.0), "shell");
+  for (const y of [1.375, -1.375]) {
+    for (const x of [-2.3, 2.3]) add("base", cyl("y", [x, y, 0.52], 0.42, 0.55), "core");
+    for (const x of [-1.5, -0.75, 0, 0.75, 1.5]) add("base", cyl("y", [x, y, 0.18], 0.14, 0.5, 8), "core");
+  }
+  add("base", box(-1.3, 1.3, -1.0, 1.0, 0.55, 1.15), "shell");
+  add("base", cyl("z", [0, 0, 1.22], 1.05, 0.15, 24), "core", { name: "SWING BEARING", sub: () => `${deg(fr().q[0]).toFixed(1)}°`, at: [-1.05, 0, 1.22] });
+  add("upper", box(-2.4, 1.6, -1.6, 1.6, 1.3, 1.55), "shell");
+  add("upper", prismZ([[-2.4, -1.6], [-3.1, -1.55], [-3.55, -1.0], [-3.7, 0], [-3.55, 1.0], [-3.1, 1.55], [-2.4, 1.6]], 1.35, 2.55), "shell", { name: "COUNTERWEIGHT", sub: () => "11.6 T", at: [-3.6, -0.6, 2.4] });
+  add("upper", box(-2.4, -0.3, -1.6, 0.35, 1.55, 2.75), "shell");
+  add("upper", box(-2.15, -1.0, -1.15, -0.05, 1.65, 2.45), "core", { name: "C15 ENGINE", sub: () => "403 KW", at: [-1.6, -1.15, 2.4] });
+  add("upper", box(-2.38, -2.22, -1.45, 0.25, 1.6, 2.65), "core");
+  add("upper", cyl("x", [-0.75, -0.6, 1.95], 0.22, 0.6, 12), "core", { name: "MAIN PUMPS", sub: () => `${Math.round(Math.max(...fr().bar))} BAR`, at: [-0.45, -0.6, 2.1] });
+  add("upper", box(-0.3, 0.75, -1.6, -0.85, 1.55, 2.6), "shell", { name: "HYD TANK", at: [0.75, -1.6, 2.5] });
+  add("upper", box(0.75, 1.6, -1.6, -0.9, 1.55, 2.35), "shell");
+  add("upper", cyl("z", [0.15, -0.4, 1.85], 0.25, 0.6, 12), "core", { name: "SWING DRIVE", sub: () => `${Math.round(Math.abs(fr().tau[0]))} KN·M`, at: [0.15, -0.65, 2.0] });
+  add("upper", box(0.0, 0.6, -0.35, 0.3, 1.55, 1.95), "core");
+  add("upper", prismY([[0.1, 1.55], [1.8, 1.55], [2.05, 2.25], [1.85, 3.35], [0.1, 3.35]], 0.55, 1.6), "glass", { name: "CAB", sub: () => "AUTONOMY KIT", at: [1.9, 1.6, 2.9] });
+  add("upper", box(0.5, 1.05, 0.85, 1.35, 1.6, 2.25), "core");
+  add("upper", cyl("z", [1.55, 1.1, 3.43], 0.1, 0.16, 10), "sensor", { name: "LIDAR", sub: () => `${fmt(D().terrain.nx * D().terrain.ny)} PTS`, at: [1.55, 1.1, 3.5] });
+  add("upper", cyl("z", [-3.0, 1.05, 2.7], 0.06, 0.3, 6), "sensor", { name: "GNSS", sub: () => "RTK FIX", at: [-3.0, 1.05, 2.85] });
+  add("upper", cyl("z", [-3.0, -1.05, 2.7], 0.06, 0.3, 6), "sensor");
+  add("upper", box(0.55, 1.25, -0.55, 0.55, 1.55, 2.3), "shell");
+  add("boom", loft([[0, 0, 0.55, 0.75], [1.6, 0.75, 0.9, 0.75], [3.4, 1.15, 1.0, 0.75], [5.4, 0.75, 0.8, 0.7], [7.0, 0, 0.5, 0.65]]), "shell", { name: "BOOM", sub: () => `${deg(fr().q[1]).toFixed(1)}° · 7.0 M`, at: [3.4, 0.38, 1.65] });
+  add("stick", loft([[-1.0, 0.5, 0.45, 0.6], [-0.2, 0.1, 0.8, 0.62], [1.6, 0, 0.62, 0.58], [3.35, 0, 0.42, 0.52]]), "shell", { name: "STICK", sub: () => `${deg(fr().q[2]).toFixed(1)}° · 3.35 M`, at: [1.6, 0.3, 0.3] });
+  add("stick", box(2.9, 3.4, -0.2, 0.2, 0.3, 0.6), "core");
+  const bucket: [number, number][] = [[-0.1, -0.25], [0.05, 0.45], [0.45, 0.85], [1.05, 0.95], [1.55, 0.6], [1.85, 0.0]];
+  add("bucket", prismY(bucket, -0.9, 0.9), "shell", { name: "BUCKET", sub: () => `${fr().fill.toFixed(2)} / ${D().machine.rated} M³`, at: [1.05, 0.9, 0.95] });
+  for (const v of [-0.72, -0.36, 0, 0.36, 0.72]) add("bucket", box(1.72, 1.98, v - 0.06, v + 0.06, -0.06, 0.06), "core");
+  add("bucket", box(-0.25, 0.15, -0.22, 0.22, 0.3, 0.62), "core");
+  // truck: John Deere 460E, origin at the articulation joint on the ground
+  const T = (m: Mesh, layer: Layer, label?: Lbl) => add("truck", m, layer, label);
+  T(box(0.0, 4.6, -0.55, 0.55, 0.8, 1.3), "core");
+  T(prismY([[2.5, 1.2], [4.6, 1.25], [4.6, 2.3], [2.6, 2.55]], -1.15, 1.15), "shell");
+  T(box(2.8, 4.2, -0.6, 0.6, 1.35, 2.2), "core", { name: "ENGINE", sub: () => "JD 13.5L", at: [4.2, 0.6, 2.1] });
+  T(prismY([[0.7, 1.35], [2.55, 1.35], [2.65, 2.5], [2.45, 3.75], [0.8, 3.75]], -1.25, 0.95), "glass");
+  T(box(-0.5, 0.6, -0.5, 0.5, 0.75, 1.55), "core");
+  T(box(-6.3, -0.5, -0.6, 0.6, 0.85, 1.3), "core");
+  for (const x of [3.6, -3.1, -4.85])
+    for (const y of [1.45, -1.45]) {
+      T(cyl("y", [x, y, 0.85], 0.85, 0.75, 16), "shell", x === -4.85 && y > 0 ? { name: "TANDEM", sub: () => "6×6", at: [x, y + 0.38, 0.5] } : undefined);
+      T(cyl("y", [x, y, 0.85], 0.4, 0.8, 10), "core");
+    }
+  T(prismY([[-6.4, 1.95], [-0.7, 1.75], [-0.45, 3.4], [-0.9, 3.55], [-6.55, 3.3]], -1.7, 1.7), "shell", { name: "DUMP BODY", sub: () => "24.8 M³ HEAPED", at: [-6.5, 1.7, 3.3] });
+  parts = P;
 }
 
 /* 3d scene --------------------------------------------------------------------------------------------------- */
 
+interface Face { z: number; xy: number[]; layer: Layer; a: number }
+
+/**
+ * The site in 3D: the lidar point cloud, a heading ring around the excavator, and the excavator and truck as
+ * layered wireframes. Exterior shells are pale and translucent, internals and hydraulics draw in the fourth series
+ * ink, glass and sensors in the third. Faces sort back to front so the translucent fills stack.
+ */
 export class SimScene extends AxView3D {
+  private faces: Face[] = [];
+  private edges: { xy: number[]; layer: Layer; a: number }[] = [];
+  private labels: { x: number; y: number; name: string; sub: string; layer: Layer; truck: boolean }[] = [];
+  private last = performance.now();
+  private sweep = 0;
+
   protected setup3d() {
     this.spin = 0;
-    this.yaw = -0.9;
+    this.yaw = 1.15;
     this.pitch = 0.5;
     this.dist = 4.5;
-    this.zoom = 1.9;
+    this.zoom = 1.05;
     this.setAttribute("still", "");
     hub.addEventListener("change", () => this.invalidate());
     hub.anchor((id) => {
-      if (!this.isConnected || !sim.eps.length) return null;
-      const rc = this.cv.getBoundingClientRect();
-      let w: number[] | null = null;
-      if (id.startsWith("box:")) {
-        const [ep, b] = id.slice(4).split(":").map(Number);
-        if (ep !== sim.ep) return null;
-        const bi = E().bodies.indexOf(`box${b}`) - 4;
-        w = F().pose[bi]?.slice(0, 3) ?? null;
-      } else if (id === "tcp") w = F().tcp;
+      if (!this.isConnected || !sim.trucks.length) return null;
+      let w: V | null = null;
+      if (id === "rock") w = [D().rock[0], D().rock[1], 1.5];
+      else if (id === "tip") w = F().tip as V;
+      else if (id === `truck:${sim.ep}`) w = [F().truck - 3.3, E().spot[1], 3.4];
       if (!w) return null;
+      const rc = this.cv.getBoundingClientRect();
       this.cam();
-      this.P(w);
+      this.P(w[0], w[1], w[2]);
       const p = { x: rc.left + this.px, y: rc.top + this.py };
       return within(this, p) ? p : null;
     });
@@ -62,568 +267,415 @@ export class SimScene extends AxView3D {
     this.camera(0.9);
   }
 
-  /** Projects a MuJoCo z-up point around the workspace center. */
-  private P(v: number[]) {
-    this.pr(v[0] - 0.35, v[2] - 0.5, -(v[1] - 0.02));
+  private P(x: number, y: number, z: number) {
+    const b = F().base;
+    this.pr((x - b[0] - 3.0) / 11, (z - 1.2) / 11, -(y - 3.0) / 11);
   }
 
-  private bodyPose(name: string): number[] | null {
-    const e = E();
-    const i = e.bodies.indexOf(name);
-    if (i < 0) return null;
-    return i < 4 ? e.static[i] : F().pose[i - 4];
-  }
-
-  /** Opacity multiplier from depth, so far geometry recedes when the depth setting is on. */
   private fade(pz: number) {
-    return store.s.sceneDepth ? Math.max(0.3, Math.min(1, 0.62 + pz * 0.55)) : 1;
+    return store.s.sceneDepth ? Math.max(0.28, Math.min(1, 0.6 + pz * 0.9)) : 1;
   }
 
-  /** The state of a box at the current frame, and the color the state setting gives it. */
-  private boxState(th: Theme, b: Box, p: number[]): [string, string] {
-    const e = E(), fr = F();
-    const past = (kind: string) => e.events.some((v) => v.kind === kind && v.box === b.i && v.t <= fr.t);
-    if (Math.abs(p[0] - BIN[0]) < 0.09 && Math.abs(p[1] - BIN[1]) < 0.09 && p[2] < 0.5) return ["placed", th.ok];
-    if (fr.box === b.i && ["lift", "transfer", "lower"].includes(fr.phase) && p[2] > 0.43) return ["held", th.accent];
-    if (past("slip")) return ["slipped", th.alert];
-    if (past("unreachable")) return ["unreachable", th.warn];
-    return ["pending", th.s2];
+  /** Maps a point in a frame to world coordinates for the current frame. */
+  private world(frame: FrameId, p: V): V {
+    const fr = F(), d = D();
+    if (frame === "truck") return [fr.truck + p[0], E().spot[1] + p[1], p[2]];
+    const [bx, bz] = fr.base;
+    if (frame === "base") return [bx + p[0], p[1], bz + p[2]];
+    const psi = fr.q[0], c = Math.cos(psi), s = Math.sin(psi);
+    let r: number, z: number, y = p[1];
+    if (frame === "upper") (r = p[0], z = p[2]);
+    else {
+      const [L1, L2] = d.machine.L;
+      let or = d.machine.pin[0], oz = d.machine.pin[1], a = fr.q[1];
+      if (frame !== "boom") {
+        or += L1 * Math.cos(a);
+        oz += L1 * Math.sin(a);
+        a += fr.q[2];
+        if (frame === "bucket") {
+          or += L2 * Math.cos(a);
+          oz += L2 * Math.sin(a);
+          a += fr.q[3];
+        }
+      }
+      r = or + p[0] * Math.cos(a) - p[2] * Math.sin(a);
+      z = oz + p[0] * Math.sin(a) + p[2] * Math.cos(a);
+    }
+    if (frame === "upper") return [bx + r * c - y * s, r * s + y * c, bz + z];
+    return [bx + r * c - y * s, r * s + y * c, bz + z];
+  }
+
+  private emit(pts: V[], m: Mesh, layer: Layer) {
+    const xy: number[] = [], zs: number[] = [];
+    for (const w of pts) {
+      this.P(w[0], w[1], w[2]);
+      xy.push(this.px, this.py);
+      zs.push(this.pz);
+    }
+    for (const fc of m.f) {
+      let z = 0;
+      const f: number[] = [];
+      for (const i of fc) {
+        z += zs[i];
+        f.push(xy[i * 2], xy[i * 2 + 1]);
+      }
+      z /= fc.length;
+      this.faces.push({ z, xy: f, layer, a: this.fade(z) });
+    }
+    for (const [a, b] of m.e) this.edges.push({ xy: [xy[a * 2], xy[a * 2 + 1], xy[b * 2], xy[b * 2 + 1]], layer, a: this.fade((zs[a] + zs[b]) / 2) });
+  }
+
+  /** A hydraulic cylinder between two world points: a wide barrel and a thin rod. */
+  private hyd(a: V, b: V, r: number) {
+    const d: V = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const L = Math.hypot(...d);
+    const u: V = [d[0] / L, d[1] / L, d[2] / L];
+    const ref: V = Math.abs(u[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+    const n1: V = [u[1] * ref[2] - u[2] * ref[1], u[2] * ref[0] - u[0] * ref[2], u[0] * ref[1] - u[1] * ref[0]];
+    const nl = Math.hypot(...n1);
+    n1.forEach((_, i) => (n1[i] /= nl));
+    const n2: V = [u[1] * n1[2] - u[2] * n1[1], u[2] * n1[0] - u[0] * n1[2], u[0] * n1[1] - u[1] * n1[0]];
+    const tube = (s0: number, s1: number, rr: number) => {
+      const n = 8, pts: V[] = [];
+      for (const s of [s0, s1])
+        for (let i = 0; i < n; i++) {
+          const t = (i / n) * Math.PI * 2, cc = Math.cos(t) * rr, ss = Math.sin(t) * rr;
+          pts.push([a[0] + u[0] * s + n1[0] * cc + n2[0] * ss, a[1] + u[1] * s + n1[1] * cc + n2[1] * ss, a[2] + u[2] * s + n1[2] * cc + n2[2] * ss]);
+        }
+      const m = cyl("x", [0, 0, 0], 1, 1, n);
+      this.emit(pts, m, "hyd");
+    };
+    tube(0, L * 0.58, r);
+    tube(L * 0.55, L, r * 0.45);
   }
 
   protected draw(th: Theme) {
-    if (!sim.eps.length) return;
+    if (!sim.trucks.length) return;
+    if (!parts.length) buildParts();
     const g = this.g;
-    const e = E(), fr = F();
+    const fr = F(), d = D();
     const S = store.s;
     this.cam();
-    if (S.sceneFloor) this.floor(th);
-    else this.grid(th);
+    const now = performance.now();
+    this.sweep = (this.sweep + ((now - this.last) / 1000) * 2.2) % (Math.PI * 2);
+    this.last = now;
+    if (S.sceneLidar) this.lidar(th);
+    if (S.sceneRing) this.ring(th);
+    this.rock(th);
 
-    type G = { gm: Geom; pos: number[]; q: number[]; z: number };
-    const geoms: G[] = [];
-    for (const gm of e.geoms) {
-      if (gm.type === "plane") continue;
-      const bp = this.bodyPose(gm.body);
-      if (!bp) continue;
-      const c = rot(bp.slice(3), gm.pos);
-      const pos = [bp[0] + c[0], bp[1] + c[1], bp[2] + c[2]];
-      this.P(pos);
-      geoms.push({ gm, pos, q: qmul(bp.slice(3), gm.quat), z: this.pz });
+    this.faces = [];
+    this.edges = [];
+    this.labels = [];
+    for (const pt of parts) {
+      if (!S.sceneCore && (pt.layer === "core" || pt.layer === "hyd")) continue;
+      const pts = pt.mesh.p.map((p) => this.world(pt.frame, p));
+      this.emit(pts, pt.mesh, pt.layer);
+      if (pt.label) {
+        const w = this.world(pt.frame, pt.label.at);
+        this.P(w[0], w[1], w[2]);
+        this.labels.push({ x: this.px, y: this.py, name: pt.label.name, sub: pt.label.sub?.() ?? "", layer: pt.layer, truck: pt.frame === "truck" });
+      }
     }
-    const fixture = (x: G) => x.gm.body === "table" || x.gm.body === "bin";
-    for (const x of geoms.filter(fixture).sort((a, b) => a.z - b.z)) {
-      if (S.sceneGlass) this.boxFaces(th, x.gm, x.pos, x.q, th.text, { face: 0.045, top: 0.08, edge: 0.3, rim: 0.6, hatch: x.gm.body === "table" });
-      else this.geom(th, x.gm, x.pos, x.q, th.text, x.gm.body === "table" ? 0.25 : 0.75, false);
+    if (S.sceneCore) {
+      for (const y of [-0.55, 0.55]) this.hyd(this.world("upper", [1.55, y, 1.65]), this.world("boom", [2.7, y, 0.1]), 0.16);
+      this.hyd(this.world("boom", [3.5, 0, 1.75]), this.world("stick", [-0.95, 0, 0.62]), 0.17);
+      this.hyd(this.world("stick", [0.4, 0, 0.5]), this.world("stick", [3.05, 0, 0.62]), 0.14);
+      for (const y of [-1.0, 1.0]) this.hyd(this.world("truck", [-0.9, y, 1.1]), this.world("truck", [-2.6, y, 1.95]), 0.13);
+      const a = this.world("upper", [1.55, 0.55, 1.65]), b = this.world("boom", [2.7, 0.55, 0.1]);
+      this.P((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+      this.labels.push({ x: this.px, y: this.py, name: "BOOM CYL ×2", sub: `${Math.round(fr.bar[0])} BAR`, layer: "hyd", truck: false });
+      const c = this.world("boom", [3.5, 0, 1.75]), dd = this.world("stick", [-0.95, 0, 0.62]);
+      this.P((c[0] + dd[0]) / 2, (c[1] + dd[1]) / 2, (c[2] + dd[2]) / 2 + 0.2);
+      this.labels.push({ x: this.px, y: this.py, name: "STICK CYL", sub: `${Math.round(fr.bar[1])} BAR`, layer: "hyd", truck: false });
+      const h0 = this.world("stick", [0.4, 0, 0.5]), h1 = this.world("stick", [3.05, 0, 0.62]);
+      this.P((h0[0] + h1[0]) / 2, (h0[1] + h1[1]) / 2, (h0[2] + h1[2]) / 2);
+      this.labels.push({ x: this.px, y: this.py, name: "BUCKET CYL", sub: `${Math.round(fr.bar[2])} BAR`, layer: "hyd", truck: false });
     }
-    if (S.sceneFloor) this.rings(th);
-    else this.reachRing(th);
-    if (S.sceneShadow) this.shadows(th);
+    this.bucketLoad(fr.fill / d.machine.rated);
+    this.heap(th);
 
-    for (const x of geoms.filter((x) => !fixture(x)).sort((a, b) => a.z - b.z)) {
-      const isBox = x.gm.body.startsWith("box");
-      if (isBox) {
-        const b = e.boxes[Number(x.gm.body.slice(3))];
-        const lit = hub.isLit(`box:${sim.ep}:${b.i}`);
-        const tone = lit ? th.accent : S.sceneState ? this.boxState(th, b, x.pos)[1] : rgb(x.gm.rgba);
-        this.boxFaces(th, x.gm, x.pos, x.q, tone, { face: 0.14, top: 0.24, edge: lit ? 1 : 0.9, rim: 1, width: lit ? 1.6 : 1 });
-      } else if (S.sceneShell && x.gm.type !== "box") this.shell(th, x.gm, x.pos, x.q);
-      else if (S.sceneShell) this.boxFaces(th, x.gm, x.pos, x.q, th.s1, { face: 0.1, top: 0.16, edge: 0.7, rim: 0.9 });
-      else this.geom(th, x.gm, x.pos, x.q, th.s1, 0.75, false);
-    }
-    if (S.sceneShell) this.skeleton(th);
-
-    // tool point trail and current point
-    const a = Math.max(0, sim.f - 150);
-    g.lineWidth = 1.2;
-    for (let k = a + 1; k <= sim.f; k++) {
-      this.P(e.frames[k - 1].tcp);
-      const x0 = this.px, y0 = this.py;
-      this.P(e.frames[k].tcp);
-      g.strokeStyle = alpha(th.s2, 0.15 + 0.7 * ((k - a) / (sim.f - a + 1)));
-      g.beginPath();
-      g.moveTo(x0, y0);
-      g.lineTo(this.px, this.py);
-      g.stroke();
-    }
-    this.P(fr.tcp);
-    g.strokeStyle = th.s2;
+    this.faces.sort((a, b) => a.z - b.z);
+    const tone = (l: Layer) => (l === "shell" ? th.text : l === "glass" || l === "sensor" ? th.s3 : l === "load" ? th.warn : th.s4);
+    const fillA: Record<Layer, number> = { shell: 0.045, core: 0.07, glass: 0.07, hyd: 0.12, sensor: 0.2, load: 0.22 };
+    const lineA: Record<Layer, number> = { shell: 0.5, core: 0.75, glass: 0.55, hyd: 0.9, sensor: 0.95, load: 0.7 };
+    if (S.sceneGlass)
+      for (const f of this.faces) {
+        g.beginPath();
+        g.moveTo(f.xy[0], f.xy[1]);
+        for (let i = 2; i < f.xy.length; i += 2) g.lineTo(f.xy[i], f.xy[i + 1]);
+        g.closePath();
+        g.fillStyle = alpha(tone(f.layer), fillA[f.layer] * f.a);
+        g.fill();
+      }
     g.lineWidth = 1;
-    g.strokeRect(this.px - 3.5, this.py - 3.5, 7, 7);
-
-    for (const [b1, b2, n, fz, p] of fr.contacts) {
-      if (b1 === "world") continue;
-      const finger = b1.startsWith("finger") || b2.startsWith("finger");
-      if (finger && S.sceneCones) continue;
-      this.P(p);
-      const x0 = this.px, y0 = this.py;
-      this.P([p[0], p[1], p[2] + Math.min(0.12, fz / 120)]);
-      g.strokeStyle = finger ? th.warn : alpha(th.text, 0.5);
-      g.lineWidth = finger ? 1.5 : 1;
-      g.beginPath();
-      g.moveTo(x0, y0);
-      g.lineTo(this.px, this.py);
-      g.stroke();
-      g.fillStyle = finger ? th.warn : alpha(th.text, 0.6);
-      g.fillRect(x0 - 1.5, y0 - 1.5, 3, 3);
-      if (finger && fz > 2) this.label(`${fz.toFixed(1)} N ×${n}`, this.px + 4, this.py, th.warn, 7.5);
+    for (const layer of ["shell", "glass", "core", "load", "hyd", "sensor"] as Layer[]) {
+      const buckets = [0.35, 0.55, 0.75, 1].map(() => new Path2D());
+      for (const ed of this.edges) {
+        if (ed.layer !== layer) continue;
+        const k = ed.a < 0.45 ? 0 : ed.a < 0.65 ? 1 : ed.a < 0.85 ? 2 : 3;
+        buckets[k].moveTo(ed.xy[0], ed.xy[1]);
+        buckets[k].lineTo(ed.xy[2], ed.xy[3]);
+      }
+      buckets.forEach((p, k) => {
+        g.strokeStyle = alpha(tone(layer), lineA[layer] * [0.35, 0.55, 0.75, 1][k]);
+        g.stroke(p);
+      });
     }
-    if (S.sceneCones) this.cones(th);
+    // tip bracket
+    this.P(fr.tip[0], fr.tip[1], fr.tip[2]);
+    this.bracket(this.px, this.py, hub.isLit("tip") ? th.accent : alpha(th.text, 0.8), "TIP");
+    if (S.sceneLabels) this.callouts(th);
+    this.readouts(th);
+  }
 
-    e.boxes.forEach((b) => {
-      const bi = e.bodies.indexOf(`box${b.i}`) - 4;
-      const p = fr.pose[bi];
-      this.P([p[0], p[1], p[2] + 0.05]);
-      const lit = hub.isLit(`box:${sim.ep}:${b.i}`);
-      const [state, tone] = this.boxState(th, b, p);
-      const head = `B${b.i} μ${b.mu.toFixed(2)} ${fmt(b.m * 1000)}g`;
-      this.label(S.sceneState ? `${head} · ${state.toUpperCase()}` : head, this.px + 6, this.py, lit ? th.accent : S.sceneState ? tone : alpha(rgb(e.geoms.find((x) => x.body === `box${b.i}`)!.rgba), 0.9), 7.5);
-      const mk = hub.mark(`box:${sim.ep}:${b.i}`);
-      if (mk?.notes.length && (state !== "pending" || !S.sceneState)) noteTag(this.g, th, mk.notes.join(" "), this.px + 6, this.py + 11, mk.sev, "left", lit);
+  private bracket(x: number, y: number, c: string, code: string) {
+    const g = this.g;
+    g.strokeStyle = c;
+    g.lineWidth = 1;
+    g.beginPath();
+    for (const sx of [-1, 1]) {
+      g.moveTo(x + sx * 7, y - 6);
+      g.lineTo(x + sx * 9, y - 6);
+      g.lineTo(x + sx * 9, y + 6);
+      g.lineTo(x + sx * 7, y + 6);
+    }
+    g.stroke();
+    this.label(code, x + 12, y - 7, c, 6.5, "left", 0.8);
+  }
+
+  /** The material in the bucket, as a mound inside the bucket profile that grows with the fill. */
+  private bucketLoad(k: number) {
+    if (k <= 0.02) return;
+    const s = Math.min(1.15, k);
+    const prof: [number, number][] = [[0.1, 0.35], [0.45, 0.72], [1.05, 0.8], [1.5, 0.5], [1.72, 0.06], [1.2, -0.12 - 0.35 * s], [0.55, -0.18 - 0.3 * s], [0.05, -0.05]];
+    const sc: [number, number][] = prof.map(([u, w]) => [u, w > 0 ? w : w * s]);
+    const m = prismY(sc.map(([u, w]) => [u, 0.85 - (0.85 - w) * Math.min(1, s)] as [number, number]), -0.82, 0.82);
+    this.emit(m.p.map((p) => this.world("bucket", p)), m, "load");
+  }
+
+  /** The payload in the truck body: one mound per dump, at the spot along the body where it landed. */
+  private heap(th: Theme) {
+    const e = E(), fr = F(), d = D();
+    const [bx0, bx1, hw] = d.truck.body;
+    const ds = e.dumps.filter((x) => x.t <= fr.t);
+    if (!ds.length) return;
+    const nx = 14, ny = 7;
+    const floor = 1.95;
+    const pts: V[] = [];
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const x = bx0 + 0.2 + (i / (nx - 1)) * (bx1 - bx0 - 0.5), y = -hw + 0.15 + (j / (ny - 1)) * (2 * hw - 0.3);
+        let h = 0;
+        for (const dm of ds) {
+          const cx = bx0 + dm.u * (bx1 - bx0), cy = dm.w * hw;
+          const vol = Math.min(1, (fr.t - dm.t) / 1.2) * dm.v;
+          h += (vol / (2 * Math.PI * 1.5 * 1.1)) * Math.exp(-((x - cx) ** 2) / (2 * 1.5 ** 2) - ((y - cy) ** 2) / (2 * 1.1 ** 2));
+        }
+        pts.push([x, y, Math.min(d.truck.top + 0.7, floor + h * 1.15)]);
+      }
+    const f: number[][] = [];
+    for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) f.push([j * nx + i, j * nx + i + 1, (j + 1) * nx + i + 1, (j + 1) * nx + i]);
+    const m = mesh(pts, f);
+    this.emit(pts.map((p) => this.world("truck", p)), m, "load");
+    const w = this.world("truck", [(bx0 + bx1) / 2, 0, d.truck.top + 0.4]);
+    this.P(w[0], w[1], w[2]);
+    this.labels.push({ x: this.px, y: this.py, name: "PAYLOAD", sub: `${fr.payload.toFixed(1)} / ${d.truck.rated} T`, layer: "load", truck: true });
+    void th;
+  }
+
+  /** The heightfield as lidar returns: points colored by height, with recent cuts and the scan sweep brightened. */
+  private lidar(th: Theme) {
+    const g = this.g;
+    const t = D().terrain;
+    const T = terrainNow();
+    const fr = F();
+    const nb = 10;
+    const bins = Array.from({ length: nb }, () => new Path2D());
+    const hot = new Path2D(), lit = new Path2D();
+    const sens = this.world("upper", [1.55, 1.1, 3.43]);
+    const sw = fr.q[0] + this.sweep;
+    const sz = Math.max(1.2, 1.7 * this.zoom * (this.w / 900));
+    for (let iy = 0; iy < t.ny; iy++)
+      for (let ix = 0; ix < t.nx; ix++) {
+        const c = iy * t.nx + ix;
+        const hsh = Math.imul(c, 2654435761) >>> 0;
+        const x = t.x0 + (ix + 0.5 + ((hsh & 1023) / 1023 - 0.5) * 0.8) * t.cell, y = t.y0 + (iy + 0.5 + (((hsh >> 10) & 1023) / 1023 - 0.5) * 0.8) * t.cell, h = T.cur[c];
+        this.P(x, y, h);
+        const px = this.px - sz / 2, py = this.py - sz / 2;
+        if (px < -4 || py < -4 || px > this.w + 4 || py > this.h + 4) continue;
+        const k = Math.max(0, Math.min(nb - 1, Math.floor(((h + 0.6) / 5.4) * nb)));
+        const fz = this.fade(this.pz);
+        if (store.s.sceneCuts && fr.t - T.age[c] < 30) {
+          hot.rect(px - 0.3, py - 0.3, sz + 0.6, sz + 0.6);
+          continue;
+        }
+        let da = Math.atan2(y - sens[1], x - sens[0]) - sw;
+        da = ((da % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI;
+        if (store.s.sceneSweep && da < 0 && da > -0.5) lit.rect(px, py, sz, sz);
+        else if (fz > 0.3) bins[k].rect(px, py, sz, sz);
+      }
+    bins.forEach((p, k) => {
+      g.fillStyle = alpha(mix(th.s3, th.s4, k / (nb - 1)), 0.4 + 0.45 * (k / (nb - 1)));
+      g.fill(p);
     });
-    this.hud(th, `EP ${String(e.seed).padStart(2, "0")} · T ${fr.t.toFixed(2)}s · ${fr.phase.toUpperCase()}${fr.box != null ? ` B${fr.box}` : ""}`);
-    this.label(`TCP ${fr.tcp.map((v) => v.toFixed(3)).join("  ")}   GRIP ${(fr.grip * 1000).toFixed(1)} mm`, 6, 20, th.s2, 7.5, "left", 0.85);
+    g.fillStyle = alpha(th.text, 0.85);
+    g.fill(lit);
+    g.fillStyle = th.warn;
+    g.fill(hot);
   }
 
-  private grid(th: Theme) {
+  /** The heading ring around the swing axis: a thick band, degree ticks and labels, and heading markers. */
+  private ring(th: Theme) {
     const g = this.g;
-    for (let k = -6; k <= 6; k++) {
-      const a = k * 0.1;
-      this.P([a + 0.35, -0.6, 0]);
-      const x0 = this.px, y0 = this.py;
-      this.P([a + 0.35, 0.6, 0]);
-      g.strokeStyle = alpha(th.line, k % 5 ? 0.35 : 0.7);
+    const fr = F();
+    const [bx, bz] = fr.base;
+    const at = (a: number, r: number) => (this.P(bx + Math.cos(a) * r, Math.sin(a) * r, bz + 0.05), [this.px, this.py] as const);
+    const N = 120;
+    g.beginPath();
+    for (let i = 0; i <= N; i++) {
+      const [x, y] = at((i / N) * Math.PI * 2, 10.5);
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    for (let i = N; i >= 0; i--) {
+      const [x, y] = at((i / N) * Math.PI * 2, 10.85);
+      g.lineTo(x, y);
+    }
+    g.closePath();
+    g.fillStyle = alpha(th.s4, 0.26);
+    g.fill("evenodd");
+    g.strokeStyle = alpha(th.s4, 0.7);
+    g.lineWidth = 1;
+    g.stroke();
+    g.beginPath();
+    for (let dgr = 0; dgr < 360; dgr += 2) {
+      const a = (dgr * Math.PI) / 180;
+      const [x0, y0] = at(a, 11.1);
+      const [x1, y1] = at(a, dgr % 10 ? 11.3 : 11.6);
+      g.moveTo(x0, y0);
+      g.lineTo(x1, y1);
+    }
+    g.strokeStyle = alpha(th.text, 0.4);
+    g.stroke();
+    for (let dgr = 0; dgr < 360; dgr += 10) {
+      const [x, y] = at((dgr * Math.PI) / 180, 12.2);
+      this.label(String((360 - dgr) % 360).padStart(3, "0"), x, y, th.text, 7, "center", 0.55);
+    }
+    const mark = (a: number, c: string, r0: number, r1: number) => {
+      const [x0, y0] = at(a, r0), [x1, y1] = at(a, r1);
+      g.strokeStyle = c;
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(x0, y0);
+      g.lineTo(x1, y1);
+      g.stroke();
       g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(x0, y0);
-      g.lineTo(this.px, this.py);
-      g.stroke();
-      this.P([-0.25, a, 0]);
-      const x1 = this.px, y1 = this.py;
-      this.P([0.95, a, 0]);
-      g.beginPath();
-      g.moveTo(x1, y1);
-      g.lineTo(this.px, this.py);
-      g.stroke();
-    }
-  }
-
-  private reachRing(th: Theme) {
-    const g = this.g;
-    g.beginPath();
-    for (let k = 0; k <= 64; k++) {
-      const a = (k / 64) * Math.PI * 2;
-      this.P([Math.cos(a) * REACH, Math.sin(a) * REACH, 0.401]);
-      k ? g.lineTo(this.px, this.py) : g.moveTo(this.px, this.py);
-    }
-    g.setLineDash([3, 4]);
-    g.strokeStyle = alpha(th.warn, hub.isLit("reach") ? 0.9 : 0.4);
-    g.lineWidth = 1;
-    g.stroke();
-    g.setLineDash([]);
-    if (hub.isLit("reach")) {
-      this.P([REACH * 0.7, -REACH * 0.7, 0.401]);
-      this.label(`REACH ${REACH.toFixed(3)} m`, this.px + 4, this.py, th.warn, 8);
-    }
-  }
-
-  /** A dot field on the floor that thins out with distance from the base and from the camera. */
-  private floor(th: Theme) {
-    const g = this.g;
-    for (let x = -0.65; x <= 1.3; x += 0.05)
-      for (let y = -0.9; y <= 0.9; y += 0.05) {
-        const r = Math.hypot(x, y);
-        const k = Math.max(0, 1 - r / 1.35);
-        if (k <= 0) continue;
-        this.P([x, y, 0]);
-        g.fillStyle = alpha(th.text, 0.32 * k * k * this.fade(this.pz));
-        const sz = Math.max(0.8, this.ps * 0.004);
-        g.fillRect(this.px - sz / 2, this.py - sz / 2, sz, sz);
-      }
-  }
-
-  /** Range rings around the base at table height, with the reach limit as a hatched band. */
-  private rings(th: Theme) {
-    const g = this.g;
-    const Z = 0.401;
-    const circle = (r: number) => {
-      g.beginPath();
-      for (let k = 0; k <= 72; k++) {
-        const a = (k / 72) * Math.PI * 2;
-        this.P([Math.cos(a) * r, Math.sin(a) * r, Z]);
-        k ? g.lineTo(this.px, this.py) : g.moveTo(this.px, this.py);
-      }
     };
-    g.lineWidth = 1;
-    for (const r of [0.2, 0.3, 0.4, 0.5]) {
-      circle(r);
-      g.strokeStyle = alpha(th.text, r === 0.5 ? 0.22 : 0.12);
-      g.stroke();
-      this.P([Math.cos(-2.0) * r, Math.sin(-2.0) * r, Z]);
-      this.label(`${r.toFixed(1)}`, this.px + 3, this.py, th.text, 7, "left", 0.4);
+    const ps = E().passes.find((p) => p.k === fr.pass);
+    if (ps) {
+      mark(ps.psi_dig, th.s3, 10.3, 11.6);
+      mark(ps.psi_truck, th.ok, 10.3, 11.6);
     }
-    for (let d = 0; d < 360; d += 10) {
-      const a = (d * Math.PI) / 180;
-      this.P([Math.cos(a) * 0.5, Math.sin(a) * 0.5, Z]);
-      const x0 = this.px, y0 = this.py;
-      this.P([Math.cos(a) * (d % 30 ? 0.515 : 0.53), Math.sin(a) * (d % 30 ? 0.515 : 0.53), Z]);
-      g.strokeStyle = alpha(th.text, 0.25);
-      g.beginPath();
-      g.moveTo(x0, y0);
-      g.lineTo(this.px, this.py);
-      g.stroke();
-    }
-    const lit = hub.isLit("reach");
-    g.strokeStyle = alpha(th.warn, lit ? 0.5 : 0.22);
+    mark(fr.q[0], th.text, 10.0, 11.8);
+    const [hx, hy] = at(fr.q[0], 9.5);
+    this.label(`${((360 - deg(fr.q[0])) % 360).toFixed(1).padStart(5, "0")}°`, hx, hy, th.text, 7.5, "center", 0.9);
+  }
+
+  private rock(th: Theme) {
+    const [cx, cy, r] = D().rock;
+    const g = this.g;
+    const lit = hub.isLit("rock");
     g.beginPath();
-    for (let d = 0; d < 360; d += 3) {
-      const a = (d * Math.PI) / 180;
-      const r1 = REACH + (d % 15 ? 0.022 : 0.045);
-      this.P([Math.cos(a) * REACH, Math.sin(a) * REACH, Z]);
-      g.moveTo(this.px, this.py);
-      this.P([Math.cos(a) * r1, Math.sin(a) * r1, Z]);
-      g.lineTo(this.px, this.py);
+    for (let i = 0; i <= 48; i++) {
+      const a = (i / 48) * Math.PI * 2;
+      const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r;
+      const T = terrainNow(), t = D().terrain;
+      const ix = Math.max(0, Math.min(t.nx - 1, Math.floor((x - t.x0) / t.cell))), iy = Math.max(0, Math.min(t.ny - 1, Math.floor((y - t.y0) / t.cell)));
+      this.P(x, y, T.cur[iy * t.nx + ix] + 0.1);
+      i ? g.lineTo(this.px, this.py) : g.moveTo(this.px, this.py);
     }
-    g.stroke();
-    circle(REACH);
-    g.strokeStyle = alpha(th.warn, lit ? 1 : 0.6);
+    g.setLineDash([3, 3]);
+    g.strokeStyle = alpha(th.alert, lit ? 0.95 : 0.45);
     g.lineWidth = lit ? 1.5 : 1;
     g.stroke();
-    g.lineWidth = 1;
-    this.P([Math.cos(-2.35) * REACH, Math.sin(-2.35) * REACH, Z]);
-    this.label(`REACH ${REACH.toFixed(3)} m`, this.px + 4, this.py, th.warn, 7.5, "left", lit ? 1 : 0.7);
-  }
-
-  /** The height of the surface under a point: the bin floor, the table top or the floor. */
-  private support(x: number, y: number) {
-    if (Math.abs(x - BIN[0]) < 0.09 && Math.abs(y - BIN[1]) < 0.09) return 0.411;
-    if (Math.abs(x - 0.5) < 0.32 && Math.abs(y) < 0.55) return 0.401;
-    return 0.001;
-  }
-
-  /** Footprints of the boxes on the surface below them, and a drop line from the tool point with its height. */
-  private shadows(th: Theme) {
-    const g = this.g;
-    const e = E(), fr = F();
-    for (const b of e.boxes) {
-      const p = fr.pose[e.bodies.indexOf(`box${b.i}`) - 4];
-      const z = this.support(p[0], p[1]);
-      const h = p[2] - z;
-      g.beginPath();
-      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j], k) => {
-        const r = rot(p.slice(3), [i * b.h * 1.1, j * b.h * 1.1, 0]);
-        this.P([p[0] + r[0], p[1] + r[1], z]);
-        k ? g.lineTo(this.px, this.py) : g.moveTo(this.px, this.py);
-      });
-      g.closePath();
-      g.fillStyle = alpha(th.void, Math.max(0.15, 0.55 - h * 2));
-      g.fill();
-      g.strokeStyle = alpha(this.boxState(th, b, p)[1], 0.3);
-      g.lineWidth = 1;
-      g.stroke();
-    }
-    const t = fr.tcp;
-    const z = this.support(t[0], t[1]);
-    this.P(t);
-    const x0 = this.px, y0 = this.py;
-    this.P([t[0], t[1], z]);
-    g.setLineDash([2, 3]);
-    g.strokeStyle = alpha(th.s2, 0.55);
-    g.beginPath();
-    g.moveTo(x0, y0);
-    g.lineTo(this.px, this.py);
-    g.stroke();
     g.setLineDash([]);
-    g.beginPath();
-    for (let k = 0; k <= 24; k++) {
-      const a = (k / 24) * Math.PI * 2;
-      this.P([t[0] + Math.cos(a) * 0.025, t[1] + Math.sin(a) * 0.025, z]);
-      k ? g.lineTo(this.px, this.py) : g.moveTo(this.px, this.py);
-    }
-    g.stroke();
-    this.P([t[0], t[1], (t[2] + z) / 2]);
-    this.label(`Δz ${(t[2] - z).toFixed(3)}`, this.px - 5, this.py, th.s2, 7, "right", 0.75);
+    g.lineWidth = 1;
+    const b = F().base, aw = Math.atan2(cy, cx - b[0]);
+    this.P(cx + Math.cos(aw) * (r + 1.5), cy + Math.sin(aw) * (r + 1.5), 4.8);
+    this.label("ROCK LENS", this.px, this.py, th.alert, 7.5, "center", lit ? 1 : 0.6);
+    this.label("8× HARDNESS", this.px, this.py + 9, th.alert, 6.5, "center", lit ? 0.8 : 0.4);
+    const mk = hub.mark("rock");
+    if (mk?.notes.length) noteTag(g, th, mk.notes.join(" "), this.px, this.py + 20, mk.sev, "left", lit);
   }
 
-  /**
-   * Draws a box geom face by face. Faces toward the camera get a translucent fill, with a brighter top face, and
-   * their edges are solid. Edges between two faces turned away are dashed and dim when the hidden-line setting is on.
-   */
-  private boxFaces(th: Theme, gm: Geom, pos: number[], q: number[], color: string, o: { face: number; top: number; edge: number; rim: number; hatch?: boolean; width?: number }) {
+  /** Pale component callouts: a marker on the part, an elbow leader and a two-line label, stacked per side. */
+  private callouts(th: Theme) {
     const g = this.g;
-    const [sx, sy, sz] = gm.size;
-    const c: number[][] = [];
-    for (const i of [-1, 1]) for (const j of [-1, 1]) for (const k of [-1, 1]) {
-      const r = rot(q, [i * sx, j * sy, k * sz]);
-      this.P([pos[0] + r[0], pos[1] + r[1], pos[2] + r[2]]);
-      c.push([this.px, this.py, this.pz]);
-    }
-    this.P(pos);
-    const cz = this.pz;
-    const f = this.fade(cz);
-    const faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
-    const front = faces.map((fc) => fc.reduce((a, i) => a + c[i][2], 0) / 4 > cz + 1e-4);
-    const topIdx = (() => {
-      let best = 4, by = Infinity;
-      for (const fi of [4, 5]) {
-        const y = faces[fi].reduce((a, i) => a + c[i][1], 0) / 4;
-        if (y < by) (by = y), (best = fi);
-      }
-      return best;
-    })();
-    const path = (fc: number[]) => {
-      g.beginPath();
-      fc.forEach((i, k) => (k ? g.lineTo(c[i][0], c[i][1]) : g.moveTo(c[i][0], c[i][1])));
-      g.closePath();
-    };
-    faces.forEach((fc, fi) => {
-      if (!front[fi]) return;
-      path(fc);
-      g.fillStyle = alpha(color, (fi === topIdx ? o.top : o.face) * f);
-      g.fill();
-      if (o.hatch && fi === topIdx) {
-        g.save();
-        g.clip();
-        g.strokeStyle = alpha(color, 0.07 * f);
-        g.lineWidth = 1;
-        g.beginPath();
-        const xs = fc.map((i) => c[i][0]), ys = fc.map((i) => c[i][1]);
-        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-        for (let x = x0 - (y1 - y0); x < x1; x += 6) {
-          g.moveTo(x, y1);
-          g.lineTo(x + (y1 - y0), y0);
+    const ex = this.labels.filter((l) => !l.truck), tr = this.labels.filter((l) => l.truck);
+    const mx = (ls: typeof ex) => ls.reduce((a, l) => a + l.x, 0) / Math.max(1, ls.length);
+    const sides = mx(tr) < mx(ex) ? [tr, ex] : [ex, tr];
+    const col = [Math.max(90, Math.min(...sides[0].map((l) => l.x)) - 40), Math.min(this.w - 90, Math.max(...sides[1].map((l) => l.x)) + 50)];
+    const k = store.s.scale;
+    const gap = 20 * k;
+    sides.forEach((ls, si) => {
+      ls.sort((a, b) => a.y - b.y);
+      const ys = ls.map((l) => l.y - 10);
+      for (let it = 0; it < 40; it++)
+        for (let i = 1; i < ys.length; i++) {
+          const o = ys[i - 1] + gap - ys[i];
+          if (o > 0) (ys[i - 1] -= o / 2, ys[i] += o / 2);
         }
+      ls.forEach((l, i) => {
+        const ty = ys[i];
+        const tx = col[si];
+        const c = l.layer === "shell" ? th.text : l.layer === "glass" || l.layer === "sensor" ? th.s3 : l.layer === "load" ? th.warn : th.s4;
+        g.strokeStyle = alpha(c, 0.45);
+        g.beginPath();
+        g.moveTo(l.x, l.y);
+        g.lineTo(tx, ty + 4);
+        g.lineTo(tx + (si ? 70 : -70) * k, ty + 4);
         g.stroke();
-        g.restore();
-      }
-    });
-    const edges: [number, number, number, number][] = [];
-    faces.forEach((fc, fi) => fc.forEach((a, k) => {
-      const b = fc[(k + 1) % 4];
-      const key = a < b ? [a, b] : [b, a];
-      const ex = edges.find((x) => x[0] === key[0] && x[1] === key[1]);
-      if (ex) ex[3] = fi;
-      else edges.push([key[0], key[1], fi, -1]);
-    }));
-    g.lineWidth = o.width ?? 1;
-    for (const [a, b, f1, f2] of edges) {
-      const vis = front[f1] || (f2 >= 0 && front[f2]);
-      const rim = f1 === topIdx || f2 === topIdx;
-      if (!vis && store.s.sceneHidden) {
-        g.setLineDash([2, 3]);
-        g.strokeStyle = alpha(color, 0.18 * f);
-      } else g.strokeStyle = alpha(color, (rim ? o.rim : o.edge) * f);
-      g.beginPath();
-      g.moveTo(c[a][0], c[a][1]);
-      g.lineTo(c[b][0], c[b][1]);
-      g.stroke();
-      g.setLineDash([]);
-    }
-  }
-
-  /** An arm link as a translucent shell: a silhouette with bright edges and a fill that is clear in the middle. */
-  private shell(th: Theme, gm: Geom, pos: number[], q: number[]) {
-    const g = this.g;
-    const r = gm.size[0], hl = gm.size[1];
-    const end = (k: number) => {
-      const v = rot(q, [0, 0, k * hl]);
-      this.P([pos[0] + v[0], pos[1] + v[1], pos[2] + v[2]]);
-      return [this.px, this.py, this.pz];
-    };
-    const p0 = end(-1), p1 = end(1);
-    this.P(pos);
-    const rp = Math.max(2, r * this.ps);
-    const f = this.fade(this.pz);
-    let dx = p1[0] - p0[0], dy = p1[1] - p0[1];
-    const len = Math.hypot(dx, dy) || 1;
-    dx /= len;
-    dy /= len;
-    const nx = -dy * rp, ny = dx * rp;
-    const ang = Math.atan2(dy, dx);
-    g.beginPath();
-    g.moveTo(p0[0] + nx, p0[1] + ny);
-    g.lineTo(p1[0] + nx, p1[1] + ny);
-    g.arc(p1[0], p1[1], rp, ang + Math.PI / 2, ang - Math.PI / 2, true);
-    g.lineTo(p0[0] - nx, p0[1] - ny);
-    g.arc(p0[0], p0[1], rp, ang - Math.PI / 2, ang + Math.PI / 2, true);
-    g.closePath();
-    const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
-    const grad = g.createLinearGradient(mx + nx, my + ny, mx - nx, my - ny);
-    grad.addColorStop(0, alpha(th.s1, 0.3 * f));
-    grad.addColorStop(0.3, alpha(th.s1, 0.05 * f));
-    grad.addColorStop(0.7, alpha(th.s1, 0.05 * f));
-    grad.addColorStop(1, alpha(th.s1, 0.3 * f));
-    g.fillStyle = grad;
-    g.fill();
-    g.strokeStyle = alpha(th.s1, 0.75 * f);
-    g.lineWidth = 1;
-    g.stroke();
-  }
-
-  /** The kinematic chain inside the shells: body origins joined by a line, with a marker at each joint. */
-  private skeleton(th: Theme) {
-    const g = this.g;
-    const e = E(), fr = F();
-    const pts = [e.static[3], ...["link1", "link2", "link3", "link4", "hand"].map((n) => fr.pose[e.bodies.indexOf(n) - 4])].map((p) => p.slice(0, 3));
-    pts.push(fr.tcp);
-    const xy = pts.map((p) => (this.P(p), [this.px, this.py]));
-    g.strokeStyle = alpha(th.accent, 0.9);
-    g.lineWidth = 1.4;
-    g.beginPath();
-    xy.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
-    g.stroke();
-    g.lineWidth = 1;
-    xy.slice(1, 6).forEach(([x, y], k) => {
-      g.fillStyle = th.void;
-      g.beginPath();
-      g.arc(x, y, 3, 0, Math.PI * 2);
-      g.fill();
-      g.strokeStyle = th.accent;
-      g.stroke();
-      this.label(`J${k + 1}`, x + 5, y - 5, th.accent, 7, "left", 0.6);
+        g.fillStyle = alpha(c, 0.9);
+        g.beginPath();
+        g.moveTo(l.x, l.y - 2.5);
+        g.lineTo(l.x + 2.5, l.y);
+        g.lineTo(l.x, l.y + 2.5);
+        g.lineTo(l.x - 2.5, l.y);
+        g.closePath();
+        g.fill();
+        const ax = si ? tx + 1 : tx - 1;
+        this.label(l.name, ax, ty - 2, th.text, 7.5, si ? "left" : "right", 0.62, false, 600);
+        if (l.sub) this.label(l.sub, ax, ty + 9, c, 6.5, si ? "left" : "right", 0.55);
+      });
     });
   }
 
-  /**
-   * Friction cones at the finger contacts while a box is held. Each cone opens along the closing direction with
-   * half-angle atan(μ), using the fingers' 1.2 since MuJoCo takes the larger friction of the two geoms. The arrow
-   * shows the force each finger needs: its measured normal force plus half the box weight along the vertical.
-   * An arrow near the cone wall is a hold close to slipping.
-   */
-  private cones(th: Theme) {
-    const g = this.g;
-    const e = E(), fr = F();
-    const hand = fr.pose[e.bodies.indexOf("hand") - 4];
-    const yAxis = rot(hand.slice(3), [0, 1, 0]);
-    for (const [b1, b2, , fz, p] of fr.contacts) {
-      const finger = b1.startsWith("finger") ? b1 : b2.startsWith("finger") ? b2 : null;
-      const other = finger === b1 ? b2 : b1;
-      if (!finger || !other.startsWith("box") || fz < 0.5) continue;
-      const b = e.boxes[Number(other.slice(3))];
-      const mu = Math.max(b.mu, 1.2);
-      const sgn = finger === "finger_l" ? -1 : 1;
-      const ax = yAxis.map((v) => v * sgn);
-      const up = [0, 0, 1];
-      const side = [ax[1] * up[2] - ax[2] * up[1], ax[2] * up[0] - ax[0] * up[2], ax[0] * up[1] - ax[1] * up[0]];
-      const L = 0.05, R = L * Math.tan(Math.atan(mu));
-      const at = (s: number, u: number, w: number) => [p[0] + ax[0] * s + up[0] * u + side[0] * w, p[1] + ax[1] * s + up[1] * u + side[1] * w, p[2] + ax[2] * s + up[2] * u + side[2] * w];
-      this.P(p);
-      const apx = this.px, apy = this.py;
-      const ring: number[][] = [];
-      for (let k = 0; k <= 24; k++) {
-        const t = (k / 24) * Math.PI * 2;
-        this.P(at(L, Math.cos(t) * R, Math.sin(t) * R));
-        ring.push([this.px, this.py]);
-      }
-      const ratio = (b.m * 9.81) / 2 / fz;
-      const tone = ratio > mu ? th.alert : ratio > mu * 0.7 ? th.warn : th.ok;
-      g.fillStyle = alpha(tone, 0.07);
-      g.beginPath();
-      g.moveTo(apx, apy);
-      ring.forEach(([x, y]) => g.lineTo(x, y));
-      g.closePath();
-      g.fill();
-      g.strokeStyle = alpha(tone, 0.45);
-      g.lineWidth = 1;
-      g.beginPath();
-      ring.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
-      for (const k of [0, 6, 12, 18]) {
-        g.moveTo(apx, apy);
-        g.lineTo(ring[k][0], ring[k][1]);
-      }
-      g.stroke();
-      const n = Math.hypot(1, ratio);
-      this.P(at(L * 0.95 / n, (L * 0.95 * ratio) / n, 0));
-      g.strokeStyle = tone;
-      g.lineWidth = 1.5;
-      g.beginPath();
-      g.moveTo(apx, apy);
-      g.lineTo(this.px, this.py);
-      g.stroke();
-      g.fillStyle = tone;
-      g.fillRect(this.px - 1.5, this.py - 1.5, 3, 3);
-      if (finger === "finger_l") this.label(`μ ${mu.toFixed(2)} · Ft/Fn ${ratio.toFixed(2)} · ${fz.toFixed(1)} N`, this.px + 5, this.py, tone, 7);
-    }
-  }
-
-  private geom(th: Theme, gm: Geom, pos: number[], q: number[], color: string, a: number, lit: boolean) {
-    const g = this.g;
-    const W = (v: number[]) => {
-      const r = rot(q, v);
-      this.P([pos[0] + r[0], pos[1] + r[1], pos[2] + r[2]]);
-      return [this.px, this.py];
+  private readouts(th: Theme) {
+    const fr = F(), e = E();
+    const n = e.passes.length;
+    this.hud(th, `${e.id} · PASS ${fr.pass >= 0 ? fr.pass + 1 : "–"}/${n} · ${fr.phase.toUpperCase()} · T ${fr.t.toFixed(1)}s`);
+    this.label("352", 8, 40, th.text, 30, "left", 0.78, false, 300);
+    this.label("CAT", 62, 32, th.text, 8, "left", 0.5, false, 600);
+    this.label(`${D().truck.model.toUpperCase()} · ${D().trucks.length} TRUCKS`, 62, 44, th.text, 7, "left", 0.4);
+    const box = (x: number, k: string, v: string, c: string) => {
+      const y = 40;
+      this.label(k, x, y - 12, c, 6.5, "left", 0.7, true, 600);
+      this.label(`> ${v} <`, x, y + 2, th.text, 13, "left", 0.9, false, 400);
     };
-    g.strokeStyle = alpha(lit ? th.accent : color, a);
-    g.lineWidth = lit ? 1.6 : 1;
-    if (gm.type === "box") {
-      const [sx, sy, sz] = gm.size;
-      const c = [-1, 1].flatMap((i) => [-1, 1].flatMap((j) => [-1, 1].map((k) => W([i * sx, j * sy, k * sz]))));
-      const edges = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
-      g.fillStyle = alpha(color, a * 0.12);
-      g.beginPath();
-      g.moveTo(c[1][0], c[1][1]);
-      g.lineTo(c[3][0], c[3][1]);
-      g.lineTo(c[7][0], c[7][1]);
-      g.lineTo(c[5][0], c[5][1]);
-      g.closePath();
-      g.fill();
-      g.beginPath();
-      for (const [i, j] of edges) {
-        g.moveTo(c[i][0], c[i][1]);
-        g.lineTo(c[j][0], c[j][1]);
-      }
-      g.stroke();
-    } else if (gm.type === "capsule" || gm.type === "cylinder") {
-      const r = gm.size[0], hl = gm.size[1];
-      const p0 = W([0, 0, -hl]), p1 = W([0, 0, hl]);
-      this.P(pos);
-      const rp = r * this.ps;
-      g.lineCap = "round";
-      g.lineWidth = Math.max(1, rp * 2);
-      g.strokeStyle = alpha(color, 0.16);
-      g.beginPath();
-      g.moveTo(p0[0], p0[1]);
-      g.lineTo(p1[0], p1[1]);
-      g.stroke();
-      g.lineWidth = 1;
-      g.strokeStyle = alpha(color, a);
-      for (const k of [-1, 1]) {
-        const ring: number[][] = [];
-        for (let s = 0; s <= 16; s++) {
-          const t = (s / 16) * Math.PI * 2;
-          ring.push(W([Math.cos(t) * r, Math.sin(t) * r, k * hl]));
-        }
-        g.beginPath();
-        ring.forEach((p, s) => (s ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])));
-        g.stroke();
-      }
-      g.beginPath();
-      g.moveTo(p0[0], p0[1]);
-      g.lineTo(p1[0], p1[1]);
-      g.stroke();
-      g.lineCap = "butt";
-    }
+    box(this.w - 250, "SWING", `${((360 - deg(fr.q[0])) % 360).toFixed(1)}°`, th.s4);
+    box(this.w - 140, "PAYLOAD", `${fr.payload.toFixed(1)} T`, th.warn);
   }
 
   protected step() {
     if (!sim.playing) return;
     const n = E().frames.length;
-    sim.f = Math.min(n - 1, sim.f + Math.max(1, Math.round(sim.speed * 1.666)));
+    sim.pos = Math.min(n - 1, sim.pos + (sim.speed * 10) / 30);
+    sim.f = Math.floor(sim.pos);
     if (sim.f >= n - 1) sim.playing = false;
     refresh();
   }
 }
 
-function qmul(a: number[], b: number[]) {
-  const [aw, ax, ay, az] = a, [bw, bx, by, bz] = b;
-  return [aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw];
-}
-
-function rgb(c: number[]) {
-  const h = (v: number) => Math.round(Math.min(1, v) * 255).toString(16).padStart(2, "0");
-  return `#${h(c[0])}${h(c[1])}${h(c[2])}`;
-}
-
-/* timeline: phases, events, contacts, grip ------------------------------------------------------------------ */
+/* timeline: phases, passes, events, bucket, payload, pressure ----------------------------------------------- */
 
 export class SimTime extends AxCanvas {
   private L = 70;
@@ -631,26 +683,32 @@ export class SimTime extends AxCanvas {
   protected setup() {
     hub.addEventListener("change", () => this.invalidate());
     hub.anchor((id) => {
-      if (!this.isConnected || !sim.eps.length || !id.startsWith("ev:")) return null;
-      const [ep, k] = id.slice(3).split(":").map(Number);
-      if (ep !== sim.ep) return null;
-      const ev = E().events[k];
-      if (!ev) return null;
+      if (!this.isConnected || !sim.trucks.length) return null;
       const rc = this.cv.getBoundingClientRect();
-      const p = { x: rc.left + this.x(ev.t), y: rc.top + 24 };
-      return within(this, p) ? p : null;
+      let p: { x: number; y: number } | null = null;
+      if (id.startsWith("ev:")) {
+        const [ep, k] = id.slice(3).split(":").map(Number);
+        if (ep !== sim.ep || !E().events[k]) return null;
+        p = { x: rc.left + this.x(E().events[k].t), y: rc.top + 38 };
+      } else if (id.startsWith("pass:")) {
+        const [ep, k] = id.slice(5).split(":").map(Number);
+        const ps = ep === sim.ep ? E().passes[k] : null;
+        if (!ps) return null;
+        p = { x: rc.left + this.x(ps.t0 + ps.cycle / 2), y: rc.top + 22 };
+      }
+      return p && within(this, p) ? p : null;
     });
-    const seek = (e: PointerEvent) => {
+    const go = (e: PointerEvent) => {
       const t = ((e.offsetX - this.L) / (this.w - this.L - 6)) * this.dur();
-      sim.f = Math.max(0, Math.min(E().frames.length - 1, Math.round(t / E().dt)));
+      seek(t / D().dt);
       sim.playing = false;
       refresh();
     };
     this.cv.addEventListener("pointerdown", (e) => {
       if (e.offsetX < this.L) return;
       this.cv.setPointerCapture(e.pointerId);
-      seek(e);
-      const mv = (ev: PointerEvent) => seek(ev);
+      go(e);
+      const mv = (ev: PointerEvent) => go(ev);
       this.cv.addEventListener("pointermove", mv);
       this.cv.addEventListener("pointerup", () => this.cv.removeEventListener("pointermove", mv), { once: true });
     });
@@ -664,7 +722,6 @@ export class SimTime extends AxCanvas {
     return this.L + (t / this.dur()) * (this.w - this.L - 6);
   }
 
-  /** The faint background and outline of a track row. */
   private track(th: Theme, y: number, h: number) {
     const g = this.g;
     const x0 = this.L, w = this.w - this.L - 6;
@@ -676,321 +733,334 @@ export class SimTime extends AxCanvas {
   }
 
   protected draw(th: Theme) {
-    if (!sim.eps.length) return;
+    if (!sim.trucks.length) return;
     const g = this.g;
-    const e = E();
-    const tones: Record<string, string> = { approach: th.s1, descend: th.s1, grasp: th.warn, lift: th.ok, transfer: th.s2, lower: th.s2, release: th.s4, retreat: th.s3, home: th.s3, skip: th.alert };
-    this.label("PHASE", 2, 8, alpha(th.text, 0.5), 7.5);
+    const e = E(), d = D();
+    const tones: Record<string, string> = { wait: th.line, tram: th.s2, return: th.s3, dig: th.s4, swing: th.s2, dump: th.ok };
+    const key = (s: string, y: number) => this.label(s, 2, y, alpha(th.text, 0.5), 7.5);
+    key("PHASE", 8);
     this.track(th, 2, 12);
     let cur = e.frames[0].phase, start = 0;
-    const segs: [string, number, number, number | null][] = [];
     e.frames.forEach((f, i) => {
       if (f.phase !== cur || i === e.frames.length - 1) {
-        segs.push([cur, e.frames[start].t, f.t, e.frames[start].box]);
+        const x0 = this.x(e.frames[start].t), x1 = this.x(f.t);
+        g.fillStyle = alpha(tones[cur] ?? th.text, cur === "wait" ? 0.9 : 0.45);
+        g.fillRect(x0, 3, Math.max(1, x1 - x0 - 0.5), 10);
+        if (x1 - x0 > 26) this.label(cur.toUpperCase(), x0 + 3, 8, th.text, 6.5, "left", 0.85);
         cur = f.phase;
         start = i;
       }
     });
-    for (const [ph, a, b, box] of segs) {
-      const x0 = this.x(a), x1 = this.x(b);
-      g.fillStyle = alpha(tones[ph] ?? th.text, 0.35);
-      g.fillRect(x0, 3, Math.max(1, x1 - x0 - 1), 10);
-      if (x1 - x0 > 34) this.label(`${ph.toUpperCase()}${box != null ? ` ${box}` : ""}`, x0 + 3, 8, th.text, 7);
+    key("PASS", 22);
+    this.track(th, 16, 13);
+    for (const p of e.passes) {
+      const x0 = this.x(p.t0), x1 = this.x(p.t0 + p.cycle);
+      const lit = hub.isLit(`pass:${sim.ep}:${p.k}`);
+      const c = p.hard > 0.3 ? th.alert : th.s4;
+      g.fillStyle = alpha(c, 0.12);
+      g.fillRect(x0, 17, x1 - x0 - 1, 11);
+      g.fillStyle = alpha(c, 0.55);
+      g.fillRect(x0, 26, (x1 - x0 - 1) * Math.min(1.1, p.fill / d.machine.rated) / 1.1, 2);
+      if (lit) {
+        g.strokeStyle = th.text;
+        g.strokeRect(x0 + 0.5, 16.5, x1 - x0 - 2, 12);
+      }
+      this.label(`P${p.k + 1}`, x0 + 3, 21.5, th.text, 6.5, "left", 0.8);
+      const mk = hub.mark(`pass:${sim.ep}:${p.k}`);
+      if (mk?.notes.length && x1 - x0 > 30) noteTag(g, th, mk.notes[0], x0 + 16, 21.5, mk.sev, "left", lit);
     }
-    this.label("EVENTS", 2, 24, alpha(th.text, 0.5), 7.5);
-    this.track(th, 17, 15);
+    key("EVENTS", 38);
+    this.track(th, 31, 15);
     e.events.forEach((ev, k) => {
-      if (ev.kind === "phase") return;
       const x = this.x(ev.t);
-      const bad = ev.kind === "slip" || ev.kind === "unreachable" || ev.kind === "drop";
+      const bad = ev.kind === "relief" || ev.kind === "spill" || ev.kind === "underload" || ev.kind === "overload" || ev.kind === "late";
+      const c = ev.kind === "relief" || ev.kind === "overload" ? th.alert : bad ? th.warn : ev.kind === "tram" ? th.s2 : th.ok;
       const lit = hub.isLit(`ev:${sim.ep}:${k}`);
-      g.fillStyle = bad ? th.alert : th.ok;
+      g.fillStyle = c;
       g.beginPath();
-      g.moveTo(x, 18);
-      g.lineTo(x + 4, 24);
-      g.lineTo(x, 30);
-      g.lineTo(x - 4, 24);
+      g.moveTo(x, 33);
+      g.lineTo(x + 3.5, 38.5);
+      g.lineTo(x, 44);
+      g.lineTo(x - 3.5, 38.5);
       g.fill();
       if (lit) {
         g.strokeStyle = th.text;
-        g.strokeRect(x - 6, 16, 12, 16);
+        g.strokeRect(x - 5.5, 31.5, 11, 14);
       }
-      this.label(`${ev.kind.toUpperCase().replace("_", " ")} ${ev.box ?? ""}`, x + 6, 24, bad ? th.alert : alpha(th.ok, 0.8), 7);
+      if (ev.kind !== "relief" && ev.kind !== "spill") this.label(ev.kind.toUpperCase(), x + 5, 38.5, c, 6.5, "left", 0.85);
     });
-    const pairs = new Map<string, number>();
-    for (const f of e.frames) for (const c of f.contacts) if (c[0] !== "world" && (c[0].startsWith("finger") || c[1].startsWith("finger") || c[0] === "bin" || c[1] === "bin")) pairs.set(`${c[0]}·${c[1]}`, 0);
-    const keys = [...pairs.keys()].sort().slice(0, 8);
-    const top = 38, rh = Math.max(7, Math.min(11, (this.h - top - 30) / Math.max(1, keys.length)));
-    keys.forEach((k, r) => {
-      const y = top + r * rh;
-      this.label(k.replace(/finger_/g, "F").replace("box", "B").toUpperCase(), 2, y + rh / 2, alpha(th.text, 0.55), 7);
-      this.track(th, y, rh - 1);
-      for (let i = 0; i < e.frames.length; i++) {
-        const c = e.frames[i].contacts.find((x) => `${x[0]}·${x[1]}` === k);
-        if (!c) continue;
-        g.fillStyle = alpha(k.includes("finger") ? th.warn : th.s3, 0.15 + Math.min(0.85, c[3] / 15));
-        g.fillRect(this.x(e.frames[i].t), y + 1, Math.max(1, this.x(e.dt) - this.L + 0.3), rh - 2);
+    const rest = this.h - 52;
+    const rows: [string, number, number, (f: Frame) => number, string, number | null][] = [
+      ["BUCKET M³", 0, 4.2, (f) => f.fill, th.warn, d.machine.rated],
+      ["PAYLOAD T", 0, 46, (f) => f.payload, th.s4, d.truck.rated],
+      ["MAX BAR", 0, 380, (f) => Math.max(...f.bar), th.s2, d.machine.relief],
+    ];
+    const rh = rest / rows.length;
+    rows.forEach(([name, lo, hi, fn, c, ref], ri) => {
+      const y0 = 50 + ri * rh, h = rh - 4;
+      key(name, y0 + h / 2);
+      this.track(th, y0, h);
+      const Y = (v: number) => y0 + h - 1 - ((v - lo) / (hi - lo)) * (h - 2);
+      if (ref != null) this.hair(this.L, Y(ref), this.w - 6, Y(ref), alpha(c, 0.5), 1, [3, 3]);
+      const p = new Path2D();
+      e.frames.forEach((f, i) => (i ? p.lineTo(this.x(f.t), Y(fn(f))) : p.moveTo(this.x(f.t), Y(fn(f)))));
+      if (ri === 0) {
+        const a = new Path2D(p);
+        a.lineTo(this.x(this.dur()), y0 + h - 1);
+        a.lineTo(this.x(0), y0 + h - 1);
+        g.fillStyle = alpha(c, 0.14);
+        g.fill(a);
       }
+      this.line(p, c, 1, 0.9);
     });
-    const gy = top + keys.length * rh + 6, gh = this.h - gy - 4;
-    this.label("GRIP", 2, gy + gh / 2, alpha(th.text, 0.55), 7.5);
-    this.track(th, gy - 2, gh + 4);
-    const p = new Path2D();
-    e.frames.forEach((f, i) => {
-      const y = gy + gh - (f.grip / 0.1) * gh;
-      i ? p.lineTo(this.x(f.t), y) : p.moveTo(this.x(f.t), y);
-    });
-    this.line(p, th.s4, 1, 0.9);
     const x = this.x(F().t);
     this.hair(x, 0, x, this.h, th.accent, 1);
-    this.label(`${F().t.toFixed(2)}s`, x + 3, this.h - 6, th.accent, 7.5);
+    this.label(`${F().t.toFixed(1)}s`, x + 3, this.h - 6, th.accent, 7.5);
   }
 }
 
-/* joint tracking and torques -------------------------------------------------------------------------------- */
+/* joints: swing, boom, stick, bucket against their targets, with cylinder pressure ---------------------------- */
 
 export class SimJoints extends AxCanvas {
   protected setup() {
     hub.addEventListener("change", () => this.invalidate());
     hub.anchor((id) => {
-      if (!this.isConnected || !sim.eps.length || !id.startsWith("tau:")) return null;
+      if (!this.isConnected || !sim.trucks.length || !id.startsWith("bar:")) return null;
       const [ep, j, f] = id.slice(4).split(":").map(Number);
       if (ep !== sim.ep) return null;
       const rc = this.cv.getBoundingClientRect();
       const { L, W, rh } = this.geom();
-      const p = { x: rc.left + L + (f / (E().frames.length - 1)) * W, y: rc.top + j * rh + rh * 0.78 };
+      const p = { x: rc.left + L + (f / (E().frames.length - 1)) * W, y: rc.top + j * rh + rh * 0.62 };
       return within(this, p) ? p : null;
     });
   }
 
   private geom() {
-    return { L: 30, W: this.w - 30 - 4, rh: this.h / 5 };
+    return { L: 34, W: this.w - 34 - 4, rh: this.h / 4 };
   }
 
   protected draw(th: Theme) {
-    if (!sim.eps.length) return;
+    if (!sim.trucks.length) return;
     const g = this.g;
-    const e = E();
+    const e = E(), d = D();
     const { L, W, rh } = this.geom();
     const n = e.frames.length;
     const X = (i: number) => L + (i / (n - 1)) * W;
-    for (let j = 0; j < 5; j++) {
+    for (let j = 0; j < 4; j++) {
       const y0 = j * rh;
-      const qh = rh * 0.58, th0 = y0 + qh + 2, tauH = rh - qh - 6;
-      const [lo, hi] = e.ranges[j];
+      const qh = rh * 0.52, py0 = y0 + qh + 3, ph = rh - qh - 8;
       let mn = Infinity, mx = -Infinity;
       for (const f of e.frames) (mn = Math.min(mn, f.q[j], f.cmd[j])), (mx = Math.max(mx, f.q[j], f.cmd[j]));
       const pad = (mx - mn) * 0.1 + 0.02;
       mn -= pad;
       mx += pad;
       const Y = (v: number) => y0 + 3 + (1 - (v - mn) / (mx - mn)) * (qh - 4);
-      this.label(`J${j + 1}`, 2, y0 + 8, th.text, 8.5, "left", 1, true, 600);
-      this.label(`${lo.toFixed(1)}…${hi.toFixed(1)}`, 2, y0 + 18, alpha(th.text, 0.35), 6.5);
+      this.label(JOINTS[j], 2, y0 + 8, th.text, 7.5, "left", 1, false, 600);
+      this.label(`${deg(mn).toFixed(0)}…${deg(mx).toFixed(0)}°`, 2, y0 + 18, alpha(th.text, 0.35), 6.5);
       this.hair(L, y0 + qh, L + W, y0 + qh, th.line, 0.6);
-      const qp = new Path2D(), cp = new Path2D(), err = new Path2D();
+      const qp = new Path2D(), cp = new Path2D();
       e.frames.forEach((f, i) => {
         i ? qp.lineTo(X(i), Y(f.q[j])) : qp.moveTo(X(i), Y(f.q[j]));
         i ? cp.lineTo(X(i), Y(f.cmd[j])) : cp.moveTo(X(i), Y(f.cmd[j]));
-        err.moveTo(X(i), Y(f.q[j]));
-        err.lineTo(X(i), Y(f.cmd[j]));
       });
-      g.strokeStyle = alpha(th.alert, 0.35);
-      g.stroke(err);
       g.setLineDash([2, 2]);
-      this.line(cp, alpha(th.text, 0.6), 1, 0.8);
+      this.line(cp, alpha(th.text, 0.55), 1, 0.8);
       g.setLineDash([]);
       this.line(qp, th.s1, 1.2, 0.95);
-      const tp = new Path2D();
-      const TY = (v: number) => th0 + tauH / 2 - (v / TAU_MAX) * (tauH / 2);
-      g.fillStyle = alpha(th.alert, 0.06);
-      g.fillRect(L, th0, W, 2);
-      g.fillRect(L, th0 + tauH - 2, W, 2);
-      e.frames.forEach((f, i) => (i ? tp.lineTo(X(i), TY(f.tau[j])) : tp.moveTo(X(i), TY(f.tau[j]))));
-      this.line(tp, alpha(th.s4, 0.8), 1, 0.85);
+      const max = j === 0 ? d.machine.tau_max.swing : d.machine.relief * 1.08;
+      const val = (f: Frame) => (j === 0 ? Math.abs(f.tau[0]) : f.bar[j - 1]);
+      const PY = (v: number) => py0 + ph - (Math.min(v, max) / max) * ph;
+      const lim = j === 0 ? d.machine.tau_max.swing : d.machine.relief;
+      this.hair(L, PY(lim), L + W, PY(lim), alpha(th.alert, 0.6), 1, [3, 3]);
+      const pp = new Path2D();
+      e.frames.forEach((f, i) => (i ? pp.lineTo(X(i), PY(val(f))) : pp.moveTo(X(i), PY(val(f)))));
+      this.line(pp, alpha(th.s4, 0.85), 1, 0.85);
       e.frames.forEach((f, i) => {
-        if (Math.abs(f.tau[j]) >= TAU_MAX - 1) {
+        if (val(f) >= lim * 0.97) {
           g.fillStyle = th.alert;
-          g.fillRect(X(i) - 0.5, f.tau[j] > 0 ? th0 : th0 + tauH - 2, 1.5, 2);
+          g.fillRect(X(i) - 0.5, PY(lim) - 1, 1.5, 2.5);
         }
       });
-      this.label(`τ ±${TAU_MAX}`, L + W - 2, th0 + 4, alpha(th.s4, 0.6), 6.5, "right");
+      this.label(j === 0 ? `τ ${lim} kN·m` : `${lim} bar`, L + W - 2, PY(lim) - 5, alpha(th.alert, 0.7), 6.5, "right");
     }
     const x = X(sim.f);
     this.hair(x, 0, x, this.h, th.accent, 1);
     const f = F();
-    for (let j = 0; j < 5; j++) this.label(`${f.q[j].toFixed(3)} · ${f.tau[j].toFixed(0)}N·m`, Math.min(x + 4, L + W - 70), j * rh + 8, th.accent, 7);
+    for (let j = 0; j < 4; j++) {
+      const v = j === 0 ? `${Math.round(Math.abs(f.tau[0]))} kN·m` : `${Math.round(f.bar[j - 1])} bar`;
+      this.label(`${deg(f.q[j]).toFixed(1)}° · ${v}`, Math.min(x + 4, L + W - 80), j * rh + 8, th.accent, 7);
+    }
   }
 }
 
 /* analyst ---------------------------------------------------------------------------------------------------- */
 
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? s[Math.floor(s.length / 2)] : 0;
+};
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+
 function simJobs(): Job[] {
-  const eps = sim.eps;
+  const trucks = sim.trucks, d = D();
   const jobs: Job[] = [];
-  const boxesWith = (kind: string) => eps.flatMap((e, ei) => e.events.map((ev, k) => ({ ev, k, ei, e })).filter((x) => x.ev.kind === kind).map((x) => ({ ...x, b: x.e.boxes[x.ev.box!] })));
-  const epName = (i: number) => `EP ${String(eps[i].seed).padStart(2, "0")}`;
+  const all = trucks.flatMap((t, ei) => t.passes.filter((p) => p.t_end).map((p) => ({ p, ei, t })));
 
   jobs.push({
-    id: "outcome", label: "outcome census",
+    id: "rock", label: "hard digging",
     run: function* () {
-      let ok = 0, tot = 0;
-      for (const e of eps) for (const o of e.outcome) (tot++, o.in_bin && ok++);
+      const hard = all.filter((x) => x.p.hard > 0.3), soft = all.filter((x) => x.p.hard <= 0.3 && x.p.swing < 100);
       yield 0.5;
-      const fails = eps.map((e, i) => [i, e.outcome.filter((o) => !o.in_bin).length] as const).filter(([, n]) => n);
+      if (!hard.length) return [];
+      const dc = mean(hard.map((x) => x.p.cycle)) - mean(soft.map((x) => x.p.cycle));
+      const rel = trucks.flatMap((t, ei) => t.events.map((ev, k) => ({ ev, k, ei })).filter((x) => x.ev.kind === "relief" && x.ev.hard));
+      const eps = [...new Set(hard.map((x) => x.ei))];
       return [{
-        id: "outcome", job: "outcome census", severity: ok / tot < 0.8 ? "warn" : "info", title: `${ok} of ${tot} boxes placed`, metric: `${Math.round((ok / tot) * 100)}%`, where: `${eps.length} episodes`,
+        id: "rock", job: "hard digging", severity: "alert", title: `Rock lens adds ${dc.toFixed(1)} s per pass`, metric: `+${dc.toFixed(1)} s`, where: eps.map((i) => trucks[i].id).join(" "),
         facts: [
-          ["Short", fails.map(([i, n]) => `${epName(i)} −${n}`).join(", ")],
-          ["Unreachable", String(boxesWith("unreachable").length)],
-          ["Slipped", String(boxesWith("slip").length)],
+          ["Passes in rock", `${hard.length} of ${all.length}, ${fmt(hard.reduce((a, x) => a + x.p.hard, 0), 1)} m³ bank`],
+          ["Cycle", `${mean(hard.map((x) => x.p.cycle)).toFixed(1)} s in rock, ${mean(soft.map((x) => x.p.cycle)).toFixed(1)} s in soil`],
+          ["At relief", `${fmt(hard.reduce((a, x) => a + x.p.relief, 0), 1)} s across ${rel.length} events, ${d.machine.relief} bar`],
+          ["Lens", `${d.rock[0].toFixed(1)}, ${d.rock[1].toFixed(1)} m, r ${d.rock[2]} m, 8× hardness`],
         ],
-        evidence: fails.map(([i]) => `ep:${i}`),
+        evidence: ["rock", ...eps.map((i) => `ep:${i}`), ...hard.map((x) => `pass:${x.ei}:${x.p.k}`), ...rel.map((x) => `ev:${x.ei}:${x.k}`)],
+        notes: Object.fromEntries([["rock", "STALLS STICK"], ...eps.map((i) => [`ep:${i}`, "ROCK"]), ...hard.map((x) => [`pass:${x.ei}:${x.p.k}`, "ROCK"])]),
       }];
     },
   });
 
   jobs.push({
-    id: "reach", label: "reach audit",
+    id: "spot", label: "truck spotting",
     run: function* () {
-      const un = boxesWith("unreachable");
+      const per = trucks.map((t, ei) => ({ ei, t, sw: mean(t.passes.map((p) => p.swing)) }));
+      const soft = all.filter((x) => x.p.hard <= 0.3);
+      const xs = soft.map((x) => x.p.swing), ys = soft.map((x) => x.p.cycle);
+      const mx = mean(xs), my = mean(ys);
+      const slope = xs.reduce((a, x, i) => a + (x - mx) * (ys[i] - my), 0) / Math.max(1e-9, xs.reduce((a, x) => a + (x - mx) ** 2, 0));
       yield 0.6;
-      if (!un.length) return [];
-      const rs = un.map((u) => Math.hypot(u.b.x, u.b.y));
-      const okR = eps.flatMap((e) => e.boxes.filter((b) => !e.events.some((v) => v.kind === "unreachable" && v.box === b.i)).map((b) => Math.hypot(b.x, b.y)));
+      const far = per.filter((x) => x.sw > 100);
+      if (!far.length) return [];
+      const base = median(per.map((x) => x.sw));
       return [{
-        id: "reach", job: "reach audit", severity: "warn", title: `${un.length} boxes outside reach`, metric: `>${Math.min(...rs).toFixed(3)} m`, where: [...new Set(un.map((u) => epName(u.ei)))].join(" "),
+        id: "spot", job: "truck spotting", severity: "warn", title: `${far.map((x) => x.t.id).join(", ")} spotted ${Math.round(far[0].sw - base)}° wide`, metric: `+${(slope * (far[0].sw - base)).toFixed(1)} s/pass`, where: far.map((x) => x.t.id).join(" "),
         facts: [
-          ["Skipped at", `${rs.map((r) => r.toFixed(3)).join(", ")} m`],
-          ["Farthest reached", `${Math.max(...okR).toFixed(3)} m`],
-          ["IK limit", `~${REACH} m at table height`],
+          ["Mean swing", far.map((x) => `${x.t.id} ${x.sw.toFixed(0)}°`).join(", ") + `, median truck ${base.toFixed(0)}°`],
+          ["Cost of swing", `${(slope * 10).toFixed(2)} s per 10° per pass, from ${soft.length} passes in soil`],
+          ["Spot", far.map((x) => `${x.t.id} at ${x.t.spot.map((v) => v.toFixed(1)).join(", ")} m`).join("; ")],
         ],
-        evidence: ["reach", ...un.map((u) => `ep:${u.ei}`), ...un.map((u) => `box:${u.ei}:${u.b.i}`)],
-        notes: Object.fromEntries([...un.map((u) => [`ep:${u.ei}`, "REACH"]), ...un.map((u) => [`box:${u.ei}:${u.b.i}`, "OUT OF REACH"])]),
+        evidence: far.flatMap((x) => [`ep:${x.ei}`, `truck:${x.ei}`]),
+        notes: Object.fromEntries(far.map((x) => [`ep:${x.ei}`, `SWING ${x.sw.toFixed(0)}°`])),
       }];
     },
   });
 
   jobs.push({
-    id: "slip", label: "slip attribution",
+    id: "wait", label: "truck exchange",
     run: function* () {
-      const slip = boxesWith("slip").map((x) => x.b), held = boxesWith("grasp_ok").map((x) => x.b);
+      const waits = trucks.map((t, ei) => ({ ei, t, w: t.arrive }));
       yield 0.5;
-      if (!slip.length) return [];
-      const feats: [string, (b: Box) => number, string][] = [["friction μ", (b) => b.mu, ""], ["mass", (b) => b.m * 1000, " g"], ["half-size", (b) => b.h * 1000, " mm"], ["yaw", (b) => Math.abs(((b.yaw + Math.PI / 4) % (Math.PI / 2)) - Math.PI / 4), " rad"]];
-      const stat = (xs: number[]) => {
-        const m = xs.reduce((a, b) => a + b, 0) / xs.length;
-        return { m, sd: Math.sqrt(xs.reduce((a, b) => a + (b - m) ** 2, 0) / Math.max(1, xs.length - 1)) };
-      };
-      const eff = feats.map(([n, f, u]) => {
-        const a = stat(slip.map(f)), b = stat(held.map(f));
-        return { n, u, a, b, d: (a.m - b.m) / Math.sqrt((a.sd ** 2 + b.sd ** 2) / 2 || 1) };
-      }).sort((x, y) => Math.abs(y.d) - Math.abs(x.d));
-      yield 0.9;
-      const top = eff[0];
-      const sl = boxesWith("slip");
+      const late = waits.filter((x) => x.w > 30);
+      const med = median(waits.map((x) => x.w));
+      if (!late.length) return [];
+      const ev = late.flatMap((x) => x.t.events.map((e, k) => ({ e, k })).filter((y) => y.e.kind === "late").map((y) => `ev:${x.ei}:${y.k}`));
       return [{
-        id: "slip", job: "slip attribution", severity: "alert", title: `Slips track ${top.n}`, metric: `d = ${top.d.toFixed(1)}`, where: [...new Set(sl.map((x) => epName(x.ei)))].join(" "),
+        id: "wait", job: "truck exchange", severity: "warn", title: `Excavator idle ${Math.round(late[0].w)} s for ${late[0].t.id}`, metric: `${Math.round(late[0].w)} s`, where: late.map((x) => x.t.id).join(" "),
         facts: [
-          ["Slipped", `${slip.length} of ${slip.length + held.length} grasps, during lift`],
-          [top.n, `${top.a.m.toFixed(2)}${top.u} slipped, ${top.b.m.toFixed(2)}${top.u} held`],
-          ["Next factor", `${eff[1].n}, d = ${eff[1].d.toFixed(1)}`],
-          ["Sample", `n = ${slip.length}, too few to separate factors`],
+          ["Exchange", `median ${med.toFixed(0)} s from truck out to truck spotted`],
+          ["Lost", `${Math.round(late.reduce((a, x) => a + x.w - med, 0))} s, about ${((late.reduce((a, x) => a + x.w - med, 0) / mean(all.map((x) => x.p.cycle)))).toFixed(1)} passes`],
         ],
-        evidence: sl.flatMap((x) => [`ep:${x.ei}`, `box:${x.ei}:${x.b.i}`, `ev:${x.ei}:${x.k}`]),
-        notes: Object.fromEntries(sl.flatMap((x) => [[`ep:${x.ei}`, "SLIP"], [`box:${x.ei}:${x.b.i}`, "SLIPPED"]])),
+        evidence: [...late.map((x) => `ep:${x.ei}`), ...ev],
+        notes: Object.fromEntries(late.map((x) => [`ep:${x.ei}`, `LATE ${Math.round(x.w)} s`])),
       }];
     },
   });
 
   jobs.push({
-    id: "sat", label: "torque saturation",
+    id: "payload", label: "payload audit",
     run: function* () {
-      const cnt = new Map<string, number>();
-      let first: string | null = null;
-      for (const [ei, e] of eps.entries()) {
-        e.frames.forEach((f, fi) => f.tau.slice(0, 5).forEach((v, j) => {
-          if (Math.abs(v) < TAU_MAX - 1) return;
-          const k = `J${j + 1} ${f.phase}`;
-          cnt.set(k, (cnt.get(k) ?? 0) + 1);
-          if (!first && ei === sim.ep) first = `tau:${ei}:${j}:${fi}`;
-        }));
-        yield (ei + 1) / eps.length;
-      }
-      const top = [...cnt.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
-      if (!top.length) return [];
-      const ms = (n: number) => `${fmt(n * 20)} ms`;
+      const rows = trucks.map((t, ei) => ({ ei, t, r: t.payload / d.truck.rated }));
+      yield 0.5;
+      const off = rows.filter((x) => x.r < 0.92 || x.r > 1.05);
+      const avg = mean(rows.map((x) => x.r));
       return [{
-        id: "sat", job: "torque saturation", severity: "warn", title: `${top[0][0].split(" ")[0]} hits its torque limit`, metric: ms(top[0][1]), where: "all episodes",
-        facts: [...top.map(([k, n]) => [k, `${ms(n)} at ±${TAU_MAX} N·m`] as [string, string])],
-        evidence: first ? [first] : [],
+        id: "payload", job: "payload audit", severity: off.length ? "warn" : "info", title: off.length ? `${off.length} truck${off.length > 1 ? "s" : ""} off target payload` : "Payloads within 92 to 105 %", metric: `${Math.round(avg * 100)} %`, where: off.length ? off.map((x) => x.t.id).join(" ") : `${trucks.length} trucks`,
+        facts: [
+          ["Mean", `${fmt(avg * d.truck.rated, 1)} t of ${d.truck.rated} t rated`],
+          ...off.map((x) => [x.t.id, `${x.t.payload.toFixed(1)} t, ${Math.round(x.r * 100)} %, ${x.t.passes.length} passes`] as [string, string]),
+          ["Passes", `${mean(trucks.map((t) => t.passes.length)).toFixed(1)} per truck`],
+        ],
+        evidence: off.map((x) => `ep:${x.ei}`),
+        notes: Object.fromEntries(off.map((x) => [`ep:${x.ei}`, `${x.r < 1 ? "UNDER" : "OVER"} ${Math.round(x.r * 100)}%`])),
       }];
     },
   });
 
   jobs.push({
-    id: "grip", label: "grip margin",
+    id: "spill", label: "spillage",
     run: function* () {
-      const rows: { ei: number; b: Box; F: number; margin: number }[] = [];
-      for (const [ei, e] of eps.entries()) {
-        for (const b of e.boxes) {
-          const fs = e.frames.filter((f) => f.phase === "lift" && f.box === b.i).flatMap((f) => f.contacts.filter((c) => (c[0].startsWith("finger") || c[1].startsWith("finger")) && (c[0] === `box${b.i}` || c[1] === `box${b.i}`)).map((c) => c[3]));
-          if (!fs.length) continue;
-          const F = fs.reduce((a, v) => a + v, 0) / fs.length;
-          rows.push({ ei, b, F, margin: (Math.max(b.mu, 1.2) * 2 * F) / (b.m * 9.81) });
-        }
-        yield (ei + 1) / eps.length;
-      }
-      rows.sort((a, b) => a.margin - b.margin);
-      const low = rows.slice(0, 3);
-      if (!low.length) return [];
+      const sp = all.filter((x) => x.p.spill > 0.05);
+      yield 0.5;
+      if (!sp.length) return [];
+      const tot = sp.reduce((a, x) => a + x.p.spill, 0);
+      const heap = sp.filter((x) => x.p.fill > d.machine.rated);
       return [{
-        id: "grip", job: "grip margin", severity: low[0].margin < 2 ? "warn" : "info", title: "Lowest grip margins", metric: `${low[0].margin.toFixed(1)}×`, where: [...new Set(low.map((r) => epName(r.ei)))].join(" "),
+        id: "spill", job: "spillage", severity: "info", title: "Spills follow heaped buckets", metric: `${tot.toFixed(2)} m³`, where: `${sp.length} passes`,
         facts: [
-          ...low.map((r) => [`${epName(r.ei)} B${r.b.i}`, `${r.F.toFixed(1)} N, ${fmt(r.b.m * 1000)} g, ${r.margin.toFixed(1)}× weight`] as [string, string]),
-          ["Margin", "μ·2F / m·g during lift, μ = max(box, finger 1.2)"],
+          ["Spilled", `${tot.toFixed(2)} m³ loose over ${sp.length} of ${all.length} passes`],
+          ["Heaped", `${heap.length} of ${sp.length} spilling buckets held more than ${d.machine.rated} m³ at swing`],
         ],
-        evidence: low.flatMap((r) => [`ep:${r.ei}`, `box:${r.ei}:${r.b.i}`]),
-        notes: Object.fromEntries(low.flatMap((r) => [[`ep:${r.ei}`, "GRIP"], [`box:${r.ei}:${r.b.i}`, `GRIP ${r.margin.toFixed(1)}×`]])),
+        evidence: sp.map((x) => `pass:${x.ei}:${x.p.k}`),
+        notes: Object.fromEntries(sp.map((x) => [`pass:${x.ei}:${x.p.k}`, "SPILL"])),
       }];
     },
   });
 
+  jobs.push({
+    id: "rate", label: "production",
+    run: function* () {
+      const t = trucks.reduce((a, x) => a + x.payload, 0);
+      const hrs = trucks.reduce((a, x) => a + x.frames[x.frames.length - 1].t, 0) / 3600;
+      yield 0.5;
+      return [{
+        id: "rate", job: "production", severity: "info", title: `${fmt(t)} t loaded in ${Math.round(hrs * 60)} min`, metric: `${fmt(t / hrs)} t/h`, where: `${trucks.length} trucks`,
+        facts: [
+          ["Cycle", `median ${median(all.map((x) => x.p.cycle)).toFixed(1)} s, ${all.length} passes`],
+          ["Bank", `${fmt(all.reduce((a, x) => a + x.p.bank, 0), 0)} m³ cut`],
+          ["Tram", `${trucks.filter((x) => x.tram).length} moves to keep the face in reach`],
+        ],
+        evidence: [],
+      }];
+    },
+  });
   return jobs;
 }
 
 /* page ------------------------------------------------------------------------------------------------------- */
 
-interface Packed { n: number; cols: Record<string, { s: number; w: number; d: number[] }>; runs: [number, string, number | null][]; contacts: (0 | number[])[] }
+interface Packed { n: number; cols: Record<string, { s: number; w: number; d: number[] }>; runs: [number, string, number][] }
 
-/** Rebuild per-frame records from the delta-encoded columns that `pack` in datagen/sim.py writes. */
-function unpack(p: Packed, bodies: string[]): Frame[] {
+/** Rebuilds per-frame records from the delta-encoded columns that `pack` in datagen/sim.py writes. */
+function unpack(p: Packed): Frame[] {
   const col = (k: string) => {
     const { s, w, d } = p.cols[k];
     const out = Array.from({ length: p.n }, () => new Array<number>(w));
     for (let j = 0; j < w; j++) for (let i = 0, v = 0; i < p.n; i++) out[i][j] = (v += d[j * p.n + i]) / s;
     return out;
   };
-  const [t, pose, q, qd, tau, cmd, tcp, grip] = ["t", "pose", "q", "qd", "tau", "cmd", "tcp", "grip"].map(col);
+  const [t, q, cmd, tau, bar, tip, fill, payload, truck, base] = ["t", "q", "cmd", "tau", "bar", "tip", "fill", "payload", "truck", "base"].map(col);
   let run = 0;
-  let contacts: Frame["contacts"] = [];
   return t.map(([tt], i) => {
     while (run + 1 < p.runs.length && p.runs[run + 1][0] <= i) run++;
-    const c = p.contacts[i];
-    if (c !== 0) {
-      contacts = [];
-      for (let k = 0; k < c.length; k += 7) contacts.push([bodies[c[k]], bodies[c[k + 1]], c[k + 2], c[k + 3], c.slice(k + 4, k + 7)]);
-    }
-    const ps: number[][] = [];
-    for (let k = 0; k < pose[i].length; k += 7) ps.push(pose[i].slice(k, k + 7));
-    return { t: tt, phase: p.runs[run][1], box: p.runs[run][2], pose: ps, q: q[i], qd: qd[i], tau: tau[i], cmd: cmd[i], tcp: tcp[i], grip: grip[i][0], contacts };
+    return { t: tt, phase: p.runs[run][1], pass: p.runs[run][2], q: q[i], cmd: cmd[i], tau: tau[i], bar: bar[i], tip: tip[i], fill: fill[i][0], payload: payload[i][0], truck: truck[i][0], base: base[i] };
   });
 }
 
 export async function loadSim() {
-  if (sim.eps.length) return;
+  if (sim.trucks.length) return;
   const d = await (await fetch("./data/sim.json")).json();
-  sim.eps = d.episodes.map((e: Omit<Episode, "frames"> & { frames: Packed }) => ({ ...e, frames: unpack(e.frames, e.bodies) }));
-  sim.mujoco = d.mujoco;
+  d.trucks = d.trucks.map((t: Omit<Truck, "frames"> & { frames: Packed }) => ({ ...t, frames: unpack(t.frames) }));
+  sim.doc = d;
+  sim.trucks = d.trucks;
 }
 
 export function defineSim() {
@@ -1000,9 +1070,9 @@ export function defineSim() {
 
 export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-    <ax-split id="sm-left" dir="col" sizes="66,34">
-      <ax-split id="sm-top" dir="row" sizes="62,38">
-        <ax-panel code="S1" title="Scene" sub="Replay">
+    <ax-split id="sm-left2" dir="col" sizes="66,34">
+      <ax-split id="sm-top2" dir="row" sizes="64,36">
+        <ax-panel code="S1" title="Site" sub="Replay">
           <div slot="meta" class="transport" id="sm-tr"></div>
           <sm-scene class="fill"></sm-scene>
         </ax-panel>
@@ -1010,23 +1080,24 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
           <sm-joints class="fill"></sm-joints>
         </ax-panel>
       </ax-split>
-      <ax-split id="sm-bot2" dir="row" sizes="55,45">
-        <ax-panel code="S3" title="Timeline" sub="Phases + contacts" foldable>
+      <ax-split id="sm-bot3" dir="row" sizes="55,45">
+        <ax-panel code="S3" title="Timeline" sub="Passes" foldable>
           <sm-time class="fill"></sm-time>
         </ax-panel>
         <ax-panel code="S4" id="sm-side" stacked></ax-panel>
       </ax-split>
     </ax-split>`;
-  const epsTable = document.createElement("ax-table");
-  epsTable.id = "sm-eps";
-  epsTable.className = "fill";
+  const table = document.createElement("ax-table") as AxTable;
+  table.id = "sm-trucks";
+  table.className = "fill";
   panelTabs(stage.querySelector<HTMLElement>("#sm-side")!, [
-    { key: "episodes", label: "Episodes", node: epsTable },
+    { key: "trucks", label: "Trucks", node: table },
     { key: "issues", label: "Issues", node: document.createElement("ax-issues"), count: true },
   ], "issues");
-  const tot = sim.eps.reduce((a, e) => a + e.outcome.length, 0), ok = sim.eps.reduce((a, e) => a + e.outcome.filter((o) => o.in_bin).length, 0);
+  const d = D();
+  const moved = sim.trucks.reduce((a, t) => a + t.payload, 0);
   ctx.innerHTML = "";
-  for (const [k, v] of [["CELL", "5-DOF arm · parallel gripper"], ["EPISODES", String(sim.eps.length)], ["PLACED", `${ok}/${tot}`], ["ENGINE", `MuJoCo ${sim.mujoco}`]]) {
+  for (const [k, v] of [["MACHINE", d.machine.model], ["TRUCKS", `${sim.trucks.length} × ${d.truck.model}`], ["LOADED", `${fmt(moved)} t`], ["ENGINE", `MuJoCo ${d.mujoco}`]]) {
     const w = el("span");
     w.append(el("span", "ctx-k", k + " "), el("span", "ctx-v", v));
     ctx.append(w);
@@ -1042,63 +1113,63 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
   const paintTr = () => {
     btn.innerHTML = sim.playing ? `<svg viewBox="0 0 8 8"><rect x="1" y="1" width="2" height="6"/><rect x="5" y="1" width="2" height="6"/></svg>` : `<svg viewBox="0 0 8 8"><path d="M1 1 L7 4 L1 7Z"/></svg>`;
     setText(sp, `${sim.speed}×`);
-    setText(tlabel, `${F().t.toFixed(2)} / ${E().frames[E().frames.length - 1].t.toFixed(2)} s`);
+    setText(tlabel, `${F().t.toFixed(1)} / ${E().frames[E().frames.length - 1].t.toFixed(1)} s`);
   };
   btn.addEventListener("click", () => {
-    if (sim.f >= E().frames.length - 1) sim.f = 0;
+    if (sim.f >= E().frames.length - 1) seek(0);
     sim.playing = !sim.playing;
     paintTr();
   });
   sp.addEventListener("click", () => {
-    sim.speed = sim.speed === 1 ? 2 : sim.speed === 2 ? 0.5 : 1;
+    sim.speed = sim.speed === 4 ? 8 : sim.speed === 8 ? 1 : sim.speed === 1 ? 2 : 4;
     paintTr();
   });
   document.addEventListener("sm-frame", paintTr);
 
-  const table = stage.querySelector("#sm-eps") as AxTable;
   const cols: Column[] = [
-    { key: "seed", label: "Ep", type: "id" },
+    { key: "id", label: "Truck", type: "id" },
     { key: "status", label: "Result", type: "status" },
-    { key: "placed", label: "Placed", type: "seg", warn: 0.5, alert: 2 },
-    { key: "slip", label: "Slip", type: "num" },
-    { key: "unreach", label: "Reach", type: "num" },
-    { key: "mu", label: "μ min", type: "num", decimals: 2 },
-    { key: "mass", label: "Max g", type: "num" },
-    { key: "dur", label: "Dur", type: "num", decimals: 1, unit: "s" },
+    { key: "payload", label: "Payload", type: "num", decimals: 1, unit: "t" },
+    { key: "passes", label: "Passes", type: "num" },
+    { key: "cycle", label: "Cycle", type: "num", decimals: 1, unit: "s" },
+    { key: "swing", label: "Swing", type: "num", unit: "°" },
+    { key: "wait", label: "Wait", type: "num", unit: "s" },
+    { key: "relief", label: "Relief", type: "num", decimals: 1, unit: "s" },
   ];
   table.columns = cols;
-  const rows = sim.eps.map((e, i) => {
-    const placed = e.outcome.filter((o) => o.in_bin).length;
+  const rows = sim.trucks.map((t, i) => {
+    const r = t.payload / d.truck.rated;
     return {
-      i, seed: `EP ${String(e.seed).padStart(2, "0")}`, status: placed === e.outcome.length ? "ok:PASS" : placed === 0 ? "alert:FAIL" : `warn:${placed}/${e.outcome.length}`,
-      placed: placed / e.outcome.length, slip: e.events.filter((v) => v.kind === "slip").length, unreach: e.events.filter((v) => v.kind === "unreachable").length,
-      mu: Math.min(...e.boxes.map((b) => b.mu)), mass: Math.max(...e.boxes.map((b) => b.m)) * 1000, dur: e.frames[e.frames.length - 1].t,
+      i, id: t.id, status: r > 1.05 ? `alert:${Math.round(r * 100)}%` : r < 0.92 ? `warn:${Math.round(r * 100)}%` : `ok:${Math.round(r * 100)}%`,
+      payload: t.payload, passes: t.passes.length, cycle: mean(t.passes.map((p) => p.cycle)), swing: mean(t.passes.map((p) => p.swing)), wait: t.arrive,
+      relief: t.passes.reduce((a, p) => a + p.relief, 0),
     };
   });
   table.rows = rows;
-  table.addEventListener("select", (ev) => {
-    const r = (ev as CustomEvent).detail as (typeof rows)[number] | null;
-    if (!r) return;
-    sim.ep = r.i;
-    sim.f = 0;
+  const go = (i: number) => {
+    sim.ep = i;
+    seek(0);
     sim.playing = true;
     refresh();
+  };
+  table.addEventListener("select", (ev) => {
+    const r = (ev as CustomEvent).detail as (typeof rows)[number] | null;
+    if (r) go(r.i);
   });
   hub.addEventListener("focus", (ev) => {
     const id = (ev as CustomEvent<string>).detail;
-    if (!id.startsWith("ep:")) return;
-    const i = Number(id.slice(3));
-    if (i !== sim.ep) {
-      sim.ep = i;
-      sim.f = 0;
-      sim.playing = true;
-      refresh();
+    const m = /^(?:ep|truck|pass):(\d+)/.exec(id);
+    if (m && Number(m[1]) !== sim.ep) go(Number(m[1]));
+    const pm = /^pass:(\d+):(\d+)/.exec(id);
+    if (pm) {
+      const p = E().passes[Number(pm[2])];
+      if (p) (seek((p.t0 + p.cycle * 0.35) / d.dt), (sim.playing = false), refresh());
     }
   });
   hub.anchor((id) => {
     if (!id.startsWith("ep:")) return null;
     const i = Number(id.slice(3));
-    const idx = ((table as any).view as typeof rows).findIndex((r) => r.i === i);
+    const idx = ((table as unknown as { view: typeof rows }).view).findIndex((r) => r.i === i);
     const trEl = table.querySelectorAll("tbody tr")[idx] as HTMLElement | undefined;
     if (!trEl) return null;
     const b = trEl.getBoundingClientRect();
@@ -1111,17 +1182,13 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
     markRow(trEl, `ep:${i}`);
   };
   hub.addEventListener("change", () => table.redecorate());
-  const first = sim.eps.findIndex((e) => e.events.some((v) => v.kind === "slip"));
+  const first = sim.trucks.findIndex((t) => t.passes.some((p) => p.hard > 0.3));
   sim.ep = Math.max(0, first);
-  sim.f = 0;
+  seek(Math.round(sim.trucks[sim.ep].arrive / d.dt));
   sim.playing = true;
   paintTr();
   refresh();
   queueMicrotask(() => hub.select([]));
   analyzer.submit(simJobs());
-  const stop = ticker.add(() => {});
-  return () => stop();
+  return () => {};
 }
-
-void PHASES;
-void BIN;
