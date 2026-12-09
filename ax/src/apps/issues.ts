@@ -27,14 +27,11 @@ export function markRow(tr: HTMLTableRowElement, id: string) {
   else delete td.dataset.note;
 }
 
-let monoFont: string | undefined;
-
 /** Draws a short note as a small severity-colored tag with a dark backing, so it stays legible over plots. */
 export function noteTag(g: CanvasRenderingContext2D, th: Theme, text: string, x: number, y: number, sev: Severity, align: "left" | "right" = "left", strong = false) {
   g.save();
-  monoFont ??= getComputedStyle(document.documentElement).getPropertyValue("--ax-m").trim() || "monospace";
   const k = theme().scale;
-  g.font = `600 ${7 * k}px ${monoFont}`;
+  g.font = `600 ${7 * k}px ${theme().mono}`;
   const w = g.measureText(text).width + 6;
   const h = Math.round(10 * k);
   const x0 = align === "right" ? x - w : x;

@@ -23,8 +23,24 @@ export const PALETTES: Record<string, Palette> = {
   p5: { label: "P5", void: "#0b0c0f", panel: "#13151a", band: "#1f232b", line: "#2a2f39", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8f9bb0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
 };
 
+/** Typeface choices for labels and headings (`font`) and for numbers and code (`mono`), as CSS font stacks. */
+export const FONTS: Record<string, { label: string; stack: string }> = {
+  chakra: { label: "Chakra", stack: '"Chakra Petch", "Arial Narrow", sans-serif' },
+  plex: { label: "Plex", stack: '"IBM Plex Sans", system-ui, sans-serif' },
+  barlow: { label: "Barlow", stack: '"Barlow Semi Condensed", "Arial Narrow", sans-serif' },
+  inter: { label: "Inter", stack: '"Inter", system-ui, sans-serif' },
+  system: { label: "System", stack: 'system-ui, -apple-system, "Segoe UI", sans-serif' },
+};
+export const MONOS: Record<string, { label: string; stack: string }> = {
+  jetbrains: { label: "JetBrains", stack: '"JetBrains Mono", ui-monospace, Menlo, monospace' },
+  plex: { label: "Plex Mono", stack: '"IBM Plex Mono", ui-monospace, Menlo, monospace' },
+  system: { label: "System", stack: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace' },
+};
+
 export interface Settings {
   palette: string;
+  font: string;
+  mono: string;
   scale: number;
   density: string;
   glow: number;
@@ -39,6 +55,8 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   palette: "p5",
+  font: "chakra",
+  mono: "jetbrains",
   scale: 1.15,
   density: "dense",
   glow: 0.35,
@@ -64,6 +82,8 @@ class Store extends EventTarget {
     } catch {}
     this.s = { ...DEFAULTS, ...saved };
     if (!PALETTES[this.s.palette]) this.s.palette = DEFAULTS.palette;
+    if (!FONTS[this.s.font]) this.s.font = DEFAULTS.font;
+    if (!MONOS[this.s.mono]) this.s.mono = DEFAULTS.mono;
   }
 
   get<K extends keyof Settings>(k: K): Settings[K] {
@@ -108,6 +128,8 @@ class Store extends EventTarget {
       "--ax-ok": p.ok,
       "--ax-warn": p.warn,
       "--ax-alert": p.alert,
+      "--ax-f": FONTS[s.font].stack,
+      "--ax-m": MONOS[s.mono].stack,
       "--ax-scale": String(s.scale),
       "--ax-row": `${Math.round(row * s.scale)}px`,
       "--ax-t3": `calc(${s.density === "dense" ? 9.5 : 10}px * var(--ax-scale))`,
@@ -147,8 +169,8 @@ export function theme(): Theme {
     scale: s.scale,
     glow: s.glow,
     rules: s.rules,
-    font: '"Chakra Petch", "Arial Narrow", sans-serif',
-    mono: '"JetBrains Mono", ui-monospace, Menlo, monospace',
+    font: FONTS[s.font].stack,
+    mono: MONOS[s.mono].stack,
   };
   return themeCache;
 }

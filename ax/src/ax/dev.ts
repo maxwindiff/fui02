@@ -1,5 +1,5 @@
 import type { AxSegment, AxSlider, AxToggle } from "./controls";
-import { PALETTES, store, type Settings } from "./core";
+import { FONTS, MONOS, PALETTES, store, type Settings } from "./core";
 
 const BODY = `
 <ax-panel code="DEV" title="Tuning" variant="rail">
@@ -8,6 +8,8 @@ const BODY = `
     <ax-segment class="dev__pal" data-key="palette" tip="Color preset: void, panel, band, hairline, text, accent, four series inks and three status inks." tip-code="--ax-*"></ax-segment>
     <div class="dev__inks"></div>
     <ax-rule>Type · Density</ax-rule>
+    <ax-segment class="dev__font" label="UI font" data-key="font" tip="Typeface for labels, headings, tabs and titles." tip-code="--ax-f"></ax-segment>
+    <ax-segment class="dev__mono" label="Mono font" data-key="mono" tip="Typeface for numbers, readouts, code and plot labels." tip-code="--ax-m"></ax-segment>
     <ax-slider label="Text scale" data-key="scale" min="0.85" max="1.6" step="0.01" unit="x" tip="Multiplier on every type tier, row height and plot label." tip-code="--ax-scale"></ax-slider>
     <ax-segment label="Row density" data-key="density" options="dense=Dense,compact=Compact,cozy=Cozy" tip="Height of table rows, key/value rows and log lines: 15, 18 or 22 px at scale 1." tip-code="--ax-row"></ax-segment>
     <ax-toggle label="Zebra rows" data-key="zebra" tip="Alternate row tint in tables. Off leaves only the header rule, as in the references." tip-code=".ax-zebra"></ax-toggle>
@@ -34,6 +36,8 @@ export function mountDevPanel(host: HTMLElement, opts: { onBoot?: () => void; on
   const $ = <T extends Element = HTMLElement>(s: string) => host.querySelector(s) as T;
   const controls = Array.from(host.querySelectorAll<HTMLElement>("[data-key]"));
   $<AxSegment>(".dev__pal").setAttribute("options", Object.entries(PALETTES).map(([k, p]) => `${k}=${p.label}`).join(","));
+  $<AxSegment>(".dev__font").setAttribute("options", Object.entries(FONTS).map(([k, f]) => `${k}=${f.label}`).join(","));
+  $<AxSegment>(".dev__mono").setAttribute("options", Object.entries(MONOS).map(([k, f]) => `${k}=${f.label}`).join(","));
 
   const button = (label: string, tone: string | null, tip: string, fn: (b: HTMLElement) => void) => {
     const b = document.createElement("ax-button");
