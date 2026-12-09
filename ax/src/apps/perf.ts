@@ -44,6 +44,36 @@ function classOf(name: string): string {
 
 const CLS_TONE: Record<string, keyof Theme> = { data: "s4", fwd: "s1", bwd: "accent", ar: "s2", barrier: "alert", opt: "s3", gemm: "s1", attn: "s2", norm: "accent", mem: "text", elem: "s3", other: "text" };
 
+const FIXED: Record<string, keyof Theme> = { data: "s4", ar: "s2", barrier: "alert" };
+const nameTone = new Map<string, string>();
+let toneKey = "";
+
+/**
+ * A slice color from its op name, as in Perfetto: a hash of the name picks one of 14 hues, blended a third of the
+ * way toward the theme's text color so the hues sit with the palette. Data loading, all-reduce and barrier slices
+ * keep their theme colors.
+ */
+function sliceTone(th: Theme, name: string, cls: string) {
+  const fixed = FIXED[cls];
+  if (fixed) return th[fixed] as string;
+  const key = th.text + th.void;
+  if (key !== toneKey) (nameTone.clear(), (toneKey = key));
+  let c = nameTone.get(name);
+  if (c) return c;
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
+  const hue = ((h >>> 0) % 14) * (360 / 14) + 8;
+  const lit = 0.56 + (((h >>> 8) & 3) - 1.5) * 0.05;
+  const k = (n: number) => (n + hue / 30) % 12;
+  const sat = 0.42, a = sat * Math.min(lit, 1 - lit);
+  const f = (n: number) => lit - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
+  const t = parseInt(th.text.slice(1), 16);
+  const ch = (v: number, sh: number) => Math.round(v * 255 * 0.67 + ((t >> sh) & 255) * 0.33).toString(16).padStart(2, "0");
+  c = `#${ch(f(0), 16)}${ch(f(8), 8)}${ch(f(4), 0)}`;
+  nameTone.set(name, c);
+  return c;
+}
+
 function prep(t: TraceFile) {
   perf.lanes = [];
   perf.self = [];
@@ -377,7 +407,7 @@ export class TraceView extends AxCanvas {
       const slices = t.ranks[lane.rank].threads[lane.thread].slices;
       const start = this.first(lane, va);
       let mergeX = -1, mergeEnd = -1, mergeCls = "";
-      let prevEnd = -1, prevCls = "";
+      let prevEnd = -1, prevTone = "";
       const flush = () => {
         if (mergeX < 0) return;
         g.fillStyle = alpha(th[CLS_TONE[mergeCls]] as string, 0.35);
@@ -402,18 +432,18 @@ export class TraceView extends AxCanvas {
         const id = ID(lane.rank, lane.thread, i);
         const on = lit.has(id) || inspect.has(id);
         const opLit = hoverOp === name;
-        const tone = th[CLS_TONE[cls]] as string;
-        const a = cls === "mem" || cls === "other" ? 0.22 : s[5] ? 0.38 : 0.5;
+        const tone = sliceTone(th, name, cls);
+        const a = cls === "mem" || cls === "other" ? 0.3 : s[5] ? 0.5 : 0.62;
         g.fillStyle = alpha(tone, on || opLit ? Math.min(1, a + 0.35) : a);
         // edges snap to device pixels so back-to-back slices share an edge with no seam
         const sx0 = Math.round(x0 * dpr) / dpr, sx1 = Math.round(x1 * dpr) / dpr;
         g.fillRect(sx0, y + 1, Math.max(1 / dpr, sx1 - sx0), row.h - 2);
-        if (prevEnd === s[0] && prevCls === cls && sx1 - sx0 >= 3) {
+        if (prevEnd === s[0] && prevTone === tone && sx1 - sx0 >= 3) {
           g.fillStyle = alpha(th.void, 0.45);
           g.fillRect(sx0, y + 1, 1 / dpr, row.h - 2);
         }
         prevEnd = s[0] + s[1];
-        prevCls = cls;
+        prevTone = tone;
         if (on) {
           g.strokeStyle = inspect.has(id) ? (hub.inspect?.severity === "alert" ? th.alert : th.warn) : th.text;
           g.lineWidth = 1;
