@@ -21,7 +21,7 @@
         <div class="stage">
           <!-- 00 overview ------------------------------------------------ -->
           <section class="sec sec-overview" data-sec="overview">
-            <ax-panel class="ov-seq" code="S0" title="Data sequence" sub="Analysis" meta="Run 062">
+            <ax-panel class="ov-seq" code="S0" title="Data sequence" sub="Analysis">
               <div class="stack">
                 <ax-dump lines="2" groups="7" seed="3" live></ax-dump>
                 <ax-strip class="seq-strip" rows="6" points="72" seed="27" select="1" labels="79097,19328,71033,11089,86939,40218" live period="0.35"></ax-strip>
@@ -53,7 +53,7 @@
               </div>
             </ax-panel>
 
-            <ax-panel class="ov-main" code="A1" title="Channel" sub="Response" meta="Normalized // 160 samples" tone="s1">
+            <ax-panel class="ov-main" code="A1" title="Channel" sub="Response" tone="s1">
               <div slot="head" class="ax-legend" id="ov-legend"></div>
               <div class="ov-plot">
                 <ax-line id="ov-line" series="3" points="160" seed="4" tags strip live period="0.5" threshold="0.86" labels="CH 01,CH 02,CH 03"></ax-line>
@@ -64,11 +64,11 @@
               </div>
             </ax-panel>
 
-            <ax-panel class="ov-tl" code="A2" title="Temporal event" sub="Sequencing" meta="5 tracks // 360 samples" tone="s4" flush>
+            <ax-panel class="ov-tl" code="A2" title="Temporal event" sub="Sequencing" tone="s4" flush>
               <ax-timeline live></ax-timeline>
             </ax-panel>
 
-            <ax-panel class="ov-rail" code="S" title="System" meta="6 feeds">
+            <ax-panel class="ov-rail" code="S" title="System">
               <div class="stack">
                 <ax-seg k="CPU" value="0.46" live warn="0.7" alert="0.9"></ax-seg>
                 <ax-seg k="Memory" value="0.71" live amp="0.03" warn="0.7" alert="0.9"></ax-seg>
@@ -93,7 +93,7 @@
               <ax-table id="ov-tbl" live></ax-table>
             </ax-panel>
 
-            <ax-panel class="ov-heat" code="D4" title="Load" sub="Matrix" meta="8 CH x 24 H">
+            <ax-panel class="ov-heat" code="D4" title="Load" sub="Matrix">
               <ax-heat rows="8" cols="24" live></ax-heat>
             </ax-panel>
           </section>
@@ -101,7 +101,7 @@
           <!-- 01 frame --------------------------------------------------- -->
           <section class="sec sec-grid" data-sec="frame" hidden>
             <figure class="spec w4"><figcaption>AX-PANEL <i>variant=band</i></figcaption>
-              <ax-panel code="04" title="Thermal" sub="Array" meta="CH 01-16 // 60 HZ">
+              <ax-panel code="04" title="Thermal" sub="Array">
                 <ax-kv k="Azimuth" v="041.30" u="deg"></ax-kv>
                 <ax-kv k="Elevation" v="12.001" u="deg" jitter="0.004"></ax-kv>
                 <ax-kv k="Delta-V" v="+0.042" u="m/s" tone="ok"></ax-kv>
@@ -109,12 +109,12 @@
               </ax-panel>
             </figure>
             <figure class="spec w4"><figcaption>AX-PANEL <i>variant=rail · tone=s2</i></figcaption>
-              <ax-panel variant="rail" code="B2" title="Containment" meta="kPa" tone="s2">
+              <ax-panel variant="rail" code="B2" title="Containment" tone="s2">
                 <ax-stat label="Pressure" value="042.74" decimals="2" unit="kPa" colored tone="s2"></ax-stat>
               </ax-panel>
             </figure>
             <figure class="spec w4"><figcaption>AX-PANEL <i>active · tone=s4</i></figcaption>
-              <ax-panel active code="C9" title="Relay" sub="Node" meta="Sync" tone="s4">
+              <ax-panel active code="C9" title="Relay" sub="Node" tone="s4">
                 <ax-kv k="Node" v="HX-9"></ax-kv>
                 <ax-kv k="Latency" v="003.84" u="ms" jitter="0.2"></ax-kv>
                 <ax-kv k="Hops" v="7"></ax-kv>
@@ -158,7 +158,7 @@
               </ax-panel>
             </figure>
             <figure class="spec w4 tall"><figcaption>AX-PANEL <i>variant=bare · log</i></figcaption>
-              <ax-panel variant="bare" code="06" title="Audit" sub="Trail" meta="Live" class="fill">
+              <ax-panel variant="bare" code="06" title="Audit" sub="Trail" class="fill">
                 <ax-log lines="16" live period="2.2"></ax-log>
               </ax-panel>
             </figure>
@@ -229,7 +229,7 @@
               </div>
             </figure>
             <figure class="spec w8 tall"><figcaption>ROW DENSITY <i>dense 15px · 9.5px mono · no zebra</i></figcaption>
-              <ax-panel code="07" title="Dense" sub="Grid" meta="48 rows" tone="s2" flush class="fill dense-15">
+              <ax-panel code="07" title="Dense" sub="Grid" tone="s2" flush class="fill dense-15">
                 <ax-table id="ty-tbl"></ax-table>
               </ax-panel>
             </figure>
@@ -263,18 +263,17 @@
 
           <!-- 04 plot ---------------------------------------------------- -->
           <section class="sec sec-plot" data-sec="plot" hidden>
-            <ax-panel class="pl-a" code="P1" title="Series" sub="Compare" meta="Hatch · threshold · tags" tone="s1">
+            <ax-panel class="pl-a" code="P1" title="Series" sub="Compare" tone="s1">
               <div slot="head" class="ax-legend" data-legend="pl-line"></div>
               <ax-line id="pl-line" series="4" points="120" seed="22" tags hatch threshold="0.8" labels="CH 01,CH 02,CH 03,CH 04"></ax-line>
             </ax-panel>
-            <ax-panel class="pl-b" code="P2" title="Latency" sub="Distribution" meta="32 bins // 4 ms" tone="s2">
+            <ax-panel class="pl-b" code="P2" title="Latency" sub="Distribution" tone="s2">
               <ax-bars bins="32" seed="21" tone="s1" live></ax-bars>
             </ax-panel>
             <ax-panel class="pl-c" code="P3" title="Feature" sub="Space" tone="s4">
-              <span slot="meta" id="sc-count">1,100 pts // 3 clusters</span>
               <ax-scatter id="sc" points="1100" seed="8"></ax-scatter>
             </ax-panel>
-            <ax-panel class="pl-d" code="P4" title="Overview" sub="Detail" meta="240 samples // 2 ch" tone="s1">
+            <ax-panel class="pl-d" code="P4" title="Overview" sub="Detail" tone="s1">
               <div class="ov-plot">
                 <ax-line id="pl-detail" series="2" points="240" seed="61" strip live period="0.4" labels="IN,OUT"></ax-line>
                 <div class="ov-track-row"><span class="mini-k">Window</span><ax-track for="pl-detail" from="0.2" to="0.6"></ax-track></div>
@@ -284,13 +283,13 @@
 
           <!-- 05 field --------------------------------------------------- -->
           <section class="sec sec-field" data-sec="field" hidden>
-            <ax-panel class="fd-map" code="F1" title="Temporal event" sub="Sequencing" meta="7 sites // 5 routes" tone="s1">
+            <ax-panel class="fd-map" code="F1" title="Temporal event" sub="Sequencing" tone="s1">
               <ax-field seed="31"></ax-field>
             </ax-panel>
-            <ax-panel class="fd-heat" code="F2" title="Site" sub="Load" meta="7 sites x 48 h">
+            <ax-panel class="fd-heat" code="F2" title="Site" sub="Load">
               <ax-heat rows="7" cols="48" seed="9" labels="A-07,B-12,C-03,D-41,E-09,F-22,G-05" live period="1.2"></ax-heat>
             </ax-panel>
-            <ax-panel class="fd-strip" code="F3" title="Route" sub="Activity" meta="5 tracks // 128 samples" tone="s2">
+            <ax-panel class="fd-strip" code="F3" title="Route" sub="Activity" tone="s2">
               <ax-strip rows="5" points="128" seed="18" select="1" live period="0.2"></ax-strip>
             </ax-panel>
             <ax-panel class="fd-side" code="F4" title="Satellite" sub="Feed" tone="ok">
@@ -310,20 +309,19 @@
 
           <!-- 06 spatial ------------------------------------------------ -->
           <section class="sec sec-spatial" data-sec="spatial" hidden>
-            <ax-panel class="sp-terrain" code="G1" title="Terrain" sub="Survey" meta="84 x 84 // 7,056 pts" tone="s1">
+            <ax-panel class="sp-terrain" code="G1" title="Terrain" sub="Survey" tone="s1">
               <ax-terrain id="terrain"></ax-terrain>
             </ax-panel>
-            <ax-panel class="sp-globe" code="G2" title="Orbital" sub="Network" meta="6 sites // 3 sat" tone="s2">
+            <ax-panel class="sp-globe" code="G2" title="Orbital" sub="Network" tone="s2">
               <ax-globe></ax-globe>
             </ax-panel>
-            <ax-panel class="sp-schem" code="G3" title="Assembly" sub="SX-7" meta="5 parts // exploded" tone="s4">
+            <ax-panel class="sp-schem" code="G3" title="Assembly" sub="SX-7" tone="s4">
               <ax-schematic></ax-schematic>
             </ax-panel>
             <ax-panel class="sp-prof" code="G4" title="Scan" sub="Profile" tone="s1">
-              <span slot="meta" id="scan-meta">X 0.00 // COL 000</span>
               <ax-line id="scan-line" series="1" points="84" min="0" max="1" xstep="12" hatch labels="H" tones="s1"></ax-line>
             </ax-panel>
-            <ax-panel class="sp-hist" code="G5" title="Elevation" sub="Bands" meta="18 bands" tone="s2">
+            <ax-panel class="sp-hist" code="G5" title="Elevation" sub="Bands" tone="s2">
               <ax-bars id="elev-bars" bins="18" step="1" every="3" prefix="B" measure="Share" tone="s2"></ax-bars>
             </ax-panel>
             <ax-panel class="sp-side" code="G6" title="Survey" sub="State" tone="ok">
@@ -348,7 +346,6 @@
           <section class="sec sec-model" data-sec="model" hidden>
             <ax-panel class="md-net" code="M1" title="Transformer" sub="Stack" tone="s1">
               <ax-segment slot="head" id="arch-seg" options="gpt2=GPT-2 small,llama3=Llama 3 8B" value="gpt2"></ax-segment>
-              <span slot="meta" id="net-meta">L03 // 12 layers</span>
               <ax-network id="net" arch="gpt2"></ax-network>
             </ax-panel>
             <ax-panel class="md-cfg" code="M2" title="Config" tone="s2">
@@ -369,14 +366,12 @@
               </div>
             </ax-panel>
             <ax-panel class="md-attn" code="M3" title="Attention" sub="Pattern" tone="s2">
-              <span slot="meta" id="attn-meta">L03 H00 // causal</span>
               <ax-heat id="attn" rows="16" cols="16" tone="s2"></ax-heat>
             </ax-panel>
-            <ax-panel class="md-norm" code="M4" title="Activation" sub="Norm" meta="Per layer" tone="s1">
+            <ax-panel class="md-norm" code="M4" title="Activation" sub="Norm" tone="s1">
               <ax-bars id="act-bars" bins="12" step="1" every="1" prefix="L" measure="Norm" tone="s1"></ax-bars>
             </ax-panel>
             <ax-panel class="md-params" code="M5" title="Parameter" sub="Budget" tone="s4" flush>
-              <span slot="meta" id="param-meta"></span>
               <ax-table id="param-tbl"></ax-table>
               <div class="param-foot">
                 <ax-tiles id="param-tiles" items="12:LAYERS,12:HEADS,64:HEAD DIM,04:FF RATIO" warn="0"></ax-tiles>
@@ -438,7 +433,7 @@
               <ax-matrix cols="32" rows="5" seed="2" live tone="s1"></ax-matrix>
             </figure>
             <figure class="spec w12"><figcaption>COMPOSED <i>filter rail · result distribution · summary</i></figcaption>
-              <ax-panel code="Q1" title="Query" sub="Builder" meta="events_2026_12 // 1.28M rows" tone="s1" class="query">
+              <ax-panel code="Q1" title="Query" sub="Builder" tone="s1" class="query">
                 <div class="query__grid">
                   <div class="stack">
                     <ax-segment label="Source" options="ing=Ingest,api=API,job=Jobs" value="api"></ax-segment>

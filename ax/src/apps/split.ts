@@ -79,28 +79,3 @@ export class AxSplit extends AxElement {
     return g;
   }
 }
-
-/** A provenance chain, `src › step › step`, set as text in `chain`. */
-export class AxLineage extends AxElement {
-  static observedAttributes = ["chain"];
-
-  protected init() {
-    this.paint();
-  }
-
-  attributeChangedCallback() {
-    if (this.isConnected) this.paint();
-  }
-
-  private paint() {
-    this.replaceChildren();
-    this.str("chain")
-      .split("›")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .forEach((s, i) => {
-        if (i) this.append(el("i", "", "›"));
-        this.append(el("span", i === 0 ? "is-src" : "", s));
-      });
-  }
-}

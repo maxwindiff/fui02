@@ -62,7 +62,7 @@ ax-split[dir="col"] { flex-direction: column; }
 .split__pane { min-width: 0; min-height: 0; }
 .split__pane:not(ax-split) { display: flex; flex-direction: column; }
 .split__pane > ax-panel { flex: 1; min-height: 0; }
-.split__gutter { flex: 0 0 6px; position: relative; cursor: col-resize; touch-action: none; }
+.split__gutter { flex: 0 0 var(--ax-gap); position: relative; cursor: col-resize; touch-action: none; }
 ax-split[dir="col"] > .split__gutter { cursor: row-resize; }
 .split__gutter::after { content: ""; position: absolute; inset: 0; margin: auto; width: 1px; height: 18px; background: var(--ax-t08); transition: background 0.12s, height 0.18s var(--ax-ease); }
 ax-split[dir="col"] > .split__gutter::after { width: 18px; height: 1px; }
@@ -83,11 +83,6 @@ ax-panel[folded] [slot="fold"] { display: flex; }
 /* stacked edges behind a panel that has more pages (fold or drill) */
 ax-panel[stacked] { box-shadow: 3px 3px 0 -1px color-mix(in srgb, var(--ax-line) 70%, transparent), 6px 6px 0 -2px color-mix(in srgb, var(--ax-line) 35%, transparent); }
 
-/* lineage ------------------------------------------------------------ */
-
-ax-lineage { display: inline-flex; align-items: center; gap: 4px; font: 500 var(--ax-t5) var(--ax-m); color: var(--ax-t45); letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; overflow: hidden; }
-ax-lineage i { font-style: normal; color: var(--ax-t22); }
-ax-lineage .is-src { color: var(--ax-t70); }
 
 ax-panel > .ax-panel__body > [hidden] { display: none !important; }
 
@@ -154,7 +149,6 @@ ax-panel > .ax-panel__body > .ax-canvas { flex: 1; min-height: 0; }
 .kpis ax-stat .ax-stat__val { font-size: calc(18px * var(--ax-scale)); }
 .kpis .ax-stat__foot { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub-head { display: flex; align-items: center; gap: 8px; padding: 2px 0 3px; }
-.sub-head ax-lineage { margin-left: auto; }
 
 .transport { display: flex; align-items: center; gap: 8px; }
 .transport__btn { width: 20px; height: 16px; display: grid; place-items: center; cursor: pointer; box-shadow: inset 0 0 0 1px var(--ax-rule); color: var(--ax-t70); }

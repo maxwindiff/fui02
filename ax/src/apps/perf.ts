@@ -455,7 +455,6 @@ export class TraceView extends AxCanvas {
       g.strokeRect(bx + 0.5, by + 0.5, w - 1, lines.length * 11 + 5);
       lines.forEach((l, k) => this.label(l, bx + 6, by + 8 + k * 11, k ? alpha(th.text, 0.75) : th.text, 8));
     }
-    this.dispatchEvent(new CustomEvent("readout", { detail: `${fmtTime(span)} VIEW · ${fmt(pxPer * 1000, pxPer < 0.01 ? 3 : 1)} PX/MS` }));
     if (this.contentH > this.h) {
       const k = this.h / this.contentH;
       const max = this.contentH - this.h + 8;
@@ -923,19 +922,15 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   stage.innerHTML = `
     <ax-split id="pf-left" dir="col" sizes="62,38">
       <ax-panel code="P1" title="Trace" sub="Timeline" id="pf-trace-panel">
-        <ax-lineage slot="head" chain="torch.profiler ×4 › chrome trace › nest + self"></ax-lineage>
-        <span slot="meta" id="pf-readout"></span>
         <pf-overview style="flex:0 0 34px"></pf-overview>
         <pf-trace class="fill"></pf-trace>
       </ax-panel>
       <ax-split id="pf-bottom" dir="row" sizes="40,28,32">
         <ax-panel code="P2" title="Ops" sub="Self time" foldable>
-          <ax-lineage slot="head" chain="cpu_op › self = dur − children › Σ ranks"></ax-lineage>
           <ax-table id="pf-ops" class="fill"></ax-table>
         </ax-panel>
         <ax-panel code="P3" id="pf-side" stacked></ax-panel>
         <ax-panel code="P4" title="Roofline" sub="Measured" foldable>
-          <ax-lineage slot="head" chain="input dims › 2MNK › µs"></ax-lineage>
           <pf-roof class="fill"></pf-roof>
         </ax-panel>
       </ax-split>
@@ -958,8 +953,6 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   const over = stage.querySelector("pf-overview") as TraceOverview;
   const roof = stage.querySelector("pf-roof") as Roofline;
   over.onView = (v) => view.setView(v);
-  const readout = stage.querySelector("#pf-readout")!;
-  view.addEventListener("readout", (e) => (readout.textContent = (e as CustomEvent<string>).detail));
   view.addEventListener("view", () => over.invalidate());
   roof.pts = roofPoints();
 

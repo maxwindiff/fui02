@@ -538,11 +538,9 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
       </ax-panel>
       <ax-split id="ip-mid2" dir="row" sizes="44,28,28">
         <ax-panel code="I2" title="Logit" sub="Lens" foldable>
-          <ax-lineage slot="head" chain="resid post › LN_f › W_U › top-1"></ax-lineage>
           <ip-lens class="fill"></ip-lens>
         </ax-panel>
         <ax-panel code="I3" title="Attention" sub="All heads" foldable stacked>
-          <span slot="meta" class="t5">12 × 12 · CAUSAL</span>
           <ip-thumbs class="fill"></ip-thumbs>
         </ax-panel>
         <ax-panel code="I4" id="ip-side"></ax-panel>

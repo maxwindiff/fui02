@@ -214,11 +214,6 @@ tb.addEventListener("select", (e) => {
 tb.select(tb.rows[0]);
 ovTbl.select(ovTbl.rows[2]);
 
-$("#sc").addEventListener("brush", (e) => {
-  const { n, total } = (e as CustomEvent).detail;
-  $("#sc-count").textContent = n === total ? `${fmt(total)} pts // 3 clusters` : `SEL ${fmt(n)} / ${fmt(total)}`;
-});
-
 const ctlSearch = $<AxSearch>("#ctl-search");
 ctlSearch.count(1244, 1244);
 ctlSearch.addEventListener("input", () => ctlSearch.count(ctlSearch.value ? Math.max(0, 1244 - ctlSearch.value.length * 397) : 1244, 1244));
@@ -228,10 +223,9 @@ ctlSearch.addEventListener("input", () => ctlSearch.count(ctlSearch.value ? Math
 const terrain = $<AxTerrain>("#terrain");
 const scanLine = $<AxLine>("#scan-line");
 terrain.addEventListener("scan", (e) => {
-  const { col, x, profile } = (e as CustomEvent).detail;
+  const { profile } = (e as CustomEvent).detail;
   scanLine.series = [profile];
   scanLine.invalidate();
-  $("#scan-meta").textContent = `X ${x.toFixed(2)} // COL ${pad(col, 3)}`;
 });
 requestAnimationFrame(() => {
   const bars = $<AxBars>("#elev-bars");
@@ -256,7 +250,6 @@ function paramRows(a: Arch): Row[] {
     ["LM head", gpt ? "Tied to WTE" : `${d}\u00D7${fmt(a.vocab)}`, gpt ? 0 : a.vocab * d],
   ];
   const total = parts.reduce((s, p) => s + p[2], 0);
-  $("#param-meta").textContent = `Total ${(total / 1e6).toFixed(1)}M`;
   return parts.map(([name, shape, n]) => ({ name, shape, params: n / 1e6, share: n / total }));
 }
 
@@ -287,7 +280,6 @@ function setLayer(i: number) {
   const a = net.arch;
   const head = i % a.heads;
   $("#layer-rule span").textContent = `Layer ${pad(i, 2)}`;
-  $("#net-meta").textContent = `L${pad(i, 2)} // ${a.layers} layers`;
   const norm = 1.1 + (i / a.layers) * 6.5 + seeded(i + 3)() * 0.8;
   const st = $("#layer-stat");
   st.setAttribute("value", norm.toFixed(2));
@@ -300,7 +292,6 @@ function setLayer(i: number) {
   heat.cells = causal(i, head);
   heat.rowLabels = Array.from({ length: 16 }, (_, k) => `T${pad(k, 2)}`);
   heat.invalidate();
-  $("#attn-meta").textContent = `L${pad(i, 2)} H${pad(head, 2)} // causal 16`;
 }
 
 function setArch(key: string) {

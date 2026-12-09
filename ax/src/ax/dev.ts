@@ -16,7 +16,6 @@ const BODY = `
     <ax-slider label="Glow" data-key="glow" min="0" max="1" step="0.01" tip="Soft halo on plotted lines and status pips. Text never glows." tip-code="--ax-glow"></ax-slider>
     <ax-slider label="Panel glass" data-key="glass" min="0" max="1" step="0.01" tip="Opacity of panel fills over the background." tip-code="--ax-glass"></ax-slider>
     <ax-slider label="Rules" data-key="rules" min="0" max="1" step="0.01" tip="Strength of hairlines, panel edges and plot gridlines." tip-code="--ax-rules"></ax-slider>
-    <ax-slider label="Grid" data-key="grid" min="0" max="1" step="0.01" tip="Opacity of the background coordinate grid." tip-code="--ax-grid"></ax-slider>
     <ax-rule>Data · Motion</ax-rule>
     <ax-toggle label="Live data" data-key="live" tip="Feeds and replays push new samples. Off freezes them." tip-code=".ax-still"></ax-toggle>
     <ax-slider label="Data speed" data-key="speed" min="0.1" max="3" step="0.05" unit="x" tip="Multiplier on feed rates and the playheads." tip-code="--ax-speed"></ax-slider>

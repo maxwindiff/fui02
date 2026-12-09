@@ -46,7 +46,6 @@ export interface Settings {
   glow: number;
   glass: number;
   rules: number;
-  grid: number;
   zebra: boolean;
   speed: number;
   rate: string;
@@ -70,7 +69,6 @@ export const DEFAULTS: Settings = {
   glow: 0.35,
   glass: 0.6,
   rules: 0.6,
-  grid: 0,
   zebra: true,
   speed: 1,
   rate: "60",
@@ -149,12 +147,12 @@ class Store extends EventTarget {
       "--ax-scale": String(s.scale),
       "--ax-row": `${Math.round(row * s.scale)}px`,
       "--ax-pad-x": `${Math.round((s.density === "cozy" ? 14 : s.density === "compact" ? 12 : 10) * s.scale)}px`,
+      "--ax-gap": `${Math.round(10 * s.scale)}px`,
       "--ax-pad-y": `${Math.round((s.density === "cozy" ? 10 : s.density === "compact" ? 8 : 6) * s.scale)}px`,
       "--ax-t3": `calc(${s.density === "dense" ? 9.5 : 10}px * var(--ax-scale))`,
       "--ax-glow": String(s.glow),
       "--ax-glass": String(s.glass),
       "--ax-rules": String(s.rules),
-      "--ax-grid": String(s.grid),
       "--ax-speed": String(Math.max(0.1, s.speed)),
     };
   }

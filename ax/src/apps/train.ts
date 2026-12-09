@@ -1003,14 +1003,12 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
       <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
         <span slot="meta" id="tr-transport"></span>
-        <ax-lineage slot="head" chain="loss ×4 ranks › all-reduce mean › EWMA 0.96"></ax-lineage>
         <span slot="fold" class="t5" id="tr-fold-loss"></span>
         <tr-loss></tr-loss>
       </ax-panel>
       <ax-split id="tr-bottom" dir="row" sizes="38,34,28">
         <div class="col">
           <ax-panel code="T2" title="Rank" sub="Timing" foldable class="fill">
-            <ax-lineage slot="head" chain="perf_counter › step wall › ÷ median"></ax-lineage>
             <tr-ranks class="fill"></tr-ranks>
           </ax-panel>
           <ax-panel code="T3" title="Phase" sub="Split" foldable style="flex:0 0 38%">
@@ -1019,7 +1017,6 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
         </div>
         <div class="col">
           <ax-panel code="T4" title="Update" sub="Ratio" foldable class="fill">
-            <ax-lineage slot="head" chain="AdamW step › |Δw|/|w| › log10"></ax-lineage>
             <tr-layers class="fill"></tr-layers>
           </ax-panel>
           <ax-panel code="T5" title="Head" sub="Entropy" foldable style="flex:0 0 40%">

@@ -277,9 +277,10 @@ export class SimScene extends AxView3D {
     g.beginPath();
     for (let d = 0; d < 360; d += 3) {
       const a = (d * Math.PI) / 180;
+      const r1 = REACH + (d % 15 ? 0.022 : 0.045);
       this.P([Math.cos(a) * REACH, Math.sin(a) * REACH, Z]);
       g.moveTo(this.px, this.py);
-      this.P([Math.cos(a + 0.03) * (REACH + 0.05), Math.sin(a + 0.03) * (REACH + 0.05), Z]);
+      this.P([Math.cos(a) * r1, Math.sin(a) * r1, Z]);
       g.lineTo(this.px, this.py);
     }
     g.stroke();
@@ -663,12 +664,24 @@ export class SimTime extends AxCanvas {
     return this.L + (t / this.dur()) * (this.w - this.L - 6);
   }
 
+  /** The faint background and outline of a track row. */
+  private track(th: Theme, y: number, h: number) {
+    const g = this.g;
+    const x0 = this.L, w = this.w - this.L - 6;
+    g.fillStyle = alpha(th.text, 0.03);
+    g.fillRect(x0, y, w, h);
+    g.strokeStyle = alpha(th.text, 0.07);
+    g.lineWidth = 1;
+    g.strokeRect(x0 + 0.5, y + 0.5, w - 1, h - 1);
+  }
+
   protected draw(th: Theme) {
     if (!sim.eps.length) return;
     const g = this.g;
     const e = E();
     const tones: Record<string, string> = { approach: th.s1, descend: th.s1, grasp: th.warn, lift: th.ok, transfer: th.s2, lower: th.s2, release: th.s4, retreat: th.s3, home: th.s3, skip: th.alert };
     this.label("PHASE", 2, 8, alpha(th.text, 0.5), 7.5);
+    this.track(th, 2, 12);
     let cur = e.frames[0].phase, start = 0;
     const segs: [string, number, number, number | null][] = [];
     e.frames.forEach((f, i) => {
@@ -685,6 +698,7 @@ export class SimTime extends AxCanvas {
       if (x1 - x0 > 34) this.label(`${ph.toUpperCase()}${box != null ? ` ${box}` : ""}`, x0 + 3, 8, th.text, 7);
     }
     this.label("EVENTS", 2, 24, alpha(th.text, 0.5), 7.5);
+    this.track(th, 17, 15);
     e.events.forEach((ev, k) => {
       if (ev.kind === "phase") return;
       const x = this.x(ev.t);
@@ -710,6 +724,7 @@ export class SimTime extends AxCanvas {
     keys.forEach((k, r) => {
       const y = top + r * rh;
       this.label(k.replace(/finger_/g, "F").replace("box", "B").toUpperCase(), 2, y + rh / 2, alpha(th.text, 0.55), 7);
+      this.track(th, y, rh - 1);
       for (let i = 0; i < e.frames.length; i++) {
         const c = e.frames[i].contacts.find((x) => `${x[0]}·${x[1]}` === k);
         if (!c) continue;
@@ -719,6 +734,7 @@ export class SimTime extends AxCanvas {
     });
     const gy = top + keys.length * rh + 6, gh = this.h - gy - 4;
     this.label("GRIP", 2, gy + gh / 2, alpha(th.text, 0.55), 7.5);
+    this.track(th, gy - 2, gh + 4);
     const p = new Path2D();
     e.frames.forEach((f, i) => {
       const y = gy + gh - (f.grip / 0.1) * gh;
@@ -987,12 +1003,10 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
     <ax-split id="sm-left" dir="col" sizes="66,34">
       <ax-split id="sm-top" dir="row" sizes="62,38">
         <ax-panel code="S1" title="Scene" sub="Replay">
-          <ax-lineage slot="head" chain="MuJoCo ${sim.mujoco} › 500 Hz › xpos/xquat @ 50 Hz"></ax-lineage>
           <div slot="meta" class="transport" id="sm-tr"></div>
           <sm-scene class="fill"></sm-scene>
         </ax-panel>
         <ax-panel code="S2" title="Joints" sub="Tracking" foldable>
-          <ax-lineage slot="head" chain="qpos vs ctrl › actuator_force"></ax-lineage>
           <sm-joints class="fill"></sm-joints>
         </ax-panel>
       </ax-split>

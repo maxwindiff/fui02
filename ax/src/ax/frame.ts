@@ -5,17 +5,17 @@ export class AxScreen extends AxElement {
     store.apply();
     const bg = el("div", "ax-screen__bg");
     bg.setAttribute("aria-hidden", "true");
-    bg.append(el("div", "ax-screen__haze"), el("div", "ax-screen__grid"));
+    bg.append(el("div", "ax-screen__haze"));
     this.prepend(bg);
   }
 }
 
 /**
  * A framed zone. Children become the body. Children with `slot="head"` move into the header after the title, and
- * children with `slot="meta"` replace the right-aligned meta text.
+ * children with `slot="meta"` go to its right end.
  */
 export class AxPanel extends AxElement {
-  static observedAttributes = ["title", "sub", "code", "meta"];
+  static observedAttributes = ["title", "sub", "code"];
   private titleEl!: HTMLElement;
   private codeEl!: HTMLElement;
   private metaEl!: HTMLElement;
@@ -57,7 +57,6 @@ export class AxPanel extends AxElement {
     this.text = this.str("title");
     this.titleEl.textContent = this.text + (this.hasAttribute("sub") ? " " : "");
     if (this.hasAttribute("sub")) this.titleEl.append(el("b", "", this.str("sub")));
-    if (this.hasAttribute("meta")) this.metaEl.textContent = this.str("meta");
   }
 
   get body() {

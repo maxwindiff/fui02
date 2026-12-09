@@ -3,10 +3,10 @@ import "./apps.css";
 import { hub } from "./hub";
 import { Analyzer, AxIssues } from "./issues";
 import { AxLinks } from "./links";
-import { AxLineage, AxSplit } from "./split";
+import { AxSplit } from "./split";
 
 defineAll();
-for (const [n, c] of [["ax-issues", AxIssues], ["ax-links", AxLinks], ["ax-split", AxSplit], ["ax-lineage", AxLineage]] as [string, CustomElementConstructor][])
+for (const [n, c] of [["ax-issues", AxIssues], ["ax-links", AxLinks], ["ax-split", AxSplit]] as [string, CustomElementConstructor][])
   if (!customElements.get(n)) customElements.define(n, c);
 
 type Mount = (stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) => (() => void) | void;

@@ -17,9 +17,9 @@
   --ax-glow: 0.35;
   --ax-pad-x: 10px;
   --ax-pad-y: 6px;
+  --ax-gap: 10px;
   --ax-glass: 0.6;
   --ax-rules: 0.6;
-  --ax-grid: 0.5;
   --ax-speed: 1;
 
   --ax-f: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
@@ -72,17 +72,6 @@ ax-screen {
     radial-gradient(ellipse 120% 90% at 50% 45%, transparent 55%, rgb(0 0 0 / 0.55) 100%),
     radial-gradient(ellipse 70% 55% at 42% 38%, color-mix(in srgb, var(--ax-band) 80%, transparent), transparent 70%),
     radial-gradient(ellipse 45% 40% at 88% 96%, color-mix(in srgb, var(--ax-accent) 8%, transparent), transparent 70%);
-}
-.ax-screen__grid {
-  position: absolute;
-  inset: 0;
-  opacity: calc(var(--ax-grid) * 0.8);
-  background:
-    linear-gradient(color-mix(in srgb, var(--ax-accent) 22%, var(--ax-line)) 1px, transparent 1px) 0 0 / 120px 120px,
-    linear-gradient(90deg, color-mix(in srgb, var(--ax-accent) 22%, var(--ax-line)) 1px, transparent 1px) 0 0 / 120px 120px,
-    linear-gradient(color-mix(in srgb, var(--ax-line) 45%, transparent) 1px, transparent 1px) 0 0 / 24px 24px,
-    linear-gradient(90deg, color-mix(in srgb, var(--ax-line) 45%, transparent) 1px, transparent 1px) 0 0 / 24px 24px;
-  mask-image: radial-gradient(ellipse 90% 85% at 50% 45%, #000 40%, transparent 100%);
 }
 :where(ax-screen > :not(.ax-screen__bg)) { position: relative; z-index: 1; }
 
@@ -141,7 +130,7 @@ ax-panel[variant="rail"]::after {
   align-items: center;
   gap: 8px;
   flex: none;
-  height: calc(17px * var(--ax-scale));
+  height: calc(15px * var(--ax-scale));
   padding: 0 7px 0 0;
   background: var(--ax-band);
   white-space: nowrap;
@@ -164,7 +153,7 @@ ax-panel[variant="rail"] .ax-panel__head { margin-top: 3px; }
 ax-panel[variant="rail"] .ax-panel__code,
 ax-panel[variant="bare"] .ax-panel__code { background: none; color: var(--ax-tone); padding: 0 4px 0 0; min-width: 0; }
 .ax-panel__title {
-  font: 600 var(--ax-t2) var(--ax-f);
+  font: 600 calc(10px * var(--ax-scale)) var(--ax-f);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--ax-text);
@@ -299,7 +288,7 @@ ax-pip {
   width: calc(6px * var(--ax-scale));
   height: calc(6px * var(--ax-scale));
   background: var(--ax-tone);
-  box-shadow: 0 0 calc(var(--ax-glow) * 14px) calc(var(--ax-glow) * 1.5px) color-mix(in srgb, var(--ax-tone) 80%, transparent);
+  box-shadow: 0 0 calc(var(--ax-glow) * 8px) color-mix(in srgb, var(--ax-tone) 60%, transparent);
   vertical-align: middle;
   flex: none;
 }
@@ -321,9 +310,9 @@ ax-seg[bare] { grid-template-columns: 1fr; height: auto; }
 .ax-seg__k { font: 500 var(--ax-t4) var(--ax-f); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ax-t70); min-width: 6.5em; white-space: nowrap; }
 .ax-seg__track { display: flex; gap: 1px; height: calc(7px * var(--ax-scale)); }
 .ax-seg__cell { flex: 1; background: var(--ax-t08); }
-.ax-seg__cell.is-on { background: var(--ax-tone); box-shadow: 0 0 calc(var(--ax-glow) * 6px) color-mix(in srgb, var(--ax-tone) 75%, transparent); }
-.ax-seg__cell.is-warn { background: var(--ax-warn); box-shadow: 0 0 calc(var(--ax-glow) * 6px) color-mix(in srgb, var(--ax-warn) 75%, transparent); }
-.ax-seg__cell.is-alert { background: var(--ax-alert); box-shadow: 0 0 calc(var(--ax-glow) * 6px) color-mix(in srgb, var(--ax-alert) 75%, transparent); }
+.ax-seg__cell.is-on { background: var(--ax-tone); box-shadow: 0 0 calc(var(--ax-glow) * 3px) color-mix(in srgb, var(--ax-tone) 45%, transparent); }
+.ax-seg__cell.is-warn { background: var(--ax-warn); box-shadow: 0 0 calc(var(--ax-glow) * 3px) color-mix(in srgb, var(--ax-warn) 45%, transparent); }
+.ax-seg__cell.is-alert { background: var(--ax-alert); box-shadow: 0 0 calc(var(--ax-glow) * 3px) color-mix(in srgb, var(--ax-alert) 45%, transparent); }
 .ax-seg__v { font: 500 var(--ax-t3) var(--ax-m); color: var(--ax-text); text-align: right; min-width: 3.6em; white-space: nowrap; }
 .ax-seg__v i { font-style: normal; color: var(--ax-t45); font-size: var(--ax-t5); }
 
@@ -336,9 +325,9 @@ ax-bullet { display: grid; grid-template-columns: auto 1fr auto; align-items: ce
 ax-matrix { display: grid; gap: 2px; color: var(--ax-tone); }
 .ax-matrix__cell { aspect-ratio: 1; background: var(--ax-t08); position: relative; }
 .ax-matrix__cell[data-s="1"] { background: color-mix(in srgb, var(--ax-tone) 45%, transparent); }
-.ax-matrix__cell[data-s="2"] { background: var(--ax-tone); box-shadow: 0 0 calc(var(--ax-glow) * 8px) color-mix(in srgb, var(--ax-tone) 75%, transparent); }
-.ax-matrix__cell[data-s="3"] { background: var(--ax-warn); box-shadow: 0 0 calc(var(--ax-glow) * 8px) color-mix(in srgb, var(--ax-warn) 75%, transparent); }
-.ax-matrix__cell[data-s="4"] { background: var(--ax-alert); box-shadow: 0 0 calc(var(--ax-glow) * 8px) color-mix(in srgb, var(--ax-alert) 75%, transparent); }
+.ax-matrix__cell[data-s="2"] { background: var(--ax-tone); box-shadow: 0 0 calc(var(--ax-glow) * 4px) color-mix(in srgb, var(--ax-tone) 45%, transparent); }
+.ax-matrix__cell[data-s="3"] { background: var(--ax-warn); box-shadow: 0 0 calc(var(--ax-glow) * 4px) color-mix(in srgb, var(--ax-warn) 45%, transparent); }
+.ax-matrix__cell[data-s="4"] { background: var(--ax-alert); box-shadow: 0 0 calc(var(--ax-glow) * 4px) color-mix(in srgb, var(--ax-alert) 45%, transparent); }
 .ax-matrix__cell:hover { outline: 1px solid var(--ax-text); outline-offset: 1px; }
 
 /* table -------------------------------------------------------------- */
@@ -621,9 +610,9 @@ ax-matrix[dots] { gap: 3px; }
 ax-matrix[dots] .ax-matrix__cell { background: none; }
 ax-matrix[dots] .ax-matrix__cell::before { content: ""; position: absolute; inset: 30%; background: var(--ax-t22); }
 ax-matrix[dots] .ax-matrix__cell[data-s="1"]::before { background: var(--ax-t45); }
-ax-matrix[dots] .ax-matrix__cell[data-s="2"]::before { background: var(--ax-tone); inset: 22%; box-shadow: 0 0 calc(var(--ax-glow) * 8px) color-mix(in srgb, var(--ax-tone) 75%, transparent); }
-ax-matrix[dots] .ax-matrix__cell[data-s="3"]::before { background: var(--ax-warn); inset: 22%; box-shadow: 0 0 calc(var(--ax-glow) * 8px) color-mix(in srgb, var(--ax-warn) 75%, transparent); }
-ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-alert); inset: 15%; box-shadow: 0 0 calc(var(--ax-glow) * 8px) color-mix(in srgb, var(--ax-alert) 75%, transparent); }
+ax-matrix[dots] .ax-matrix__cell[data-s="2"]::before { background: var(--ax-tone); inset: 22%; box-shadow: 0 0 calc(var(--ax-glow) * 4px) color-mix(in srgb, var(--ax-tone) 45%, transparent); }
+ax-matrix[dots] .ax-matrix__cell[data-s="3"]::before { background: var(--ax-warn); inset: 22%; box-shadow: 0 0 calc(var(--ax-glow) * 4px) color-mix(in srgb, var(--ax-warn) 45%, transparent); }
+ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-alert); inset: 15%; box-shadow: 0 0 calc(var(--ax-glow) * 4px) color-mix(in srgb, var(--ax-alert) 45%, transparent); }
 
 /* boot keyframes (all finite) ---------------------------------------- */
 

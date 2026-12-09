@@ -691,7 +691,6 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     <ax-split id="re-center" dir="col" sizes="62,38">
       <ax-split id="re-top" dir="row" sizes="56,44">
         <ax-panel code="B4" title="Disassembly" sub="Linear">
-          <ax-lineage slot="head" chain="objdump --macho › arm64 › xref + line"></ax-lineage>
           <re-list class="fill"></re-list>
         </ax-panel>
         <ax-panel code="B5" title="Graph" sub="CFG" stacked>
@@ -701,7 +700,6 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
       <ax-split id="re-bot" dir="row" sizes="50,50">
         <ax-panel code="B6" id="re-tabs"></ax-panel>
         <ax-panel code="B7" title="Source" sub="Debug info" foldable>
-          <ax-lineage slot="head" chain="DWARF line table › target.c"></ax-lineage>
           <div class="re-src" id="re-src"></div>
         </ax-panel>
       </ax-split>
