@@ -63,9 +63,9 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   palette: "p5",
-  font: "chakra",
+  font: "barlow",
   mono: "jetbrains",
-  scale: 1.15,
+  scale: 1.1,
   density: "dense",
   glow: 0.35,
   glass: 0.6,
