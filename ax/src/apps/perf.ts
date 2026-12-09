@@ -146,7 +146,7 @@ export class TraceView extends AxCanvas {
     hub.anchor((id) => this.anchorOf(id));
     this.cv.addEventListener("wheel", (e) => {
       e.preventDefault();
-      if (e.ctrlKey || e.metaKey) this.zoom(Math.exp(e.deltaY * 0.004), this.timeAt(e.offsetX));
+      if (e.ctrlKey || e.metaKey) this.zoom(Math.exp(e.deltaY * (e.ctrlKey ? 0.006 : 0.004)), this.timeAt(e.offsetX));
       else if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) this.pan((e.deltaX || e.deltaY) / this.w);
       else {
         const max = Math.max(0, this.contentH - this.h + 8);

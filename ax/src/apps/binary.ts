@@ -210,7 +210,7 @@ export class CfgView extends AxCanvas {
     });
     this.cv.addEventListener("wheel", (e) => {
       e.preventDefault();
-      const k = Math.exp(-e.deltaY * 0.002);
+      const k = Math.exp(-e.deltaY * (e.ctrlKey ? 0.003 : 0.002));
       const nk = Math.max(0.3, Math.min(2.5, this.pan.k * k));
       this.pan.x = e.offsetX - ((e.offsetX - this.pan.x) * nk) / this.pan.k;
       this.pan.y = e.offsetY - ((e.offsetY - this.pan.y) * nk) / this.pan.k;

@@ -99,7 +99,7 @@ export abstract class AxView3D extends AxCanvas {
       "wheel",
       (e) => {
         e.preventDefault();
-        this.zoom = Math.max(0.5, Math.min(3, this.zoom * Math.exp(-e.deltaY * 0.0012)));
+        this.zoom = Math.max(0.5, Math.min(3, this.zoom * Math.exp(-e.deltaY * (e.ctrlKey ? 0.0018 : 0.0012))));
         this.invalidate();
       },
       { passive: false },
