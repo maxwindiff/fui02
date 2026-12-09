@@ -167,13 +167,13 @@ ax-panel > .ax-panel__body > .ax-canvas { flex: 1; min-height: 0; }
 .transport__live.is-replay { color: var(--ax-t45); }
 
 .samples { overflow: auto; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; scrollbar-width: thin; scrollbar-color: var(--ax-line) transparent; }
-.sample { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; }
+.sample { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; padding-left: 6px; }
 .sample__k { font: 500 var(--ax-t5) var(--ax-m); color: var(--ax-t45); text-transform: uppercase; }
 .sample__k b { display: block; color: var(--ax-text); font-weight: 500; font-size: var(--ax-t3); }
 .sample__t { font: 400 var(--ax-t4) / 1.4 var(--ax-m); color: var(--ax-t70); white-space: pre-wrap; word-break: break-all; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .sample__t mark { background: none; color: var(--ax-t45); }
 .sample.is-lit .sample__t { color: var(--ax-text); }
-.sample.is-lit { box-shadow: inset 2px 0 0 var(--ax-accent); padding-left: 4px; }
+.sample.is-lit { box-shadow: inset 2px 0 0 var(--ax-accent); }
 
 /* perf ---------------------------------------------------------------- */
 
@@ -224,7 +224,7 @@ ax-table tr.is-lit td:first-child { box-shadow: inset 2px 0 0 var(--ax-accent); 
 
 re-list, re-cfg { outline: none; }
 .re-list { overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--ax-line) transparent; }
-.re-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; height: var(--ax-row); align-items: center; padding: 0 2px; cursor: pointer; box-shadow: inset 0 -1px 0 var(--ax-t08); }
+.re-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; height: var(--ax-row); align-items: center; padding: 0 2px 0 6px; cursor: pointer; box-shadow: inset 0 -1px 0 var(--ax-t08); }
 .re-row:hover { background: var(--ax-t08); }
 .re-row.is-lit { background: color-mix(in srgb, var(--ax-accent) 12%, transparent); box-shadow: inset 2px 0 0 var(--ax-accent); }
 .re-row__n { font: 500 var(--ax-t3) var(--ax-m); color: var(--ax-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

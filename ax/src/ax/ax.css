@@ -523,6 +523,7 @@ ax-log { display: block; overflow: hidden; min-height: 0; }
   align-items: baseline;
   height: var(--ax-row);
   align-content: center;
+  padding-left: 6px;
   font: 500 var(--ax-t4) var(--ax-m);
   white-space: nowrap;
 }
@@ -531,7 +532,7 @@ ax-log { display: block; overflow: hidden; min-height: 0; }
 .ax-log__code { color: var(--ax-t70); }
 .ax-log__msg { color: var(--ax-t70); overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; font-family: var(--ax-f); letter-spacing: 0.06em; }
 .ax-log__row[tone="warn"],
-.ax-log__row[tone="alert"] { box-shadow: inset 2px 0 0 var(--ax-tone); padding-left: 6px; background: color-mix(in srgb, var(--ax-tone) 6%, transparent); }
+.ax-log__row[tone="alert"] { box-shadow: inset 2px 0 0 var(--ax-tone); background: color-mix(in srgb, var(--ax-tone) 6%, transparent); }
 .ax-log__row[tone="warn"] .ax-log__msg,
 .ax-log__row[tone="alert"] .ax-log__msg { color: var(--ax-text); }
 .ax-log__row.is-new { animation: ax-row-in 0.5s var(--ax-ease); }
