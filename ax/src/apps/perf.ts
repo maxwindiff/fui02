@@ -339,6 +339,7 @@ export class TraceView extends AxCanvas {
     const [va, vb] = perf.view;
     const span = vb - va;
     const pxPer = (this.w - LEFT - 4) / span;
+    const dpr = window.devicePixelRatio || 1;
 
     const tick = niceStep(span / 8);
     g.save();
@@ -376,6 +377,7 @@ export class TraceView extends AxCanvas {
       const slices = t.ranks[lane.rank].threads[lane.thread].slices;
       const start = this.first(lane, va);
       let mergeX = -1, mergeEnd = -1, mergeCls = "";
+      let prevEnd = -1, prevCls = "";
       const flush = () => {
         if (mergeX < 0) return;
         g.fillStyle = alpha(th[CLS_TONE[mergeCls]] as string, 0.35);
@@ -403,7 +405,15 @@ export class TraceView extends AxCanvas {
         const tone = th[CLS_TONE[cls]] as string;
         const a = cls === "mem" || cls === "other" ? 0.22 : s[5] ? 0.38 : 0.5;
         g.fillStyle = alpha(tone, on || opLit ? Math.min(1, a + 0.35) : a);
-        g.fillRect(x0, y + 1, x1 - x0 - 0.5, row.h - 2);
+        // edges snap to device pixels so back-to-back slices share an edge with no seam
+        const sx0 = Math.round(x0 * dpr) / dpr, sx1 = Math.round(x1 * dpr) / dpr;
+        g.fillRect(sx0, y + 1, Math.max(1 / dpr, sx1 - sx0), row.h - 2);
+        if (prevEnd === s[0] && prevCls === cls && sx1 - sx0 >= 3) {
+          g.fillStyle = alpha(th.void, 0.45);
+          g.fillRect(sx0, y + 1, 1 / dpr, row.h - 2);
+        }
+        prevEnd = s[0] + s[1];
+        prevCls = cls;
         if (on) {
           g.strokeStyle = inspect.has(id) ? (hub.inspect?.severity === "alert" ? th.alert : th.warn) : th.text;
           g.lineWidth = 1;
