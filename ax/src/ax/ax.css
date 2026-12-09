@@ -172,7 +172,6 @@ html:is(.ax-badge-muted, .ax-badge-outline) ax-panel[variant="bare"] .ax-panel__
 html.ax-depth-lifted ax-panel { box-shadow: inset 0 0 0 1px var(--ax-rule), inset 0 1px 0 rgb(255 255 255 / calc(var(--ax-lift) * 0.14)); }
 html.ax-depth-lifted ax-panel[active] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ax-tone) 45%, transparent), inset 0 1px 0 rgb(255 255 255 / calc(var(--ax-lift) * 0.18)); }
 html.ax-depth-lifted ax-panel:has(.ax-canvas) .ax-panel__body { background: color-mix(in srgb, var(--ax-void) calc(var(--ax-lift) * 38%), transparent); }
-html.ax-notch-on ax-panel:not([variant]) .ax-panel__head { clip-path: polygon(0 0, calc(100% - 7px) 0, 100% 50%, calc(100% - 7px) 100%, 0 100%); }
 html.ax-ticks-off ax-panel::after { display: none; }
 html.ax-ticks-top ax-panel::after {
   background:
@@ -665,10 +664,6 @@ ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-aler
 
 [data-boot].is-boot { animation: ax-fade 0.3s linear var(--ax-d, 0ms) backwards; }
 ax-stat.is-boot, ax-kv.is-boot, ax-tag.is-boot, ax-table.is-boot { animation: ax-fade 0.3s linear var(--ax-d, 0ms) backwards; }
-
-html.ax-no-decay .ax-log__row.is-new,
-html.ax-no-decay .ax-tbl td.is-tick-up,
-html.ax-no-decay .ax-tbl td.is-tick-down { animation: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .is-boot, .is-boot * { animation: none !important; }

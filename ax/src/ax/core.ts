@@ -53,8 +53,6 @@ export interface Settings {
   ticks: string;
   hatch: string;
   depth: string;
-  notch: boolean;
-  decay: boolean;
   lift: number;
   filldim: number;
   speed: number;
@@ -85,8 +83,6 @@ export const DEFAULTS: Settings = {
   ticks: "off",
   hatch: "first",
   depth: "lifted",
-  notch: false,
-  decay: true,
   lift: 0.6,
   filldim: 0.7,
   speed: 1,
@@ -193,8 +189,6 @@ class Store extends EventTarget {
     root.classList.toggle("ax-ticks-top", this.s.ticks === "top");
     root.classList.toggle("ax-ticks-off", this.s.ticks === "off");
     root.classList.toggle("ax-depth-lifted", this.s.depth === "lifted");
-    root.classList.toggle("ax-notch-on", this.s.notch);
-    root.classList.toggle("ax-no-decay", !this.s.decay);
   }
 }
 

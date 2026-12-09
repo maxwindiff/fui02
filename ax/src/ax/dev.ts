@@ -21,9 +21,7 @@ const BODY = `
     <ax-segment label="Corner ticks" data-key="ticks" options="full=Full,top=Top,off=Off" tip="Corner L-ticks on panels: every corner, top corners only, or none." tip-code="ax-panel::after"></ax-segment>
     <ax-segment label="Panel depth" data-key="depth" options="flat=Flat,lifted=Lifted" tip="Tonal depth: lifted panels get a top specular edge and plot wells recess one step darker. No background grid, no extra glow." tip-code="--ax-lift"></ax-segment>
     <ax-slider label="Elevation" data-key="lift" min="0" max="1" step="0.01" tip="Size of the depth effect: specular edge strength and how far plot wells recess." tip-code="--ax-lift"></ax-slider>
-    <ax-toggle label="Notched headers" data-key="notch" tip="Stepped trailing end on panel header bands." tip-code=".ax-panel__head"></ax-toggle>
     <ax-segment label="Hatch fill" data-key="hatch" options="off=Off,first=First series,all=All series" tip="Diagonal hatch under line series, inside the plot area only." tip-code="ax-line[hatch]"></ax-segment>
-    <ax-toggle label="Decay tails" data-key="decay" tip="Brief luminance tail when a table cell ticks or a log line arrives. Data-tied only; no ambient loops." tip-code=".is-tick-up"></ax-toggle>
     <ax-rule>Data · Motion</ax-rule>
     <ax-toggle label="Live data" data-key="live" tip="Feeds and replays push new samples. Off freezes them." tip-code=".ax-still"></ax-toggle>
     <ax-slider label="Data speed" data-key="speed" min="0.1" max="3" step="0.05" unit="x" tip="Multiplier on feed rates and the playheads." tip-code="--ax-speed"></ax-slider>
