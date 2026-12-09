@@ -51,6 +51,14 @@ export interface Settings {
   speed: number;
   rate: string;
   live: boolean;
+  sceneFloor: boolean;
+  sceneGlass: boolean;
+  sceneShell: boolean;
+  sceneState: boolean;
+  sceneDepth: boolean;
+  sceneShadow: boolean;
+  sceneHidden: boolean;
+  sceneCones: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -67,6 +75,14 @@ export const DEFAULTS: Settings = {
   speed: 1,
   rate: "60",
   live: true,
+  sceneFloor: true,
+  sceneGlass: true,
+  sceneShell: true,
+  sceneState: true,
+  sceneDepth: true,
+  sceneShadow: true,
+  sceneHidden: true,
+  sceneCones: true,
 };
 
 const STORAGE_KEY = "ax.settings.v1";

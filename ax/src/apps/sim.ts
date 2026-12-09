@@ -1,4 +1,4 @@
-import { AxCanvas, AxView3D, alpha, el, fmt, setText, ticker, type Theme } from "../ax";
+import { AxCanvas, AxView3D, alpha, el, fmt, setText, store, ticker, type Theme } from "../ax";
 import type { AxTable, Column } from "../ax";
 import { hub, within } from "./hub";
 import { markRow, noteTag, panelTabs, type Analyzer, type Job } from "./issues";
@@ -74,12 +74,118 @@ export class SimScene extends AxView3D {
     return i < 4 ? e.static[i] : F().pose[i - 4];
   }
 
+  /** Opacity multiplier from depth, so far geometry recedes when the depth setting is on. */
+  private fade(pz: number) {
+    return store.s.sceneDepth ? Math.max(0.3, Math.min(1, 0.62 + pz * 0.55)) : 1;
+  }
+
+  /** The state of a box at the current frame, and the color the state setting gives it. */
+  private boxState(th: Theme, b: Box, p: number[]): [string, string] {
+    const e = E(), fr = F();
+    const past = (kind: string) => e.events.some((v) => v.kind === kind && v.box === b.i && v.t <= fr.t);
+    if (Math.abs(p[0] - BIN[0]) < 0.09 && Math.abs(p[1] - BIN[1]) < 0.09 && p[2] < 0.5) return ["placed", th.ok];
+    if (fr.box === b.i && ["lift", "transfer", "lower"].includes(fr.phase) && p[2] > 0.43) return ["held", th.accent];
+    if (past("slip")) return ["slipped", th.alert];
+    if (past("unreachable")) return ["unreachable", th.warn];
+    return ["pending", th.s2];
+  }
+
   protected draw(th: Theme) {
     if (!sim.eps.length) return;
     const g = this.g;
     const e = E(), fr = F();
+    const S = store.s;
     this.cam();
-    // floor grid
+    if (S.sceneFloor) this.floor(th);
+    else this.grid(th);
+
+    type G = { gm: Geom; pos: number[]; q: number[]; z: number };
+    const geoms: G[] = [];
+    for (const gm of e.geoms) {
+      if (gm.type === "plane") continue;
+      const bp = this.bodyPose(gm.body);
+      if (!bp) continue;
+      const c = rot(bp.slice(3), gm.pos);
+      const pos = [bp[0] + c[0], bp[1] + c[1], bp[2] + c[2]];
+      this.P(pos);
+      geoms.push({ gm, pos, q: qmul(bp.slice(3), gm.quat), z: this.pz });
+    }
+    const fixture = (x: G) => x.gm.body === "table" || x.gm.body === "bin";
+    for (const x of geoms.filter(fixture).sort((a, b) => a.z - b.z)) {
+      if (S.sceneGlass) this.boxFaces(th, x.gm, x.pos, x.q, th.text, { face: 0.045, top: 0.08, edge: 0.3, rim: 0.6, hatch: x.gm.body === "table" });
+      else this.geom(th, x.gm, x.pos, x.q, th.text, x.gm.body === "table" ? 0.25 : 0.75, false);
+    }
+    if (S.sceneFloor) this.rings(th);
+    else this.reachRing(th);
+    if (S.sceneShadow) this.shadows(th);
+
+    for (const x of geoms.filter((x) => !fixture(x)).sort((a, b) => a.z - b.z)) {
+      const isBox = x.gm.body.startsWith("box");
+      if (isBox) {
+        const b = e.boxes[Number(x.gm.body.slice(3))];
+        const lit = hub.isLit(`box:${sim.ep}:${b.i}`);
+        const tone = lit ? th.accent : S.sceneState ? this.boxState(th, b, x.pos)[1] : rgb(x.gm.rgba);
+        this.boxFaces(th, x.gm, x.pos, x.q, tone, { face: 0.14, top: 0.24, edge: lit ? 1 : 0.9, rim: 1, width: lit ? 1.6 : 1 });
+      } else if (S.sceneShell && x.gm.type !== "box") this.shell(th, x.gm, x.pos, x.q);
+      else if (S.sceneShell) this.boxFaces(th, x.gm, x.pos, x.q, th.s1, { face: 0.1, top: 0.16, edge: 0.7, rim: 0.9 });
+      else this.geom(th, x.gm, x.pos, x.q, th.s1, 0.75, false);
+    }
+    if (S.sceneShell) this.skeleton(th);
+
+    // tool point trail and current point
+    const a = Math.max(0, sim.f - 150);
+    g.lineWidth = 1.2;
+    for (let k = a + 1; k <= sim.f; k++) {
+      this.P(e.frames[k - 1].tcp);
+      const x0 = this.px, y0 = this.py;
+      this.P(e.frames[k].tcp);
+      g.strokeStyle = alpha(th.s2, 0.15 + 0.7 * ((k - a) / (sim.f - a + 1)));
+      g.beginPath();
+      g.moveTo(x0, y0);
+      g.lineTo(this.px, this.py);
+      g.stroke();
+    }
+    this.P(fr.tcp);
+    g.strokeStyle = th.s2;
+    g.lineWidth = 1;
+    g.strokeRect(this.px - 3.5, this.py - 3.5, 7, 7);
+
+    for (const [b1, b2, n, fz, p] of fr.contacts) {
+      if (b1 === "world") continue;
+      const finger = b1.startsWith("finger") || b2.startsWith("finger");
+      if (finger && S.sceneCones) continue;
+      this.P(p);
+      const x0 = this.px, y0 = this.py;
+      this.P([p[0], p[1], p[2] + Math.min(0.12, fz / 120)]);
+      g.strokeStyle = finger ? th.warn : alpha(th.text, 0.5);
+      g.lineWidth = finger ? 1.5 : 1;
+      g.beginPath();
+      g.moveTo(x0, y0);
+      g.lineTo(this.px, this.py);
+      g.stroke();
+      g.fillStyle = finger ? th.warn : alpha(th.text, 0.6);
+      g.fillRect(x0 - 1.5, y0 - 1.5, 3, 3);
+      if (finger && fz > 2) this.label(`${fz.toFixed(1)} N ×${n}`, this.px + 4, this.py, th.warn, 7.5);
+    }
+    if (S.sceneCones) this.cones(th);
+
+    e.boxes.forEach((b) => {
+      const bi = e.bodies.indexOf(`box${b.i}`) - 4;
+      const p = fr.pose[bi];
+      this.P([p[0], p[1], p[2] + 0.05]);
+      const lit = hub.isLit(`box:${sim.ep}:${b.i}`);
+      const [state, tone] = this.boxState(th, b, p);
+      const head = `B${b.i} μ${b.mu.toFixed(2)} ${fmt(b.m * 1000)}g`;
+      this.label(S.sceneState ? `${head} · ${state.toUpperCase()}` : head, this.px + 6, this.py, lit ? th.accent : S.sceneState ? tone : alpha(rgb(e.geoms.find((x) => x.body === `box${b.i}`)!.rgba), 0.9), 7.5);
+      const mk = hub.mark(`box:${sim.ep}:${b.i}`);
+      if (mk?.notes.length && (state !== "pending" || !S.sceneState)) noteTag(this.g, th, mk.notes.join(" "), this.px + 6, this.py + 11, mk.sev, "left", lit);
+    });
+    this.hud(th, `EP ${String(e.seed).padStart(2, "0")} · T ${fr.t.toFixed(2)}s · ${fr.phase.toUpperCase()}${fr.box != null ? ` B${fr.box}` : ""}`);
+    this.label(`TCP ${fr.tcp.map((v) => v.toFixed(3)).join("  ")}   GRIP ${(fr.grip * 1000).toFixed(1)} mm`, 6, 20, th.s2, 7.5, "left", 0.85);
+  }
+
+  private grid(th: Theme) {
+    const g = this.g;
     for (let k = -6; k <= 6; k++) {
       const a = k * 0.1;
       this.P([a + 0.35, -0.6, 0]);
@@ -99,7 +205,10 @@ export class SimScene extends AxView3D {
       g.lineTo(this.px, this.py);
       g.stroke();
     }
-    // reach envelope on the table top
+  }
+
+  private reachRing(th: Theme) {
+    const g = this.g;
     g.beginPath();
     for (let k = 0; k <= 64; k++) {
       const a = (k / 64) * Math.PI * 2;
@@ -108,74 +217,331 @@ export class SimScene extends AxView3D {
     }
     g.setLineDash([3, 4]);
     g.strokeStyle = alpha(th.warn, hub.isLit("reach") ? 0.9 : 0.4);
+    g.lineWidth = 1;
     g.stroke();
     g.setLineDash([]);
     if (hub.isLit("reach")) {
       this.P([REACH * 0.7, -REACH * 0.7, 0.401]);
       this.label(`REACH ${REACH.toFixed(3)} m`, this.px + 4, this.py, th.warn, 8);
     }
+  }
 
-    const drawn: { z: number; fn: () => void }[] = [];
-    for (const gm of e.geoms) {
-      if (gm.type === "plane") continue;
-      const bp = this.bodyPose(gm.body);
-      if (!bp) continue;
-      const c = rot(bp.slice(3), gm.pos);
-      const pos = [bp[0] + c[0], bp[1] + c[1], bp[2] + c[2]];
-      const q = qmul(bp.slice(3), gm.quat);
-      const isBox = gm.body.startsWith("box");
-      const bi = isBox ? Number(gm.body.slice(3)) : -1;
-      const lit = isBox && hub.isLit(`box:${sim.ep}:${bi}`);
-      const tone = isBox ? rgb(gm.rgba) : gm.body === "table" || gm.body === "bin" ? th.text : th.s1;
-      this.P(pos);
-      const depth = this.pz;
-      drawn.push({ z: depth, fn: () => this.geom(th, gm, pos, q, tone, gm.body === "table" ? 0.25 : isBox ? 0.95 : 0.75, lit) });
+  /** A dot field on the floor that thins out with distance from the base and from the camera. */
+  private floor(th: Theme) {
+    const g = this.g;
+    for (let x = -0.65; x <= 1.3; x += 0.05)
+      for (let y = -0.9; y <= 0.9; y += 0.05) {
+        const r = Math.hypot(x, y);
+        const k = Math.max(0, 1 - r / 1.35);
+        if (k <= 0) continue;
+        this.P([x, y, 0]);
+        g.fillStyle = alpha(th.text, 0.32 * k * k * this.fade(this.pz));
+        const sz = Math.max(0.8, this.ps * 0.004);
+        g.fillRect(this.px - sz / 2, this.py - sz / 2, sz, sz);
+      }
+  }
+
+  /** Range rings around the base at table height, with the reach limit as a hatched band. */
+  private rings(th: Theme) {
+    const g = this.g;
+    const Z = 0.401;
+    const circle = (r: number) => {
+      g.beginPath();
+      for (let k = 0; k <= 72; k++) {
+        const a = (k / 72) * Math.PI * 2;
+        this.P([Math.cos(a) * r, Math.sin(a) * r, Z]);
+        k ? g.lineTo(this.px, this.py) : g.moveTo(this.px, this.py);
+      }
+    };
+    g.lineWidth = 1;
+    for (const r of [0.2, 0.3, 0.4, 0.5]) {
+      circle(r);
+      g.strokeStyle = alpha(th.text, r === 0.5 ? 0.22 : 0.12);
+      g.stroke();
+      this.P([Math.cos(-2.0) * r, Math.sin(-2.0) * r, Z]);
+      this.label(`${r.toFixed(1)}`, this.px + 3, this.py, th.text, 7, "left", 0.4);
     }
-    drawn.sort((a, b) => a.z - b.z).forEach((d) => d.fn());
-
-    // tool point trail and current point
-    const trail = new Path2D();
-    const a = Math.max(0, sim.f - 150);
-    for (let k = a; k <= sim.f; k++) {
-      this.P(e.frames[k].tcp);
-      k === a ? trail.moveTo(this.px, this.py) : trail.lineTo(this.px, this.py);
-    }
-    this.line(trail, th.s2, 1.2, 0.8);
-    this.P(fr.tcp);
-    g.strokeStyle = th.s2;
-    g.strokeRect(this.px - 3.5, this.py - 3.5, 7, 7);
-
-    // contacts with normal force
-    for (const [b1, b2, n, fz, p] of fr.contacts) {
-      if (b1 === "world") continue;
-      const finger = b1.startsWith("finger") || b2.startsWith("finger");
-      this.P(p);
+    for (let d = 0; d < 360; d += 10) {
+      const a = (d * Math.PI) / 180;
+      this.P([Math.cos(a) * 0.5, Math.sin(a) * 0.5, Z]);
       const x0 = this.px, y0 = this.py;
-      this.P([p[0], p[1], p[2] + Math.min(0.12, fz / 120)]);
-      g.strokeStyle = finger ? th.warn : alpha(th.text, 0.5);
-      g.lineWidth = finger ? 1.5 : 1;
+      this.P([Math.cos(a) * (d % 30 ? 0.515 : 0.53), Math.sin(a) * (d % 30 ? 0.515 : 0.53), Z]);
+      g.strokeStyle = alpha(th.text, 0.25);
       g.beginPath();
       g.moveTo(x0, y0);
       g.lineTo(this.px, this.py);
       g.stroke();
-      g.fillStyle = finger ? th.warn : alpha(th.text, 0.6);
-      g.fillRect(x0 - 1.5, y0 - 1.5, 3, 3);
-      if (finger && fz > 2) this.label(`${fz.toFixed(1)} N ×${n}`, this.px + 4, this.py, th.warn, 7.5);
     }
+    const lit = hub.isLit("reach");
+    g.strokeStyle = alpha(th.warn, lit ? 0.5 : 0.22);
+    g.beginPath();
+    for (let d = 0; d < 360; d += 3) {
+      const a = (d * Math.PI) / 180;
+      this.P([Math.cos(a) * REACH, Math.sin(a) * REACH, Z]);
+      g.moveTo(this.px, this.py);
+      this.P([Math.cos(a + 0.03) * (REACH + 0.05), Math.sin(a + 0.03) * (REACH + 0.05), Z]);
+      g.lineTo(this.px, this.py);
+    }
+    g.stroke();
+    circle(REACH);
+    g.strokeStyle = alpha(th.warn, lit ? 1 : 0.6);
+    g.lineWidth = lit ? 1.5 : 1;
+    g.stroke();
+    g.lineWidth = 1;
+    this.P([Math.cos(-2.35) * REACH, Math.sin(-2.35) * REACH, Z]);
+    this.label(`REACH ${REACH.toFixed(3)} m`, this.px + 4, this.py, th.warn, 7.5, "left", lit ? 1 : 0.7);
+  }
 
-    // box tags
-    e.boxes.forEach((b) => {
-      const bi = e.bodies.indexOf(`box${b.i}`) - 4;
-      const p = fr.pose[bi];
-      this.P([p[0], p[1], p[2] + 0.05]);
-      const out = e.outcome[b.i];
-      this.label(`B${b.i} μ${b.mu.toFixed(2)} ${fmt(b.m * 1000)}g`, this.px + 6, this.py, hub.isLit(`box:${sim.ep}:${b.i}`) ? th.accent : alpha(rgb(e.geoms.find((x) => x.body === `box${b.i}`)!.rgba), 0.9), 7.5);
-      const mk = hub.mark(`box:${sim.ep}:${b.i}`);
-      if (mk?.notes.length) noteTag(this.g, th, mk.notes.join(" "), this.px + 6, this.py + 11, mk.sev, "left", hub.isLit(`box:${sim.ep}:${b.i}`));
-      void out;
+  /** The height of the surface under a point: the bin floor, the table top or the floor. */
+  private support(x: number, y: number) {
+    if (Math.abs(x - BIN[0]) < 0.09 && Math.abs(y - BIN[1]) < 0.09) return 0.411;
+    if (Math.abs(x - 0.5) < 0.32 && Math.abs(y) < 0.55) return 0.401;
+    return 0.001;
+  }
+
+  /** Footprints of the boxes on the surface below them, and a drop line from the tool point with its height. */
+  private shadows(th: Theme) {
+    const g = this.g;
+    const e = E(), fr = F();
+    for (const b of e.boxes) {
+      const p = fr.pose[e.bodies.indexOf(`box${b.i}`) - 4];
+      const z = this.support(p[0], p[1]);
+      const h = p[2] - z;
+      g.beginPath();
+      [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([i, j], k) => {
+        const r = rot(p.slice(3), [i * b.h * 1.1, j * b.h * 1.1, 0]);
+        this.P([p[0] + r[0], p[1] + r[1], z]);
+        k ? g.lineTo(this.px, this.py) : g.moveTo(this.px, this.py);
+      });
+      g.closePath();
+      g.fillStyle = alpha(th.void, Math.max(0.15, 0.55 - h * 2));
+      g.fill();
+      g.strokeStyle = alpha(this.boxState(th, b, p)[1], 0.3);
+      g.lineWidth = 1;
+      g.stroke();
+    }
+    const t = fr.tcp;
+    const z = this.support(t[0], t[1]);
+    this.P(t);
+    const x0 = this.px, y0 = this.py;
+    this.P([t[0], t[1], z]);
+    g.setLineDash([2, 3]);
+    g.strokeStyle = alpha(th.s2, 0.55);
+    g.beginPath();
+    g.moveTo(x0, y0);
+    g.lineTo(this.px, this.py);
+    g.stroke();
+    g.setLineDash([]);
+    g.beginPath();
+    for (let k = 0; k <= 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      this.P([t[0] + Math.cos(a) * 0.025, t[1] + Math.sin(a) * 0.025, z]);
+      k ? g.lineTo(this.px, this.py) : g.moveTo(this.px, this.py);
+    }
+    g.stroke();
+    this.P([t[0], t[1], (t[2] + z) / 2]);
+    this.label(`Δz ${(t[2] - z).toFixed(3)}`, this.px - 5, this.py, th.s2, 7, "right", 0.75);
+  }
+
+  /**
+   * Draws a box geom face by face. Faces toward the camera get a translucent fill, with a brighter top face, and
+   * their edges are solid. Edges between two faces turned away are dashed and dim when the hidden-line setting is on.
+   */
+  private boxFaces(th: Theme, gm: Geom, pos: number[], q: number[], color: string, o: { face: number; top: number; edge: number; rim: number; hatch?: boolean; width?: number }) {
+    const g = this.g;
+    const [sx, sy, sz] = gm.size;
+    const c: number[][] = [];
+    for (const i of [-1, 1]) for (const j of [-1, 1]) for (const k of [-1, 1]) {
+      const r = rot(q, [i * sx, j * sy, k * sz]);
+      this.P([pos[0] + r[0], pos[1] + r[1], pos[2] + r[2]]);
+      c.push([this.px, this.py, this.pz]);
+    }
+    this.P(pos);
+    const cz = this.pz;
+    const f = this.fade(cz);
+    const faces = [[0, 1, 3, 2], [4, 6, 7, 5], [0, 4, 5, 1], [2, 3, 7, 6], [0, 2, 6, 4], [1, 5, 7, 3]];
+    const front = faces.map((fc) => fc.reduce((a, i) => a + c[i][2], 0) / 4 > cz + 1e-4);
+    const topIdx = (() => {
+      let best = 4, by = Infinity;
+      for (const fi of [4, 5]) {
+        const y = faces[fi].reduce((a, i) => a + c[i][1], 0) / 4;
+        if (y < by) (by = y), (best = fi);
+      }
+      return best;
+    })();
+    const path = (fc: number[]) => {
+      g.beginPath();
+      fc.forEach((i, k) => (k ? g.lineTo(c[i][0], c[i][1]) : g.moveTo(c[i][0], c[i][1])));
+      g.closePath();
+    };
+    faces.forEach((fc, fi) => {
+      if (!front[fi]) return;
+      path(fc);
+      g.fillStyle = alpha(color, (fi === topIdx ? o.top : o.face) * f);
+      g.fill();
+      if (o.hatch && fi === topIdx) {
+        g.save();
+        g.clip();
+        g.strokeStyle = alpha(color, 0.07 * f);
+        g.lineWidth = 1;
+        g.beginPath();
+        const xs = fc.map((i) => c[i][0]), ys = fc.map((i) => c[i][1]);
+        const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+        for (let x = x0 - (y1 - y0); x < x1; x += 6) {
+          g.moveTo(x, y1);
+          g.lineTo(x + (y1 - y0), y0);
+        }
+        g.stroke();
+        g.restore();
+      }
     });
-    this.hud(th, `EP ${String(e.seed).padStart(2, "0")} · T ${fr.t.toFixed(2)}s · ${fr.phase.toUpperCase()}${fr.box != null ? ` B${fr.box}` : ""}`);
-    this.label(`TCP ${fr.tcp.map((v) => v.toFixed(3)).join("  ")}   GRIP ${(fr.grip * 1000).toFixed(1)} mm`, 6, 20, th.s2, 7.5, "left", 0.85);
+    const edges: [number, number, number, number][] = [];
+    faces.forEach((fc, fi) => fc.forEach((a, k) => {
+      const b = fc[(k + 1) % 4];
+      const key = a < b ? [a, b] : [b, a];
+      const ex = edges.find((x) => x[0] === key[0] && x[1] === key[1]);
+      if (ex) ex[3] = fi;
+      else edges.push([key[0], key[1], fi, -1]);
+    }));
+    g.lineWidth = o.width ?? 1;
+    for (const [a, b, f1, f2] of edges) {
+      const vis = front[f1] || (f2 >= 0 && front[f2]);
+      const rim = f1 === topIdx || f2 === topIdx;
+      if (!vis && store.s.sceneHidden) {
+        g.setLineDash([2, 3]);
+        g.strokeStyle = alpha(color, 0.18 * f);
+      } else g.strokeStyle = alpha(color, (rim ? o.rim : o.edge) * f);
+      g.beginPath();
+      g.moveTo(c[a][0], c[a][1]);
+      g.lineTo(c[b][0], c[b][1]);
+      g.stroke();
+      g.setLineDash([]);
+    }
+  }
+
+  /** An arm link as a translucent shell: a silhouette with bright edges and a fill that is clear in the middle. */
+  private shell(th: Theme, gm: Geom, pos: number[], q: number[]) {
+    const g = this.g;
+    const r = gm.size[0], hl = gm.size[1];
+    const end = (k: number) => {
+      const v = rot(q, [0, 0, k * hl]);
+      this.P([pos[0] + v[0], pos[1] + v[1], pos[2] + v[2]]);
+      return [this.px, this.py, this.pz];
+    };
+    const p0 = end(-1), p1 = end(1);
+    this.P(pos);
+    const rp = Math.max(2, r * this.ps);
+    const f = this.fade(this.pz);
+    let dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+    const nx = -dy * rp, ny = dx * rp;
+    const ang = Math.atan2(dy, dx);
+    g.beginPath();
+    g.moveTo(p0[0] + nx, p0[1] + ny);
+    g.lineTo(p1[0] + nx, p1[1] + ny);
+    g.arc(p1[0], p1[1], rp, ang + Math.PI / 2, ang - Math.PI / 2, true);
+    g.lineTo(p0[0] - nx, p0[1] - ny);
+    g.arc(p0[0], p0[1], rp, ang - Math.PI / 2, ang + Math.PI / 2, true);
+    g.closePath();
+    const mx = (p0[0] + p1[0]) / 2, my = (p0[1] + p1[1]) / 2;
+    const grad = g.createLinearGradient(mx + nx, my + ny, mx - nx, my - ny);
+    grad.addColorStop(0, alpha(th.s1, 0.3 * f));
+    grad.addColorStop(0.3, alpha(th.s1, 0.05 * f));
+    grad.addColorStop(0.7, alpha(th.s1, 0.05 * f));
+    grad.addColorStop(1, alpha(th.s1, 0.3 * f));
+    g.fillStyle = grad;
+    g.fill();
+    g.strokeStyle = alpha(th.s1, 0.75 * f);
+    g.lineWidth = 1;
+    g.stroke();
+  }
+
+  /** The kinematic chain inside the shells: body origins joined by a line, with a marker at each joint. */
+  private skeleton(th: Theme) {
+    const g = this.g;
+    const e = E(), fr = F();
+    const pts = [e.static[3], ...["link1", "link2", "link3", "link4", "hand"].map((n) => fr.pose[e.bodies.indexOf(n) - 4])].map((p) => p.slice(0, 3));
+    pts.push(fr.tcp);
+    const xy = pts.map((p) => (this.P(p), [this.px, this.py]));
+    g.strokeStyle = alpha(th.accent, 0.9);
+    g.lineWidth = 1.4;
+    g.beginPath();
+    xy.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.stroke();
+    g.lineWidth = 1;
+    xy.slice(1, 6).forEach(([x, y], k) => {
+      g.fillStyle = th.void;
+      g.beginPath();
+      g.arc(x, y, 3, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = th.accent;
+      g.stroke();
+      this.label(`J${k + 1}`, x + 5, y - 5, th.accent, 7, "left", 0.6);
+    });
+  }
+
+  /**
+   * Friction cones at the finger contacts while a box is held. Each cone opens along the closing direction with
+   * half-angle atan(μ), using the fingers' 1.2 since MuJoCo takes the larger friction of the two geoms. The arrow
+   * shows the force each finger needs: its measured normal force plus half the box weight along the vertical.
+   * An arrow near the cone wall is a hold close to slipping.
+   */
+  private cones(th: Theme) {
+    const g = this.g;
+    const e = E(), fr = F();
+    const hand = fr.pose[e.bodies.indexOf("hand") - 4];
+    const yAxis = rot(hand.slice(3), [0, 1, 0]);
+    for (const [b1, b2, , fz, p] of fr.contacts) {
+      const finger = b1.startsWith("finger") ? b1 : b2.startsWith("finger") ? b2 : null;
+      const other = finger === b1 ? b2 : b1;
+      if (!finger || !other.startsWith("box") || fz < 0.5) continue;
+      const b = e.boxes[Number(other.slice(3))];
+      const mu = Math.max(b.mu, 1.2);
+      const sgn = finger === "finger_l" ? -1 : 1;
+      const ax = yAxis.map((v) => v * sgn);
+      const up = [0, 0, 1];
+      const side = [ax[1] * up[2] - ax[2] * up[1], ax[2] * up[0] - ax[0] * up[2], ax[0] * up[1] - ax[1] * up[0]];
+      const L = 0.05, R = L * Math.tan(Math.atan(mu));
+      const at = (s: number, u: number, w: number) => [p[0] + ax[0] * s + up[0] * u + side[0] * w, p[1] + ax[1] * s + up[1] * u + side[1] * w, p[2] + ax[2] * s + up[2] * u + side[2] * w];
+      this.P(p);
+      const apx = this.px, apy = this.py;
+      const ring: number[][] = [];
+      for (let k = 0; k <= 24; k++) {
+        const t = (k / 24) * Math.PI * 2;
+        this.P(at(L, Math.cos(t) * R, Math.sin(t) * R));
+        ring.push([this.px, this.py]);
+      }
+      const ratio = (b.m * 9.81) / 2 / fz;
+      const tone = ratio > mu ? th.alert : ratio > mu * 0.7 ? th.warn : th.ok;
+      g.fillStyle = alpha(tone, 0.07);
+      g.beginPath();
+      g.moveTo(apx, apy);
+      ring.forEach(([x, y]) => g.lineTo(x, y));
+      g.closePath();
+      g.fill();
+      g.strokeStyle = alpha(tone, 0.45);
+      g.lineWidth = 1;
+      g.beginPath();
+      ring.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
+      for (const k of [0, 6, 12, 18]) {
+        g.moveTo(apx, apy);
+        g.lineTo(ring[k][0], ring[k][1]);
+      }
+      g.stroke();
+      const n = Math.hypot(1, ratio);
+      this.P(at(L * 0.95 / n, (L * 0.95 * ratio) / n, 0));
+      g.strokeStyle = tone;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(apx, apy);
+      g.lineTo(this.px, this.py);
+      g.stroke();
+      g.fillStyle = tone;
+      g.fillRect(this.px - 1.5, this.py - 1.5, 3, 3);
+      if (finger === "finger_l") this.label(`μ ${mu.toFixed(2)} · Ft/Fn ${ratio.toFixed(2)} · ${fz.toFixed(1)} N`, this.px + 5, this.py, tone, 7);
+    }
   }
 
   private geom(th: Theme, gm: Geom, pos: number[], q: number[], color: string, a: number, lit: boolean) {
@@ -554,7 +920,7 @@ function simJobs(): Job[] {
           const fs = e.frames.filter((f) => f.phase === "lift" && f.box === b.i).flatMap((f) => f.contacts.filter((c) => (c[0].startsWith("finger") || c[1].startsWith("finger")) && (c[0] === `box${b.i}` || c[1] === `box${b.i}`)).map((c) => c[3]));
           if (!fs.length) continue;
           const F = fs.reduce((a, v) => a + v, 0) / fs.length;
-          rows.push({ ei, b, F, margin: (Math.min(b.mu, 1.2) * 2 * F) / (b.m * 9.81) });
+          rows.push({ ei, b, F, margin: (Math.max(b.mu, 1.2) * 2 * F) / (b.m * 9.81) });
         }
         yield (ei + 1) / eps.length;
       }
@@ -564,8 +930,8 @@ function simJobs(): Job[] {
       return [{
         id: "grip", job: "grip margin", severity: low[0].margin < 2 ? "warn" : "info", title: "Lowest grip margins", metric: `${low[0].margin.toFixed(1)}×`, where: [...new Set(low.map((r) => epName(r.ei)))].join(" "),
         facts: [
-          ...low.map((r) => [`${epName(r.ei)} B${r.b.i}`, `${r.F.toFixed(1)} N, μ ${r.b.mu.toFixed(2)}, ${r.margin.toFixed(1)}× weight`] as [string, string]),
-          ["Margin", "μ·2F / m·g during lift"],
+          ...low.map((r) => [`${epName(r.ei)} B${r.b.i}`, `${r.F.toFixed(1)} N, ${fmt(r.b.m * 1000)} g, ${r.margin.toFixed(1)}× weight`] as [string, string]),
+          ["Margin", "μ·2F / m·g during lift, μ = max(box, finger 1.2)"],
         ],
         evidence: low.flatMap((r) => [`ep:${r.ei}`, `box:${r.ei}:${r.b.i}`]),
         notes: Object.fromEntries(low.flatMap((r) => [[`ep:${r.ei}`, "GRIP"], [`box:${r.ei}:${r.b.i}`, `GRIP ${r.margin.toFixed(1)}×`]])),

@@ -21,6 +21,9 @@ body { overflow: hidden; }
 .brand { display: flex; align-items: center; gap: 8px; }
 .brand__mark { align-self: stretch; display: grid; place-items: center; padding: 0 9px; background: var(--ax-accent); color: var(--ax-void); font: 700 calc(13px * var(--ax-scale)) var(--ax-f); letter-spacing: 0.06em; }
 .brand__name { font: 600 var(--ax-t2) var(--ax-f); letter-spacing: 0.22em; color: var(--ax-text); }
+a.brand__mark, a.brand__name { text-decoration: none; }
+a.brand__mark:hover { filter: brightness(1.15); }
+a.brand__name:hover { color: var(--ax-accent); }
 .brand__meta { font: 500 var(--ax-t5) var(--ax-m); color: var(--ax-t45); letter-spacing: 0.04em; }
 .top ax-tabs { align-self: end; }
 .top ax-tabs .ax-tab { height: calc(26px * var(--ax-scale)); }

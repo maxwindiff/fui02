@@ -1002,6 +1002,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     <ax-split id="tr-left" dir="col" sizes="9,48,43">
       <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
       <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
+        <span slot="meta" id="tr-transport"></span>
         <ax-lineage slot="head" chain="loss ×4 ranks › all-reduce mean › EWMA 0.96"></ax-lineage>
         <span slot="fold" class="t5" id="tr-fold-loss"></span>
         <tr-loss></tr-loss>
@@ -1043,8 +1044,8 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     kv("RUN", `gpt-byte-${d.meta.layers}L`),
     kv("MODEL", `${fmt(d.meta.params / 1e6, 2)}M · d${d.meta.dim} · ${d.meta.heads}H`),
     kv("DP", `${d.meta.world}× gloo · CPU`),
-    tr.root,
   );
+  stage.querySelector("#tr-transport")!.append(tr.root);
 
   const kpis = stage.querySelector("#tr-kpis")!;
   const stat = (label: string, foot: string, tone?: string) => {

@@ -1,4 +1,4 @@
-import { bootTree, defineAll, el, mountDevPanel, onData, setText } from "../ax";
+import { bootTree, defineAll, el, mountDevPanel, onData, setText, ticker } from "../ax";
 import "./apps.css";
 import { hub } from "./hub";
 import { Analyzer, AxIssues } from "./issues";
@@ -77,7 +77,18 @@ tabs.addEventListener("change", () => open(tabs.value));
 const app = document.getElementById("app")!;
 const devBtn = document.getElementById("dev-btn")!;
 const dev = document.getElementById("dev")!;
-mountDevPanel(dev);
+mountDevPanel(dev, {
+  extra: `
+    <ax-rule>Sim · 3D scene</ax-rule>
+    <ax-toggle label="Floor rings" data-key="sceneFloor" tip="Dot field on the floor, range rings around the base and the reach limit as a hatched band."></ax-toggle>
+    <ax-toggle label="Glass fixtures" data-key="sceneGlass" tip="Table and bin as translucent faces with a bright top edge and a hatched table top."></ax-toggle>
+    <ax-toggle label="Arm shell" data-key="sceneShell" tip="Arm links as translucent shells over the joint chain."></ax-toggle>
+    <ax-toggle label="Box state" data-key="sceneState" tip="Boxes tinted by state: pending, held, placed, slipped or unreachable."></ax-toggle>
+    <ax-toggle label="Depth fade" data-key="sceneDepth" tip="Geometry dims with distance from the camera."></ax-toggle>
+    <ax-toggle label="Footprints" data-key="sceneShadow" tip="Box footprints on the surface below, and a drop line with the height under the tool point."></ax-toggle>
+    <ax-toggle label="Hidden lines" data-key="sceneHidden" tip="Edges on the far side of boxes drawn dashed and dim."></ax-toggle>
+    <ax-toggle label="Friction cones" data-key="sceneCones" tip="Cones at the finger contacts with the force each finger needs to hold the box."></ax-toggle>`,
+});
 function setDev(on: boolean) {
   app.classList.toggle("dev-open", on);
   devBtn.toggleAttribute("active", on);
@@ -106,6 +117,15 @@ onData(() => {
   const n = (s: string) => hub.findings.filter((f) => f.severity === s).length;
   setText(an, `${analyzer?.rules.size ?? 0} RULES${busy ? " · SCANNING" : ""} · ${n("alert")} ALERT · ${n("warn")} WARN · ${n("info")} NOTE`);
   setText(right, hub.inspect ? `OPEN ${hub.inspect.id.toUpperCase()} · ${hub.inspect.evidence.length} REFS` : "");
+});
+
+const fps = document.querySelector(".fps .ax-code__v")!;
+let fpsAcc = 0;
+onData((dt) => {
+  fpsAcc += dt;
+  if (fpsAcc < 0.5) return;
+  fpsAcc = 0;
+  setText(fps, String(Math.round(ticker.fps)).padStart(2, "0"));
 });
 
 open(location.hash.slice(1) || "train");

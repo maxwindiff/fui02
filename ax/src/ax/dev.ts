@@ -22,6 +22,7 @@ const BODY = `
     <ax-toggle label="Live data" data-key="live" tip="Feeds and replays push new samples. Off freezes them." tip-code=".ax-still"></ax-toggle>
     <ax-slider label="Data speed" data-key="speed" min="0.1" max="3" step="0.05" unit="x" tip="Multiplier on feed rates and the playheads." tip-code="--ax-speed"></ax-slider>
     <ax-segment label="Frame rate" data-key="rate" options="30=30,60=60,max=Max" tip="Cap on how often the ticker runs. Plots redraw only when their data changes, so this matters mostly for hover and live feeds." tip-code="rate"></ax-segment>
+    <div class="dev__extra"></div>
     <div class="dev__acts"></div>
   </div>
 </ax-panel>`;
@@ -30,9 +31,12 @@ const BODY = `
  * Fills `host` with the tuning panel: palette, text scale, density, surface and motion settings, each bound to the
  * settings store, plus Reset and Copy CSS buttons. With `onBoot`, a Replay boot button calls it. `onSync` runs
  * after the controls catch up with a settings change, for pages that restyle things the store does not reach.
+ * `extra` is markup for more controls, placed before the buttons; its `data-key` elements bind like the rest.
  */
-export function mountDevPanel(host: HTMLElement, opts: { onBoot?: () => void; onSync?: () => void } = {}) {
+export function mountDevPanel(host: HTMLElement, opts: { onBoot?: () => void; onSync?: () => void; extra?: string } = {}) {
   host.innerHTML = BODY;
+  if (opts.extra) host.querySelector(".dev__extra")!.outerHTML = opts.extra;
+  else host.querySelector(".dev__extra")!.remove();
   const $ = <T extends Element = HTMLElement>(s: string) => host.querySelector(s) as T;
   const controls = Array.from(host.querySelectorAll<HTMLElement>("[data-key]"));
   $<AxSegment>(".dev__pal").setAttribute("options", Object.entries(PALETTES).map(([k, p]) => `${k}=${p.label}`).join(","));

@@ -9,18 +9,17 @@
   <body>
     <ax-screen id="app">
       <header class="top">
-        <div class="brand"><span class="brand__mark">AX</span><span class="brand__name">WORKBENCH</span></div>
+        <div class="brand"><a class="brand__mark" href="/">AX</a><a class="brand__name" href="./">WORKBENCH</a></div>
         <ax-tabs id="apps" start="1" options="train=Train,perf=Perf,interp=Interp,re=Binary,sim=Sim"></ax-tabs>
-        <div class="top__ctx" id="ctx"></div>
         <div class="top__right">
-          <ax-code k="UTC" v=""><ax-clock ms></ax-clock></ax-code>
-          <a class="top__link" href="./">Gallery</a>
+          <ax-code k="FPS" class="fps" v="60"></ax-code>
           <ax-button id="dev-btn" kbd="`" tip="Opens the tuning panel for palette, text scale, density and rendering." tip-code="`">Dev</ax-button>
         </div>
       </header>
       <main class="app-main" id="stage"></main>
       <aside class="dev" id="dev" tip-at="left"></aside>
       <footer class="status" id="status">
+        <div class="status__ctx" id="ctx"></div>
         <span class="status__sel" id="status-sel"></span>
         <span class="status__an" id="status-an"></span>
         <span class="status__right" id="status-right"></span>
