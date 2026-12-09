@@ -43,6 +43,15 @@ const APPS: Record<string, () => Promise<Mount>> = {
     return m.mountSim;
   },
 };
+const OLD_HASH: Record<string, string> = {};
+for (let i = 0; i < 9; i++) {
+  APPS[`demo${i + 1}`] = async () => {
+    const m = await import("../demo/demo");
+    return m.mountDemo(m.DEMOS[i]);
+  };
+}
+// links to gallery sections (#overview, #frame, ...) open the matching demo tab
+["overview", "frame", "type", "table", "plot", "field", "spatial", "model", "control"].forEach((k, i) => (OLD_HASH[k] = `demo${i + 1}`));
 
 const stage = document.getElementById("stage")!;
 const ctx = document.getElementById("ctx")!;
@@ -54,6 +63,7 @@ let token = 0;
 const zoom = new Zoom(stage);
 
 async function open(name: string) {
+  name = OLD_HASH[name] ?? name;
   if (!APPS[name]) name = "train";
   const my = ++token;
   const fold = store.s.swap === "collapse" && !!unmount && !reducedMotion.matches;
@@ -79,8 +89,9 @@ async function open(name: string) {
   links.source = (id) => stage.querySelector<AxIssues>("ax-issues")?.rowPoint(id) ?? null;
   stage.replaceChildren();
   unmount = mount(stage, ctx, analyzer);
-  zoom.attach();
-  requestAnimationFrame(() => my === token && zoom.attach());
+  const zoomable = !stage.querySelector(".sec-grid");
+  zoom.attach(zoomable);
+  requestAnimationFrame(() => my === token && zoom.attach(zoomable));
   tabs.value = name;
   if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
 }
@@ -114,8 +125,15 @@ addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || (e.target as HTMLElement).closest?.("ax-slider, ax-segment")) return;
   if (e.key === "`") setDev(!app.classList.contains("dev-open"));
   if (e.key === "Escape") hub.clear();
+  if (e.key === "/") {
+    const s = stage.querySelector<HTMLElement & { focusInput(): void }>("ax-search");
+    if (s) {
+      e.preventDefault();
+      s.focusInput();
+    }
+  }
   const n = Number(e.key);
-  if (n >= 1 && n <= 5 && !e.metaKey && !e.ctrlKey) open(Object.keys(APPS)[n - 1]);
+  if (n >= 1 && n <= 9 && !e.metaKey && !e.ctrlKey) open(Object.keys(APPS)[n - 1]);
 });
 
 const sel = document.getElementById("status-sel")!;
@@ -123,6 +141,10 @@ const an = document.getElementById("status-an")!;
 const right = document.getElementById("status-right")!;
 const pretty = (id: string) => (id.startsWith("ins:") ? `ins:${Number(id.slice(4)).toString(16)}` : id);
 onData(() => {
+  if (tabs.value.startsWith("demo")) {
+    for (const n of [sel, an, right]) setText(n, "");
+    return;
+  }
   setText(sel, hub.selection.size ? `SEL ${[...hub.selection].slice(0, 4).map(pretty).join("  ")}${hub.selection.size > 4 ? ` +${hub.selection.size - 4}` : ""}` : hub.hover ? `HOVER ${pretty(hub.hover)}` : "SEL —");
   const busy = analyzer?.busy;
   an.classList.toggle("is-busy", !!busy);

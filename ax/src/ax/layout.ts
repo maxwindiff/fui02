@@ -118,10 +118,14 @@ export class Zoom {
     });
   }
 
-  /** Adds zoom controls to the panels now in the stage and drops any zoom left from earlier content. */
-  attach() {
+  /**
+   * Drops any zoom left from earlier content and, when `enabled`, adds zoom controls to the panels now in the
+   * stage. Content such as a scrolling specimen sheet leaves it off.
+   */
+  attach(enabled = true) {
     this.on = null;
     this.stage.classList.remove("is-zoomed");
+    if (!enabled) return;
     for (const p of this.panels()) {
       if (p.querySelector(":scope > .ax-panel__head > .ax-panel__zoom")) continue;
       const z = el("span", "ax-panel__zoom");

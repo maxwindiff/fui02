@@ -8,21 +8,15 @@ The design brief is `library/briefs/ax-analyst.md`, and the reference analysis b
 
 ```sh
 npm install
-npm run dev      # gallery at http://localhost:5173, apps at /app.html
+npm run dev      # http://localhost:5173
 npm run build    # static build in dist/
 ```
 
-The gallery has nine sections, and the keys 0 to 8 jump between them:
+The page has five apps followed by nine demo tabs. The keys 1 to 9 jump to the first nine tabs, the backtick key opens the dev panel, and `/` focuses the filter on the current tab.
 
-- Overview: a composed analyst screen
-- Frame, Type, Control: component galleries
-- Table, Plot, Field, Spatial, Model: composed screens
+## Apps
 
-The backtick key opens the dev panel. `/` focuses the filter on the current page.
-
-## Workbench apps
-
-`app.html` holds five demo apps built on AX. Each one reads real data that the scripts in `../datagen` produced, so the screens can be judged for usability rather than looks alone. The tabs or the keys 1 to 5 switch between them.
+The five apps are built on AX. Each one reads real data that the scripts in `../datagen` produced, so the screens can be judged for usability rather than looks alone.
 
 - **Train** replays a data-parallel training run step by step:
   - loss with a fitted forecast band, gradient norm and learning rate on one axis
@@ -38,6 +32,22 @@ The backtick key opens the dev panel. `/` focuses the filter on the current page
 - **Interp** runs on GPT-2 small: per-token surprisal, the logit lens with the answer's rank by layer, attention patterns for all 144 heads, direct logit attribution, a mean-ablation sweep, and induction and previous-token scores.
 - **Binary** disassembles an arm64 Mach-O: a linear listing with branch arrows, the control-flow graph, a hex view, and the source from the debug info. All four are linked by address and source line.
 - **Sim** replays MuJoCo pick-and-place episodes: the 3D scene with contact forces and the reach envelope, joint tracking and torque, a phase and contact timeline, and the episode table.
+
+## Demo tabs
+
+The demo tabs show the toolkit's elements with generated data. Their markup is in `src/demo/sections.html`, and `src/demo/demo.ts` fills in tables, legends and linked views when a tab opens.
+
+1. Overview: a composed analyst screen
+2. Frame: panel variants, rules, tabs, tags, pips, a table and a log
+3. Type: the type levels, readouts, a dense table and a log
+4. Table: a filterable registry with a selection detail
+5. Plot: a series comparison, a latency distribution, a feature scatter and an overview track
+6. Field: a site field map, a heatmap, an event strip and a log
+7. Spatial: a terrain survey with a scan profile and elevation bars, an orbital globe and an assembly schematic
+8. Model: a transformer diagram with its config and attention pattern
+9. Control: buttons, toggles, sliders and a composed query builder
+
+Links to the old gallery sections, such as `#overview`, open the matching demo tab.
 
 The apps share a linked data layer in `src/apps/hub.ts`. Views name records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`. Hovering or selecting a record lights it in every view that shows it.
 

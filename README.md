@@ -20,4 +20,4 @@ npm run install:all
 npm run build      # dist/index.html, dist/vx/, dist/ax/
 ```
 
-The root `vercel.json` runs these two commands on Vercel. https://fui02.vercel.app serves the landing page at `/`, VX at `/vx/` and AX at `/ax/`, with the workbench at `/ax/app.html`.
+The root `vercel.json` runs these two commands on Vercel. https://fui02.vercel.app serves the landing page at `/`, VX at `/vx/` and AX at `/ax/`.

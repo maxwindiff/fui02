@@ -6,6 +6,7 @@
   "outputDirectory": "dist",
   "redirects": [
     { "source": "/vx", "destination": "/vx/" },
-    { "source": "/ax", "destination": "/ax/" }
+    { "source": "/ax", "destination": "/ax/" },
+    { "source": "/ax/app.html", "destination": "/ax/" }
   ]
 }
