@@ -1,4 +1,4 @@
-import { AxElement, alpha, el, onData, setText, theme, type Theme } from "../ax";
+import { AxElement, alpha, el, onData, setText, theme, unfold, type Theme } from "../ax";
 import { hub, SEV_RANK, type Finding, type Severity } from "./hub";
 
 export function sevTone(th: Theme, s: Severity) {
@@ -109,6 +109,7 @@ export class AxIssues extends AxElement {
   private listEl!: HTMLElement;
   private rows = new Map<string, HTMLElement>();
   private pinned: string | null = null;
+  private opened: string | null = null;
   private off: (() => void)[] = [];
 
   protected init() {
@@ -166,6 +167,7 @@ export class AxIssues extends AxElement {
 
   private pin(id: string | null) {
     this.pinned = id;
+    this.opened = id;
     const f = id ? hub.findings.find((x) => x.id === id) ?? null : null;
     hub.open(f);
     hub.select(f?.evidence ?? []);
@@ -205,6 +207,7 @@ export class AxIssues extends AxElement {
         kv.append(el("span", "is-k", "RULE"), el("span", "is-v", `${f.job} · ${f.evidence.length} refs`));
         facts.append(kv);
         parts.push(facts);
+        if (this.opened === f.id) queueMicrotask(() => unfold(facts));
       }
       r.replaceChildren(...parts);
       this.listEl.append(r);
@@ -213,6 +216,7 @@ export class AxIssues extends AxElement {
         setTimeout(() => r!.classList.remove("is-new"), 700);
       }
     }
+    this.opened = null;
     const counts = { alert: 0, warn: 0, info: 0 };
     for (const f of fs) counts[f.severity]++;
     const badge = this.closest("ax-panel")?.querySelector<HTMLElement>("[data-count]");
@@ -229,6 +233,7 @@ export function panelTabs(panel: HTMLElement, tabs: { key: string; label: string
   const head = panel.querySelector(":scope > .ax-panel__head")!;
   const body = panel.querySelector<HTMLElement>(":scope > .ax-panel__body")!;
   const bar = el("div", "ptabs");
+  bar.dataset.dock = "";
   const btns = new Map<string, HTMLElement>();
   for (const t of tabs) {
     const b = el("span", "ptab");

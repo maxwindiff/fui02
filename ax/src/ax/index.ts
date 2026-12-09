@@ -30,6 +30,7 @@ import { installTips } from "./tip";
 
 export * from "./core";
 export { setNum, tail } from "./motion";
+export { morph, unfold, Zoom } from "./layout";
 export { installTips };
 export type { Column, Row } from "./table";
 export { ARCHS, AxTerrain, AxNetwork, AxHeat, AxBars };

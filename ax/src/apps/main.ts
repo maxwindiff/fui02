@@ -1,4 +1,4 @@
-import { DIALECTS, defineAll, el, mountDevPanel, onData, reducedMotion, setText, store, ticker } from "../ax";
+import { DIALECTS, Zoom, defineAll, el, morph, mountDevPanel, onData, reducedMotion, setText, store, ticker } from "../ax";
 import "./apps.css";
 import { hub } from "./hub";
 import { Analyzer, AxIssues } from "./issues";
@@ -51,6 +51,7 @@ const links = document.getElementById("links") as AxLinks;
 let unmount: (() => void) | void;
 let analyzer: Analyzer | undefined;
 let token = 0;
+const zoom = new Zoom(stage);
 
 async function open(name: string) {
   if (!APPS[name]) name = "train";
@@ -78,6 +79,8 @@ async function open(name: string) {
   links.source = (id) => stage.querySelector<AxIssues>("ax-issues")?.rowPoint(id) ?? null;
   stage.replaceChildren();
   unmount = mount(stage, ctx, analyzer);
+  zoom.attach();
+  requestAnimationFrame(() => my === token && zoom.attach());
   tabs.value = name;
   if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
 }
@@ -104,7 +107,7 @@ function setDev(on: boolean) {
   devBtn.toggleAttribute("active", on);
   localStorage.setItem("ax.dev", on ? "1" : "0");
 }
-devBtn.addEventListener("click", () => setDev(!app.classList.contains("dev-open")));
+devBtn.addEventListener("click", () => morph(document.body, () => setDev(!app.classList.contains("dev-open"))));
 setDev(localStorage.getItem("ax.dev") === "1");
 addEventListener("hashchange", () => open(location.hash.slice(1)));
 addEventListener("keydown", (e) => {

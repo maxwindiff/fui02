@@ -1,5 +1,6 @@
 import type { AxSegment, AxSlider, AxToggle } from "./controls";
 import { PALETTES, store, type Settings } from "./core";
+import { unfold } from "./layout";
 
 const BODY = `
 <ax-panel variant="rail">
@@ -24,6 +25,7 @@ const BODY = `
     <ax-segment label="Updates" data-key="updates" options="tail=Tail,roll=Roll,off=Off" tip="Changed digits in readouts. Tail: a tint and underline that decay over four data ticks. Roll: digits drop in. Segment bars light new cells in sequence either way." tip-code=".ax-d"></ax-segment>
     <ax-toggle label="Live heads" data-key="heads" tip="Pen point on the newest sample of each live line." tip-code="ax-line[live]"></ax-toggle>
     <ax-segment label="View change" data-key="swap" options="collapse=Collapse,cut=Cut" tip="Switching views. Collapse folds the old view to a line before the new one appears." tip-code=".is-leaving"></ax-segment>
+    <ax-segment label="Layout change" data-key="layout" options="morph=Morph,frame=Frame,cut=Cut" tip="Zoom, dock, fold and drawer changes. Morph: each panel frame moves to its new box with its contents inside. Frame: the frame moves as an outline, then the contents wipe in from the top. Cut: no motion." tip-code="morph()"></ax-segment>
     <ax-segment label="Alert" data-key="alert" options="off=Still,blink=Blink,pulse=Pulse" tip="Motion on alert cells, rows, tags and pips. Blink: a short dip every 1.3 s. Pulse: opacity breathes between full and 40% over 1.6 s." tip-code=".is-blink"></ax-segment>
     <ax-rule>Data</ax-rule>
     <ax-toggle label="Live data" data-key="live" tip="Feeds and replays push new samples. Off freezes them." tip-code=".ax-still"></ax-toggle>
@@ -65,6 +67,7 @@ function sections(body: HTMLElement) {
     rule.tabIndex = 0;
     const flip = () => {
       set(!folded);
+      if (!folded) unfold(sec);
       saved[label] = folded;
       try {
         localStorage.setItem(FOLDS_KEY, JSON.stringify(saved));

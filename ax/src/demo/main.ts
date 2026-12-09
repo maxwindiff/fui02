@@ -13,6 +13,8 @@ import {
   toneColor,
   PALETTES,
   mountDevPanel,
+  morph,
+  Zoom,
   type Column,
   type Row,
   type AxTable,
@@ -62,7 +64,8 @@ function setDev(open: boolean) {
   devBtn.toggleAttribute("active", open);
   localStorage.setItem("ax.dev", open ? "1" : "0");
 }
-devBtn.addEventListener("click", () => setDev(!app.classList.contains("dev-open")));
+devBtn.addEventListener("click", () => morph(document.body, () => setDev(!app.classList.contains("dev-open"))));
+for (const s of sections) if (!s.classList.contains("sec-grid")) new Zoom(s).attach();
 
 window.addEventListener("keydown", (e) => {
   const t = e.target as HTMLElement;

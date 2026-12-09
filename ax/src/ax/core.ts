@@ -59,6 +59,7 @@ export interface Settings {
   updates: string;
   heads: boolean;
   swap: string;
+  layout: string;
   alert: string;
   sceneLidar: boolean;
   sceneCuts: boolean;
@@ -92,6 +93,7 @@ export const DEFAULTS: Settings = {
   updates: "tail",
   heads: true,
   swap: "collapse",
+  layout: "morph",
   alert: "off",
   sceneTrail: true,
   sceneLidar: true,
@@ -111,6 +113,7 @@ const CHOICES = {
   updates: ["tail", "roll", "off"],
   alert: ["off", "blink", "pulse"],
   swap: ["cut", "collapse"],
+  layout: ["morph", "frame", "cut"],
 } satisfies Partial<Record<keyof Settings, string[]>>;
 
 /** Duration multiplier and easing for each motion dialect. */
@@ -523,6 +526,16 @@ export abstract class AxCanvas extends AxElement {
 
   static invalidateAll() {
     for (const c of AxCanvas.all) c.invalidate();
+  }
+
+  /** Resizes and redraws every rendered canvas now, for a caller that needs the next frame's pixels in place. */
+  static flushAll() {
+    for (const c of AxCanvas.all) {
+      if (!c.isConnected || !c.getClientRects().length) continue;
+      c.resize();
+      c.visible = true;
+      c.frame();
+    }
   }
 
   invalidate() {

@@ -14,6 +14,7 @@ These notes cover the clips in `references/motion/`. I read each clip as a 12-fr
 | `IMG_4460.GIF` | 2.3 s | City hologram that spins into place, then lights a red chase |
 | `IMG_4462.GIF`, `IMG_4463.GIF` | 4.8 s, 4.4 s | Helmet HUD widgets that fly in beside a face |
 | `ScreenRecording_….mov` | 14.3 s | Orange tactical display with a turning pentagon and orbiting markers |
+| `enders-game-hud-text.gif` | 2.9 s | Two columns of HUD readouts that hand over to a new pair of columns |
 
 ## What they do
 
@@ -44,6 +45,18 @@ At rest the screens move very little:
 
 In the `IMG_4942` clip (see `IMG_4942.md`), a secondary panel branches off the primary one along orthogonal leader lines, and its rows wipe in after the line arrives. A target then gets an outline lock.
 
+### Layout changes
+
+The HUD text clip replaces a pair of readout columns with a new pair, and it changes the layout without moving any text while it is legible:
+
+1. Old text erases from the end of each line and the bottom of each block.
+2. Titles type on a few characters per frame. The red highlight behind a key word grows as its own block.
+3. Rows type in top to bottom, about one row per frame, each wiping in from the left.
+4. Containers draw first as empty corner brackets or outlines. A frame grows to fit its rows as they arrive, and a button outline stretches sideways before its label appears.
+5. Table header cells show as solid white blocks for a few frames before their text resolves inside them.
+
+The text itself never scales or slides. Frames move and resize, and the contents fill in afterwards.
+
 ## How AX uses this
 
 The author constraints from `docs/critiques/synthesis-2ec5fd6.md` still apply: no added glow, no background grid, and no decorative loops by default. The clips use bloom freely, so AX swaps bloom for brightness steps and short flickers.
@@ -56,6 +69,8 @@ The author constraints from `docs/critiques/synthesis-2ec5fd6.md` still apply: n
 | Phosphor trail behind the turning pentagon | Swing heading leaves fading echoes on the Sim ring; bucket tip leaves a 4 s path | `SimScene.ring`, `SimScene.trail` |
 | Leader branches out, then target lock | Evidence leader traces out, then corner brackets close on the target with an overshoot and hold | `AxLinks.leader` |
 | View collapses to a core before the new layout | Old view folds to a bright line, then the new one appears | `.is-leaving` |
+| Frames move first, contents fill in after | Layout changes run as view transitions: each panel frame moves to its new box with an outline, and its contents stay pinned and unscaled inside it (morph) or wipe in once the frame settles (frame) | `morph()`, `Zoom` |
+| Rows type in top to bottom | Opened finding facts and dev panel sections type in row by row | `unfold()` |
 | ONLINE plate blink | Optional alert blink or pulse, off by default | `syncAlert()` |
 
 AX has no boot sequence. An ignite boot modeled on the amber gauge clip ran on every page load and view change, and it drew too much attention, so it was removed.

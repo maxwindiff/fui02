@@ -1,4 +1,5 @@
 import { AxElement, el, store } from "./core";
+import { morph } from "./layout";
 
 export class AxScreen extends AxElement {
   protected init() {
@@ -39,7 +40,7 @@ export class AxPanel extends AxElement {
       const t = el("span", "ax-panel__fold");
       t.setAttribute("role", "button");
       t.tabIndex = 0;
-      const flip = () => this.toggleAttribute("folded");
+      const flip = () => morph(document.body, () => this.toggleAttribute("folded"));
       t.addEventListener("click", flip);
       t.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), flip()));
       head.append(t);

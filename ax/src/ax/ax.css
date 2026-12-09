@@ -117,6 +117,28 @@ ax-panel[variant="rail"]::after {
     linear-gradient(var(--ax-rule), var(--ax-rule)) 0 0 / 100% 1px no-repeat;
 }
 
+/* zoom (layout.ts Zoom): one panel fills the stage, the other titled panels dock as header strips */
+.is-zoomed > * { visibility: hidden; }
+.is-zoomed ax-panel:is([zoomed], [docked]) { visibility: visible; position: absolute; z-index: 3; margin: 0; grid-area: auto; }
+ax-panel[docked] > .ax-panel__body { display: none; }
+ax-panel[docked] > .ax-panel__head { cursor: pointer; }
+/* head items marked data-dock stay in the strip */
+ax-panel[docked] > .ax-panel__head > :not(.ax-panel__code, .ax-panel__title, [data-dock]) { display: none; }
+ax-panel[docked] > .ax-panel__head:hover { color: var(--ax-text); background: color-mix(in srgb, var(--ax-tone) 16%, var(--ax-band)); }
+.ax-panel__zoom { flex: none; width: 14px; align-self: stretch; display: grid; place-items: center; cursor: pointer; margin-left: 4px; color: var(--ax-t45); outline: none; }
+.ax-panel__zoom::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background:
+    linear-gradient(currentColor, currentColor) 0 0 / 3px 1px no-repeat, linear-gradient(currentColor, currentColor) 0 0 / 1px 3px no-repeat,
+    linear-gradient(currentColor, currentColor) 100% 0 / 3px 1px no-repeat, linear-gradient(currentColor, currentColor) 100% 0 / 1px 3px no-repeat,
+    linear-gradient(currentColor, currentColor) 0 100% / 3px 1px no-repeat, linear-gradient(currentColor, currentColor) 0 100% / 1px 3px no-repeat,
+    linear-gradient(currentColor, currentColor) 100% 100% / 3px 1px no-repeat, linear-gradient(currentColor, currentColor) 100% 100% / 1px 3px no-repeat;
+}
+ax-panel[zoomed] > .ax-panel__head > .ax-panel__zoom::before { width: 5px; height: 5px; background: none; box-shadow: inset 0 0 0 1px currentColor; }
+.ax-panel__zoom:hover, .ax-panel__zoom:focus-visible, ax-panel[zoomed] > .ax-panel__head > .ax-panel__zoom { color: var(--ax-accent); }
+
 /* `display:flex` on the head would otherwise override the `hidden` attribute and leave an empty strip */
 .ax-panel__head[hidden] { display: none; }
 .ax-panel__head {
@@ -655,6 +677,20 @@ html:not(.ax-updates-off) .ax-tile__bar { transition: width calc(0.45s * var(--a
 /* alert blink (motion.ts toggles the class; pulse sets opacity inline) */
 .is-blink { opacity: 0.18 !important; }
 
+/* layout change (layout.ts). The root snapshot switches at once. Each panel's group moves from its old box to its
+   new one, and its snapshots keep their natural size, pinned to the top left and clipped by the moving group. */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(*.axp) { animation-duration: calc(0.34s * var(--ax-mdur)); animation-timing-function: var(--ax-mease); overflow: clip; }
+::view-transition-old(*.axp), ::view-transition-new(*.axp) { width: auto; height: auto; object-fit: none; object-position: 0 0; }
+::view-transition-old(*.axp) { animation: ax-vt-out calc(0.12s * var(--ax-mdur)) linear both; }
+::view-transition-new(*.axp) { animation: ax-vt-in calc(0.12s * var(--ax-mdur)) linear both; }
+@keyframes ax-vt-out { to { opacity: 0; } }
+@keyframes ax-vt-in { from { opacity: 0; } }
+@keyframes ax-fill { from { clip-path: inset(0 0 100% 0); } }
+ax-panel.is-fill > .ax-panel__body { animation: ax-fill calc(0.3s * var(--ax-mdur)) steps(8, end) backwards; }
+@keyframes ax-type { from { clip-path: inset(0 100% 0 0); } }
+.ax-unfold > * { animation: ax-type calc(0.16s * var(--ax-mdur)) steps(6, end) calc(var(--i, 0) * 28ms * var(--ax-mdur)) backwards; }
+
 /* view change: collapse. The outgoing view folds to a bright line and goes out, as a CRT does. */
 @keyframes ax-off {
   0% { transform: none; opacity: 1; }
@@ -664,7 +700,7 @@ html:not(.ax-updates-off) .ax-tile__bar { transition: width calc(0.45s * var(--a
 .is-leaving { animation: ax-off calc(0.2s * var(--ax-mdur)) cubic-bezier(0.55, 0, 0.8, 0.2) both; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .is-leaving, .ax-d { animation: none !important; }
+  .is-leaving, .ax-d, .ax-unfold > *, ax-panel.is-fill > .ax-panel__body { animation: none !important; }
   .ax-tabs__bar.is-moving, .ax-ring__arc, .ax-tile__bar { transition: none !important; }
 }
 
