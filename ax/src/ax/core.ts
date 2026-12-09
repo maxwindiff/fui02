@@ -56,6 +56,13 @@ export interface Settings {
   speed: number;
   rate: string;
   live: boolean;
+  boot: string;
+  dialect: string;
+  updates: string;
+  heads: boolean;
+  links: string;
+  swap: string;
+  blink: boolean;
   sceneLidar: boolean;
   sceneCuts: boolean;
   sceneRing: boolean;
@@ -63,6 +70,7 @@ export interface Settings {
   sceneCore: boolean;
   sceneLabels: boolean;
   sceneDepth: boolean;
+  sceneTrail: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -84,6 +92,14 @@ export const DEFAULTS: Settings = {
   speed: 1,
   rate: "60",
   live: true,
+  boot: "ignite",
+  dialect: "snap",
+  updates: "tail",
+  heads: true,
+  links: "lock",
+  swap: "collapse",
+  blink: false,
+  sceneTrail: true,
   sceneLidar: true,
   sceneCuts: true,
   sceneRing: true,
@@ -91,6 +107,25 @@ export const DEFAULTS: Settings = {
   sceneCore: true,
   sceneLabels: true,
   sceneDepth: true,
+};
+
+const CHOICES = {
+  active: ["solid", "edge", "none"],
+  fill: ["full", "graded"],
+  hatch: ["off", "first", "all"],
+  depth: ["flat", "lifted"],
+  boot: ["ignite", "wipe", "off"],
+  dialect: ["snap", "stepped", "glide"],
+  updates: ["tail", "roll", "off"],
+  links: ["lock", "pulse"],
+  swap: ["cut", "collapse"],
+} satisfies Partial<Record<keyof Settings, string[]>>;
+
+/** Duration multiplier and easing for each motion dialect. */
+export const DIALECTS: Record<string, { dur: number; ease: string }> = {
+  snap: { dur: 1, ease: "cubic-bezier(0.16, 1, 0.3, 1)" },
+  stepped: { dur: 0.85, ease: "steps(5, end)" },
+  glide: { dur: 1.7, ease: "cubic-bezier(0.22, 1, 0.36, 1)" },
 };
 
 const STORAGE_KEY = "ax.settings.v1";
@@ -108,8 +143,7 @@ class Store extends EventTarget {
     if (!PALETTES[this.s.palette]) this.s.palette = DEFAULTS.palette;
     if (!FONTS[this.s.font]) this.s.font = DEFAULTS.font;
     if (!MONOS[this.s.mono]) this.s.mono = DEFAULTS.mono;
-    for (const k of ["active", "fill", "hatch", "depth"] as const)
-      if (!["solid", "muted", "outline", "edge", "none", "full", "graded", "top", "off", "first", "all", "flat", "lifted"].includes(this.s[k])) this.s[k] = DEFAULTS[k];
+    for (const [k, ok] of Object.entries(CHOICES) as [keyof typeof CHOICES, string[]][]) if (!ok.includes(this.s[k])) this.s[k] = DEFAULTS[k];
   }
 
   get<K extends keyof Settings>(k: K): Settings[K] {
@@ -170,6 +204,8 @@ class Store extends EventTarget {
       "--ax-speed": String(Math.max(0.1, s.speed)),
       "--ax-lift": String(Math.max(0, Math.min(1, s.lift))),
       "--ax-filldim": String(Math.max(0.05, Math.min(1, s.filldim))),
+      "--ax-mdur": String(DIALECTS[s.dialect].dur),
+      "--ax-mease": DIALECTS[s.dialect].ease,
     };
   }
 
@@ -181,6 +217,8 @@ class Store extends EventTarget {
     root.classList.toggle("ax-active-none", this.s.active === "none");
     root.classList.toggle("ax-fill-graded", this.s.fill === "graded");
     root.classList.toggle("ax-depth-lifted", this.s.depth === "lifted");
+    for (const k of ["boot", "dialect", "updates", "links"] as const)
+      for (const v of CHOICES[k]) root.classList.toggle(`ax-${k}-${v}`, this.s[k] === v);
   }
 }
 
@@ -554,9 +592,10 @@ export abstract class AxCanvas extends AxElement {
 
   private frame = (dt: number) => {
     if (this.revealT < 1) {
-      this.revealT = Math.min(1, this.revealT + dt / 0.7);
+      const dia = store.s.dialect;
+      this.revealT = Math.min(1, this.revealT + dt / (0.7 * DIALECTS[dia].dur));
       const k = Math.max(0, this.revealT);
-      this.reveal = 1 - (1 - k) ** 3;
+      this.reveal = dia === "stepped" ? Math.floor(k * 6) / 6 : 1 - (1 - k) ** 3;
       this.dirty = true;
     }
     if (!this.dirty || !this.visible || this.w < 2) return;
@@ -565,8 +604,33 @@ export abstract class AxCanvas extends AxElement {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.cv.width, this.cv.height);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.draw(theme());
+    const th = theme();
+    this.draw(th);
+    if (this.sweep && this.reveal > 0 && this.reveal < 1 && store.s.boot === "ignite") this.frontier(th);
   };
+
+  /**
+   * Plot area for the boot frontier, as [left, top, width, height]. Plots that reveal left to right set it in
+   * `draw`, and the ignite boot then draws a bright leading edge where the reveal has reached.
+   */
+  protected sweep: [number, number, number, number] | null = null;
+
+  private frontier(th: Theme) {
+    const g = this.g;
+    const [x0, y0, w, h] = this.sweep!;
+    const x = Math.round(x0 + w * this.reveal) + 0.5;
+    const fade = 1 - this.reveal ** 4;
+    const trail = Math.min(36, w * 0.12);
+    const grad = g.createLinearGradient(x - trail, 0, x, 0);
+    grad.addColorStop(0, alpha(th.text, 0));
+    grad.addColorStop(1, alpha(th.text, 0.14 * fade));
+    g.fillStyle = grad;
+    g.fillRect(x - trail, y0, trail, h);
+    g.fillStyle = alpha(th.text, 0.85 * fade);
+    g.fillRect(x - 0.5, y0, 1, h);
+    g.fillRect(x - 2, y0 - 2, 4, 2);
+    g.fillRect(x - 2, y0 + h, 4, 2);
+  }
 
   protected abstract draw(th: Theme): void;
 
@@ -633,17 +697,31 @@ export abstract class AxCanvas extends AxElement {
 store.addEventListener("change", () => AxCanvas.invalidateAll());
 document.fonts?.ready.then(() => AxCanvas.invalidateAll());
 
+/**
+ * Plays the mount sequence for everything under `root` that boots: panels, readouts and plots. Each node starts
+ * after a delay of up to `cap` ms. Wipe staggers nodes in document order. Ignite orders them by position, so the
+ * sequence runs as a diagonal front from the top left, and holds child nodes back until their panel has lit.
+ */
 export function bootTree(root: ParentNode, base = 0, stagger = 22, cap = 900) {
+  const mode = store.s.boot;
   const nodes = Array.from(root.querySelectorAll<HTMLElement>("[data-boot], ax-panel, ax-kpi, ax-kv, ax-table, ax-tag, ax-stat, .ax-canvas")).filter((n) => !n.closest("[hidden]"));
-  nodes.forEach((n, i) => {
-    const d = Math.min(cap, base + i * stagger);
-    n.style.setProperty("--ax-d", `${d}ms`);
-    n.classList.remove("is-boot");
-  });
+  for (const n of nodes) n.classList.remove("is-boot");
+  if (mode === "off") return;
+  const dur = DIALECTS[store.s.dialect].dur;
+  let delays: number[];
+  if (mode === "ignite") {
+    const box = (root as Element).getBoundingClientRect?.() ?? { left: 0, top: 0, width: innerWidth, height: innerHeight };
+    const span = box.width + box.height * 1.4 || 1;
+    delays = nodes.map((n) => {
+      const r = n.getBoundingClientRect();
+      const k = Math.max(0, (r.left - box.left + (r.top - box.top) * 1.4) / span);
+      return base + (k * cap + (n.tagName === "AX-PANEL" ? 0 : 200)) * dur;
+    });
+  } else delays = nodes.map((_, i) => Math.min(cap, base + i * stagger));
+  nodes.forEach((n, i) => n.style.setProperty("--ax-d", `${Math.round(delays[i])}ms`));
   void (root as HTMLElement).offsetWidth;
   nodes.forEach((n, i) => {
-    const d = Math.min(cap, base + i * stagger);
     n.classList.add("is-boot");
-    (n as unknown as AxElement).boot?.(d);
+    (n as unknown as AxElement).boot?.(delays[i]);
   });
 }

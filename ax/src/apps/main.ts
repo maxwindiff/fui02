@@ -1,4 +1,4 @@
-import { bootTree, defineAll, el, mountDevPanel, onData, setText, ticker } from "../ax";
+import { DIALECTS, bootTree, defineAll, el, mountDevPanel, onData, reducedMotion, setText, store, ticker } from "../ax";
 import "./apps.css";
 import { hub } from "./hub";
 import { Analyzer, AxIssues } from "./issues";
@@ -55,20 +55,31 @@ let token = 0;
 async function open(name: string) {
   if (!APPS[name]) name = "train";
   const my = ++token;
+  const fold = store.s.swap === "collapse" && !!unmount && !reducedMotion.matches;
+  const pending = APPS[name]();
+  if (fold) {
+    tabs.value = name;
+    stage.classList.add("is-leaving");
+    await new Promise((r) => setTimeout(r, 200 * DIALECTS[store.s.dialect].dur));
+    if (my !== token) return;
+  }
+  stage.classList.remove("is-leaving");
   unmount?.();
+  unmount = undefined;
   analyzer?.stop();
   analyzer = undefined;
   hub.resetFindings();
   hub.clear();
   stage.replaceChildren(el("div", "t5", "LOADING"));
   ctx.replaceChildren();
-  const mount = await APPS[name]();
+  const mount = await pending;
   if (my !== token) return;
   analyzer = new Analyzer();
   links.source = (id) => stage.querySelector<AxIssues>("ax-issues")?.rowPoint(id) ?? null;
   stage.replaceChildren();
   unmount = mount(stage, ctx, analyzer);
   tabs.value = name;
+  requestAnimationFrame(() => my === token && bootTree(stage, 0, 18, 800));
   if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
 }
 
@@ -78,6 +89,7 @@ const app = document.getElementById("app")!;
 const devBtn = document.getElementById("dev-btn")!;
 const dev = document.getElementById("dev")!;
 mountDevPanel(dev, {
+  onBoot: () => bootTree(stage, 0, 18, 800),
   extra: `
     <ax-rule>Sim · 3D scene</ax-rule>
     <ax-toggle label="Lidar terrain" data-key="sceneLidar" tip="The site heightfield as lidar returns, colored by height."></ax-toggle>
@@ -86,7 +98,8 @@ mountDevPanel(dev, {
     <ax-toggle label="Translucent faces" data-key="sceneGlass" tip="Faces filled and stacked back to front, in addition to edges."></ax-toggle>
     <ax-toggle label="Internals" data-key="sceneCore" tip="Engine, pumps, drives and hydraulic cylinders inside the shells."></ax-toggle>
     <ax-toggle label="Component labels" data-key="sceneLabels" tip="Leader-line callouts with live values."></ax-toggle>
-    <ax-toggle label="Depth fade" data-key="sceneDepth" tip="Geometry dims with distance from the camera."></ax-toggle>`,
+    <ax-toggle label="Depth fade" data-key="sceneDepth" tip="Geometry dims with distance from the camera."></ax-toggle>
+    <ax-toggle label="Motion trails" data-key="sceneTrail" tip="Bucket tip path over the last 4 s, and fading echoes of the swing heading on the ring."></ax-toggle>`,
 });
 function setDev(on: boolean) {
   app.classList.toggle("dev-open", on);

@@ -1,4 +1,5 @@
-import { AxElement, alpha, el, every, seeded, setText, theme, toneColor } from "./core";
+import { AxElement, alpha, el, every, seeded, setText, store, theme, toneColor } from "./core";
+import { setNum, tail } from "./motion";
 
 function drift(base: number, amp: number) {
   let v = base, d = 0;
@@ -15,6 +16,7 @@ export class AxSeg extends AxElement {
   private cells: HTMLElement[] = [];
   private ke!: HTMLElement;
   private ve!: HTMLElement;
+  private num0!: HTMLElement;
   private v = 0;
   private lit = -1;
   private stop: (() => void) | null = null;
@@ -25,6 +27,8 @@ export class AxSeg extends AxElement {
     const track = el("span", "ax-seg__track");
     for (let i = 0; i < n; i++) this.cells.push(track.appendChild(el("i", "ax-seg__cell")));
     this.ve = el("span", "ax-seg__v");
+    this.num0 = this.ve.appendChild(el("span"));
+    if (this.hasAttribute("unit")) this.ve.append(el("i", "", this.str("unit")));
     if (!this.hasAttribute("bare")) this.append(this.ke);
     this.append(track);
     if (!this.hasAttribute("bare")) this.append(this.ve);
@@ -52,19 +56,25 @@ export class AxSeg extends AxElement {
     const n = this.cells.length;
     const lit = Math.round(this.v * n);
     if (lit !== this.lit) {
+      // cells lit by this change light one after another from the old level, and cells going dark keep a short
+      // decay, as on an LED bar
+      const prev = this.lit < 0 || store.s.updates === "off" ? lit : this.lit;
       this.lit = lit;
       const warn = this.num("warn", 2), bad = this.num("alert", 2);
       this.cells.forEach((c, i) => {
         const on = i < lit;
         const k = (i + 0.5) / n;
-        c.className = `ax-seg__cell${on ? (k >= bad ? " is-alert" : k >= warn ? " is-warn" : " is-on") : ""}`;
+        let cls = `ax-seg__cell${on ? (k >= bad ? " is-alert" : k >= warn ? " is-warn" : " is-on") : ""}`;
+        if (on && i >= prev) {
+          cls += " is-in";
+          c.style.animationDelay = `${(i - prev) * 28}ms`;
+        } else if (!on && i < prev) cls += " is-out";
+        c.className = cls;
       });
     }
     const scale = this.num("scale", 100);
     const dec = this.num("decimals", scale === 100 ? 0 : 1);
-    this.ve.textContent = "";
-    this.ve.append((this.v * scale).toFixed(dec));
-    if (this.hasAttribute("unit")) this.ve.append(el("i", "", this.str("unit")));
+    setNum(this.num0, (this.v * scale).toFixed(dec));
   }
 }
 
@@ -139,7 +149,10 @@ export class AxMatrix extends AxElement {
     if (!this.hasAttribute("live")) return;
     this.stop = every(0.3, () => {
       const c = this.cells[(Math.random() * this.cells.length) | 0];
-      c.dataset.s = String(this.state(Math.random()));
+      const s = String(this.state(Math.random()));
+      if (c.dataset.s === s) return;
+      c.dataset.s = s;
+      tail(c, 5);
     }, 0.6);
   }
 

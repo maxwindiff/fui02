@@ -20,7 +20,15 @@ const BODY = `
     <ax-segment label="Panel depth" data-key="depth" options="flat=Flat,lifted=Lifted" tip="Tonal depth: lifted panels get a top specular edge and plot wells recess one step darker. No background grid, no extra glow." tip-code="--ax-lift"></ax-segment>
     <ax-slider label="Elevation" data-key="lift" min="0" max="1" step="0.01" tip="Size of the depth effect: specular edge strength and how far plot wells recess." tip-code="--ax-lift"></ax-slider>
     <ax-segment label="Hatch fill" data-key="hatch" options="off=Off,first=First series,all=All series" tip="Diagonal hatch under line series, inside the plot area only." tip-code="ax-line[hatch]"></ax-segment>
-    <ax-rule>Data · Motion</ax-rule>
+    <ax-rule>Motion</ax-rule>
+    <ax-segment label="Boot" data-key="boot" options="ignite=Ignite,wipe=Wipe,off=Off" tip="Mount sequence. Ignite: faint outlines first, then a front from the top left traces each frame, lights its contents and sweeps its plots in. Wipe: panels wipe open in document order." tip-code=".is-boot"></ax-segment>
+    <ax-segment label="Dialect" data-key="dialect" options="snap=Snap,stepped=Stepped,glide=Glide" tip="Easing and pace for all motion. Snap settles fast, stepped moves in quantized steps, glide decelerates slowly." tip-code="--ax-mease"></ax-segment>
+    <ax-segment label="Updates" data-key="updates" options="tail=Tail,roll=Roll,off=Off" tip="Changed digits in readouts. Tail: a tint and underline that decay over four data ticks. Roll: digits drop in. Segment bars light new cells in sequence either way." tip-code=".ax-d"></ax-segment>
+    <ax-toggle label="Live heads" data-key="heads" tip="Pen point on the newest sample of each live line." tip-code="ax-line[live]"></ax-toggle>
+    <ax-segment label="Link target" data-key="links" options="lock=Lock-on,pulse=Pulse" tip="Evidence links for an open finding. Lock-on: the leader traces out and a reticle closes on the target, then holds still. Pulse: rings repeat on a loop." tip-code="ax-links"></ax-segment>
+    <ax-segment label="View change" data-key="swap" options="collapse=Collapse,cut=Cut" tip="Switching views. Collapse folds the old view to a line before the new one boots." tip-code=".is-leaving"></ax-segment>
+    <ax-toggle label="Alert blink" data-key="blink" tip="Alert cells, rows and pips dip briefly once every 1.3 s." tip-code=".is-blink"></ax-toggle>
+    <ax-rule>Data</ax-rule>
     <ax-toggle label="Live data" data-key="live" tip="Feeds and replays push new samples. Off freezes them." tip-code=".ax-still"></ax-toggle>
     <ax-slider label="Data speed" data-key="speed" min="0.1" max="3" step="0.05" unit="x" tip="Multiplier on feed rates and the playheads." tip-code="--ax-speed"></ax-slider>
     <ax-segment label="Frame rate" data-key="rate" options="30=30,60=60,max=Max" tip="Cap on how often the ticker runs. Plots redraw only when their data changes, so this matters mostly for hover and live feeds." tip-code="rate"></ax-segment>

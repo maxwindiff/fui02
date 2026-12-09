@@ -410,11 +410,42 @@ export class SimScene extends AxView3D {
         g.stroke(p);
       });
     }
+    if (S.sceneTrail) this.trail(th);
     // tip bracket
     this.P(fr.tip[0], fr.tip[1], fr.tip[2]);
     this.bracket(this.px, this.py, hub.isLit("tip") ? th.accent : alpha(th.text, 0.8), "TIP");
     if (S.sceneLabels) this.callouts(th);
     this.readouts(th);
+  }
+
+  /** The bucket tip's path over the last 4 s, fading with age, with a dot at every half second. */
+  private trail(th: Theme) {
+    const g = this.g;
+    const fs = E().frames, f = sim.f, n = 40;
+    const xy: number[] = [];
+    for (let i = Math.max(0, f - n); i <= f; i++) {
+      const tp = fs[i].tip;
+      this.P(tp[0], tp[1], tp[2]);
+      xy.push(this.px, this.py, f - i);
+    }
+    const buckets = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    for (let i = 3; i < xy.length; i += 3) {
+      const b = Math.min(3, Math.floor((xy[i + 2] / n) * 4));
+      buckets[b].moveTo(xy[i - 3], xy[i - 2]);
+      buckets[b].lineTo(xy[i], xy[i + 1]);
+    }
+    g.lineWidth = 1.25;
+    buckets.forEach((p, b) => {
+      g.strokeStyle = alpha(th.s3, 0.85 - b * 0.22);
+      g.stroke(p);
+    });
+    g.lineWidth = 1;
+    for (let i = 0; i < xy.length; i += 3) {
+      const age = xy[i + 2];
+      if (age % 5 || !age) continue;
+      g.fillStyle = alpha(th.s3, 0.9 - (age / n) * 0.7);
+      g.fillRect(xy[i] - 1.5, xy[i + 1] - 1.5, 3, 3);
+    }
   }
 
   private bracket(x: number, y: number, c: string, code: string) {
@@ -562,6 +593,11 @@ export class SimScene extends AxView3D {
       mark(ps.psi_dig, th.s3, 10.3, 11.6);
       mark(ps.psi_truck, th.ok, 10.3, 11.6);
     }
+    if (store.s.sceneTrail)
+      for (let k = 4; k >= 1; k--) {
+        const past = E().frames[Math.max(0, sim.f - k * 2)];
+        if (Math.abs(past.q[0] - fr.q[0]) > 0.004) mark(past.q[0], alpha(th.text, 0.5 - k * 0.1), 10.15, 11.65);
+      }
     mark(fr.q[0], th.text, 10.0, 11.8);
     const [hx, hy] = at(fr.q[0], 9.5);
     this.label(`${((360 - deg(fr.q[0])) % 360).toFixed(1).padStart(5, "0")}°`, hx, hy, th.text, 7.5, "center", 0.9);

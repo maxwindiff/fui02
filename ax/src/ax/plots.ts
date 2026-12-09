@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, capture, ambientLoop, el, every, fmt, pad, seeded, toneColor, walk, type Theme } from "./core";
+import { AxCanvas, alpha, capture, ambientLoop, el, every, fmt, pad, seeded, store, toneColor, walk, type Theme } from "./core";
 import { heatColor } from "./meters";
 
 /** Rounded axis ticks covering [lo, hi], about `n` of them. */
@@ -111,6 +111,7 @@ export class AxLine extends AxCanvas {
     const right = this.hasAttribute("tags") ? 40 : 6;
     const P = { x: 30, y: 6, w: this.w - 30 - right, h: this.h - 6 - 16 - (strip ? 12 : 0) };
     if (P.w < 10 || P.h < 10) return;
+    this.sweep = [P.x, P.y, P.w, P.h];
     const n = this.series[0].length;
     const i0 = Math.floor(this.window[0] * (n - 1)), i1 = Math.max(i0 + 2, Math.ceil(this.window[1] * (n - 1)));
     let lo = this.num("min", NaN), hi = this.num("max", NaN);
@@ -166,6 +167,17 @@ export class AxLine extends AxCanvas {
       this.line(p, color, si === 0 ? 1.4 : 1.15);
     });
     g.restore();
+
+    // live heads: the newest sample of each series as a pen point, so an arriving sample reads as the pen moving
+    if (store.s.heads && this.hasAttribute("live") && store.s.live && i1 === n - 1 && this.reveal >= 1) {
+      this.series.forEach((s, si) => {
+        const x = X(i1), y = Y(s[i1]);
+        g.fillStyle = alpha(th.void, 0.9);
+        g.fillRect(x - 3.5, y - 3.5, 7, 7);
+        g.fillStyle = si === 0 ? th.text : toneColor(this.tones[si] || "s1", th);
+        g.fillRect(x - 2, y - 2, 4, 4);
+      });
+    }
 
     const thr = this.num("threshold", NaN);
     if (Number.isFinite(thr) && thr > lo && thr < hi) {
@@ -464,6 +476,7 @@ export class AxHeat extends AxCanvas {
     const g = this.g;
     const rows = this.cells.length, cols = this.cells[0].length;
     const P = { x: 38, y: 2, w: this.w - 40, h: this.h - 16 };
+    this.sweep = [P.x, P.y, P.w, P.h];
     const cw = P.w / cols, ch = P.h / rows;
     const tone = this.str("tone", "s1");
     let hx = -1, hy = -1;
@@ -691,6 +704,7 @@ export class AxStrip extends AxCanvas {
   protected draw(th: Theme) {
     const g = this.g;
     const P = this.area();
+    this.sweep = [P.x, P.y, P.w, P.h];
     const rows = this.rows.length, pts = this.rows[0].length;
     const rh = P.h / rows;
     const cw = P.w / pts;

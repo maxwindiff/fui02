@@ -1,4 +1,5 @@
 import { AxElement, el, every, fmt, onData, pad, scramble, seeded, setText, signed, svg, walk } from "./core";
+import { setNum } from "./motion";
 
 /**
  * A hero value with a caps label, unit, delta and an optional sparkline. With `live`, the value drifts within
@@ -71,7 +72,7 @@ export class AxStat extends AxElement {
   private paint() {
     const dec = this.num("decimals", 0);
     if (this.hasAttribute("text")) setText(this.val, this.str("text"));
-    else setText(this.val, this.hasAttribute("digits") ? pad(this.v, this.num("digits"), dec) : fmt(this.v, dec));
+    else setNum(this.val, this.hasAttribute("digits") ? pad(this.v, this.num("digits"), dec) : fmt(this.v, dec));
     const dAttr = this.getAttribute("delta");
     let dv: number | null = dAttr != null ? Number(dAttr) : null;
     if (this.hasAttribute("live") && this.base) dv = ((this.v - this.base) / Math.abs(this.base)) * 100 + (Number(dAttr) || 0);
@@ -130,7 +131,7 @@ export class AxKv extends AxElement {
     const base = Number(raw.replace(/,/g, ""));
     if (!Number.isFinite(base)) return;
     const dec = (raw.split(".")[1] || "").length;
-    this.stop = every(0.5, () => setText(this.ve, fmt(base + (Math.random() - 0.5) * 2 * j, dec)), 0.6);
+    this.stop = every(0.5, () => setNum(this.ve, fmt(base + (Math.random() - 0.5) * 2 * j, dec)), 0.6);
   }
 
   protected disconnected() {

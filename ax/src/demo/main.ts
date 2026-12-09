@@ -2,6 +2,8 @@ import {
   defineAll,
   store,
   bootTree,
+  DIALECTS,
+  reducedMotion,
   ticker,
   onData,
   pad,
@@ -38,9 +40,18 @@ const app = $("#app");
 const tabs = $<AxTabs>("#tabs");
 const sections = $$("section.sec");
 
-function show(name: string, boot = true) {
+let showing = 0;
+async function show(name: string, boot = true) {
   if (!tabs.options.includes(name)) name = tabs.options[0];
   tabs.value = name;
+  const my = ++showing;
+  const cur = sections.find((s) => !s.hidden);
+  if (boot && cur && cur.dataset.sec !== name && store.s.swap === "collapse" && !reducedMotion.matches) {
+    cur.classList.add("is-leaving");
+    await new Promise((r) => setTimeout(r, 200 * DIALECTS[store.s.dialect].dur));
+    cur.classList.remove("is-leaving");
+    if (my !== showing) return;
+  }
   let target: HTMLElement | null = null;
   for (const s of sections) {
     s.hidden = s.dataset.sec !== name;

@@ -1,4 +1,5 @@
 import { AxCanvas, AxElement, alpha, capture, el, every, pad, seeded, setText, svg, toneColor, type Theme } from "./core";
+import { setNum } from "./motion";
 
 /**
  * A strip of boxed number tiles, each with a code line and a fill bar. `items` reads
@@ -24,7 +25,7 @@ export class AxTiles extends AxElement {
   }
 
   private paint(t: (typeof this.tiles)[number], warn: number) {
-    setText(t.val, pad(Math.round(t.v), 2));
+    setNum(t.val, pad(Math.round(t.v), 2));
     t.bar.style.width = `${Math.min(100, t.v)}%`;
   }
 
@@ -78,7 +79,7 @@ export class AxRing extends AxElement {
   }
 
   private paint() {
-    this.arc.setAttribute("stroke-dasharray", `${this.v.toFixed(1)} 100`);
+    this.arc.style.strokeDasharray = `${this.v.toFixed(1)} 100`;
     setText(this.txt, pad(Math.round(this.v), 2));
   }
 

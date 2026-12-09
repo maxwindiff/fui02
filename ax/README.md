@@ -112,3 +112,24 @@ The background (haze plus masked grid) sits on its own compositor layer. Otherwi
 Text never glows. Plotted lines and status pips can glow, controlled by the glow setting.
 
 Numbers are set in JetBrains Mono. Chakra Petch's digits stay proportional even with `font-variant-numeric: tabular-nums`, so live values in that face would shift sideways on every tick.
+
+## Motion
+
+The Motion section of the dev panel has these settings, with the default first:
+
+- **Boot** (ignite, wipe, off). `bootTree()` plays the mount sequence when a page or view opens.
+  - With ignite, every panel outline shows at once at low contrast. `bootTree()` gives each node a delay from its position on screen, so the sequence runs as a diagonal front from the top left. When the front reaches a panel, a bright hairline traces its top edge and then its sides, the header band runs out, and the body switches on bright and flickers once before it settles. Plots reveal left to right behind a bright leading edge, and readouts decode. `AxCanvas` draws that edge for any plot that sets `sweep`.
+  - With wipe, panels open left to right in document order.
+- **Dialect** (snap, stepped, glide) sets `--ax-mdur` and `--ax-mease`, the duration multiplier and easing that every motion rule in `ax.css` uses. Stepped also cuts the plot reveal into six steps.
+- **Updates** (tail, roll, off). `setNum()` writes a readout and wraps each digit that changed in `span.ax-d`.
+  - With tail, the digit gets a tint and an underline that fade over four data ticks.
+  - With roll, the digit drops into place.
+  - Either way, changed matrix cells get a fading outline, and segment bars light their new cells one after another, white first.
+- **Live heads** marks the newest sample of each live `ax-line` with a pen point.
+- **Link target** (lock-on, pulse). With lock-on, an evidence leader traces out from its finding, and corner brackets close on the target with a small overshoot. Both then hold still.
+- **View change** (collapse, cut). With collapse, the old view folds to a bright line before the new one boots.
+- **Alert blink** (off by default). Everything in the alert state dips for a short beat every 1.3 s.
+
+The Sim section adds **Motion trails**, which draws the bucket tip's path over the last 4 s and fading echoes of the swing heading on the ring.
+
+Decay tails count down on the data clock. `tail()` sets `data-age` on a node, each data tick lowers it by one, and CSS maps each age to a dimmer step. Every step therefore happens on a frame that the data clock produces anyway. Boot, roll, segment and link animations are short CSS animations that start only when something mounts or changes. The alert blink runs from the ticker at 20 Hz.

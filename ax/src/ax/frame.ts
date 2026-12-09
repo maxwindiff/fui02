@@ -89,6 +89,7 @@ export class AxRule extends AxElement {
 export class AxTabs extends AxElement {
   private tabs: HTMLElement[] = [];
   private keys: string[] = [];
+  private bar = el("i", "ax-tabs__bar");
 
   protected init() {
     this.setAttribute("role", "tablist");
@@ -114,7 +115,19 @@ export class AxTabs extends AxElement {
         this.keys.push(k);
         this.append(t);
       });
+    this.append(this.bar);
+    this.classList.add("has-bar");
+    new ResizeObserver(() => this.place(false)).observe(this);
     this.paint();
+  }
+
+  /** Moves the indicator under the selected tab, gliding there when `glide` is set. */
+  private place(glide: boolean) {
+    const t = this.tabs[this.keys.indexOf(this.value)];
+    if (!t || !t.offsetWidth) return;
+    this.bar.classList.toggle("is-moving", glide);
+    this.bar.style.transform = `translateX(${t.offsetLeft}px)`;
+    this.bar.style.width = `${t.offsetWidth}px`;
   }
 
   get value() {
@@ -142,5 +155,6 @@ export class AxTabs extends AxElement {
       t.classList.toggle("is-on", on);
       t.setAttribute("aria-selected", String(on));
     });
+    this.place(this.isConnected && this.bar.style.width !== "");
   }
 }

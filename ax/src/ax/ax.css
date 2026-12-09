@@ -178,8 +178,6 @@ ax-panel[flush] .ax-panel__body { padding: 0; }
 ax-panel[variant="rail"] .ax-panel__body,
 ax-panel[variant="bare"] .ax-panel__body { padding-left: 0; padding-right: 0; }
 
-ax-panel.is-boot { animation: ax-wipe 0.42s var(--ax-ease) var(--ax-d, 0ms) backwards; }
-ax-panel.is-boot .ax-panel__head { animation: ax-band 0.36s var(--ax-ease) calc(var(--ax-d, 0ms) + 90ms) backwards; }
 
 /* rule / tabs -------------------------------------------------------- */
 
@@ -197,7 +195,11 @@ ax-rule::after { content: ""; flex: 1; height: 1px; background: var(--ax-rule); 
 .ax-rule__code { color: var(--ax-tone); font: 600 var(--ax-t4) var(--ax-m); letter-spacing: 0.02em; }
 .ax-rule__meta { order: 3; color: var(--ax-t45); font: 500 var(--ax-t5) var(--ax-m); letter-spacing: 0.06em; }
 
-ax-tabs { display: flex; align-items: stretch; gap: 1px; }
+ax-tabs { position: relative; display: flex; align-items: stretch; gap: 1px; }
+/* one indicator for the whole strip, so a change of tab reads as the bar moving across */
+.ax-tabs__bar { position: absolute; left: 0; bottom: 0; width: 0; height: 2px; background: var(--ax-tone); pointer-events: none; }
+.ax-tabs__bar.is-moving { transition: transform calc(0.3s * var(--ax-mdur)) var(--ax-mease), width calc(0.3s * var(--ax-mdur)) var(--ax-mease); }
+ax-tabs.has-bar .ax-tab.is-on::after { display: none; }
 .ax-tab {
   position: relative;
   display: flex;
@@ -396,7 +398,6 @@ ax-table { display: block; position: relative; overflow: auto; min-height: 0; sc
 
 .ax-canvas { position: relative; display: block; min-width: 0; min-height: 0; }
 .ax-canvas__cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.ax-canvas.is-boot { animation: ax-fade 0.3s linear var(--ax-d, 0ms) backwards; }
 
 .ax-legend { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .ax-legend span {
@@ -629,7 +630,9 @@ html.ax-fill-graded ax-matrix[dots] .ax-matrix__cell[data-s="2"]::before { backg
 ax-matrix[dots] .ax-matrix__cell[data-s="3"]::before { background: var(--ax-warn); inset: 22%; box-shadow: 0 0 calc(var(--ax-glow) * 4px) color-mix(in srgb, var(--ax-warn) 45%, transparent); }
 ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-alert); inset: 15%; box-shadow: 0 0 calc(var(--ax-glow) * 4px) color-mix(in srgb, var(--ax-alert) 45%, transparent); }
 
-/* boot keyframes (all finite) ---------------------------------------- */
+/* motion -------------------------------------------------------------- */
+/* Every animation here is finite. Boot runs once per mount; update motion runs when data changes. Decay tails step
+   on the data clock through `data-age` (see motion.ts), so they need no keyframes. */
 
 @keyframes ax-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
 @keyframes ax-band { from { transform: scaleX(0); transform-origin: left; } to { transform: scaleX(1); transform-origin: left; } }
@@ -640,11 +643,75 @@ ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-aler
 @keyframes ax-tick-down { from { background: color-mix(in srgb, var(--ax-alert) 15%, transparent); } }
 @keyframes ax-row-in { from { background: color-mix(in srgb, var(--ax-accent) 22%, transparent); } }
 
-[data-boot].is-boot { animation: ax-fade 0.3s linear var(--ax-d, 0ms) backwards; }
-ax-stat.is-boot, ax-kv.is-boot, ax-tag.is-boot, ax-table.is-boot { animation: ax-fade 0.3s linear var(--ax-d, 0ms) backwards; }
+/* boot: wipe. Panels wipe open left to right in document order. */
+html.ax-boot-wipe ax-panel.is-boot { animation: ax-wipe calc(0.42s * var(--ax-mdur)) var(--ax-mease) var(--ax-d, 0ms) backwards; }
+html.ax-boot-wipe ax-panel.is-boot .ax-panel__head { animation: ax-band calc(0.36s * var(--ax-mdur)) var(--ax-mease) calc(var(--ax-d, 0ms) + 90ms) backwards; }
+html.ax-boot-wipe .ax-canvas.is-boot,
+html.ax-boot-wipe [data-boot].is-boot,
+html.ax-boot-wipe :is(ax-stat, ax-kv, ax-tag, ax-table).is-boot { animation: ax-fade calc(0.3s * var(--ax-mdur)) linear var(--ax-d, 0ms) backwards; }
+
+/* boot: ignite. Every frame is on screen from the first frame as a faint outline. A front runs from the top left;
+   as it reaches a panel, a bright hairline traces the top edge and then the sides, the header band runs out, and
+   the contents switch on hot and settle with one phosphor flicker. Plots then reveal behind a bright leading edge
+   (AxCanvas.sweep) and readouts decode. */
+@keyframes ax-ghost { from { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ax-text) 16%, transparent); } }
+@keyframes ax-trace {
+  0% { clip-path: inset(0 100% calc(100% - 2px) 0); box-shadow: inset 0 0 0 1px var(--ax-text); }
+  32% { clip-path: inset(0 0 calc(100% - 2px) 0); box-shadow: inset 0 0 0 1px var(--ax-text); }
+  64% { clip-path: inset(0 0 0 0); box-shadow: inset 0 0 0 1px var(--ax-t70); }
+  100% { clip-path: inset(0 0 0 0); box-shadow: inset 0 0 0 1px transparent; }
+}
+@keyframes ax-ignite {
+  0% { opacity: 0; }
+  16% { opacity: 1; filter: brightness(1.9); }
+  38% { opacity: 0.4; filter: none; }
+  60%, 100% { opacity: 1; }
+}
+html.ax-boot-ignite ax-panel.is-boot { animation: ax-ghost calc(0.3s * var(--ax-mdur)) linear var(--ax-d, 0ms) backwards; }
+html.ax-boot-ignite ax-panel:not([variant]).is-boot::after { animation: ax-trace calc(0.56s * var(--ax-mdur)) var(--ax-mease) var(--ax-d, 0ms) backwards; }
+html.ax-boot-ignite ax-panel[variant].is-boot::after { animation: ax-wipe calc(0.3s * var(--ax-mdur)) var(--ax-mease) var(--ax-d, 0ms) backwards; }
+html.ax-boot-ignite ax-panel.is-boot > .ax-panel__head { animation: ax-band calc(0.3s * var(--ax-mdur)) var(--ax-mease) calc(var(--ax-d, 0ms) + 110ms * var(--ax-mdur)) backwards; }
+html.ax-boot-ignite ax-panel.is-boot > .ax-panel__body,
+html.ax-boot-ignite [data-boot].is-boot { animation: ax-ignite calc(0.42s * var(--ax-mdur)) linear calc(var(--ax-d, 0ms) + 180ms * var(--ax-mdur)) backwards; }
+
+/* update motion: changed digits */
+.ax-d { font-style: normal; }
+html.ax-updates-tail .ax-d[data-age] { color: var(--ax-text); }
+html.ax-updates-tail .ax-d[data-age="4"] { background: color-mix(in srgb, var(--ax-tone) 30%, transparent); box-shadow: inset 0 -1.5px 0 var(--ax-tone); }
+html.ax-updates-tail .ax-d[data-age="3"] { background: color-mix(in srgb, var(--ax-tone) 18%, transparent); box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--ax-tone) 70%, transparent); }
+html.ax-updates-tail .ax-d[data-age="2"] { background: color-mix(in srgb, var(--ax-tone) 9%, transparent); box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--ax-tone) 40%, transparent); }
+html.ax-updates-tail .ax-d[data-age="1"] { box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--ax-tone) 18%, transparent); }
+@keyframes ax-roll { from { transform: translateY(-0.55em); opacity: 0; } 60% { opacity: 1; } }
+html.ax-updates-roll .ax-d { display: inline-block; animation: ax-roll calc(0.2s * var(--ax-mdur)) var(--ax-mease) backwards; }
+
+/* update motion: meters. New segments light in sequence, white first; segments going dark leave a short decay. */
+@keyframes ax-seg-in { 0% { background: var(--ax-t08); box-shadow: none; } 1%, 40% { background: var(--ax-text); } }
+@keyframes ax-seg-out { from { background: color-mix(in srgb, var(--ax-tone) 55%, transparent); } }
+html:not(.ax-updates-off) .ax-seg__cell.is-in { animation: ax-seg-in calc(0.3s * var(--ax-mdur)) linear backwards; }
+html:not(.ax-updates-off) .ax-seg__cell.is-out { animation: ax-seg-out calc(0.5s * var(--ax-mdur)) steps(3) backwards; }
+html:not(.ax-updates-off) .ax-ring__arc { transition: stroke-dasharray calc(0.45s * var(--ax-mdur)) var(--ax-mease); }
+html:not(.ax-updates-off) .ax-tile__bar { transition: width calc(0.45s * var(--ax-mdur)) var(--ax-mease); }
+.ax-matrix__cell[data-age] { outline-offset: 1px; }
+.ax-matrix__cell[data-age="5"] { outline: 1px solid var(--ax-text); }
+.ax-matrix__cell[data-age="4"] { outline: 1px solid var(--ax-t70); }
+.ax-matrix__cell[data-age="3"] { outline: 1px solid var(--ax-t45); }
+.ax-matrix__cell[data-age="2"] { outline: 1px solid var(--ax-t22); }
+.ax-matrix__cell[data-age="1"] { outline: 1px solid var(--ax-t08); }
+
+/* alert blink (motion.ts toggles the class) */
+.is-blink { opacity: 0.18 !important; }
+
+/* view change: collapse. The outgoing view folds to a bright line and goes out, as a CRT does. */
+@keyframes ax-off {
+  0% { transform: none; opacity: 1; }
+  55% { transform: scaleY(0.012); opacity: 1; filter: brightness(2.4); }
+  100% { transform: scale(0, 0.004); opacity: 0.3; filter: brightness(2.4); }
+}
+.is-leaving { animation: ax-off calc(0.2s * var(--ax-mdur)) cubic-bezier(0.55, 0, 0.8, 0.2) both; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .is-boot, .is-boot * { animation: none !important; }
+  .is-boot, .is-boot *, .is-boot::after, .is-leaving, .ax-d { animation: none !important; }
+  .ax-tabs__bar.is-moving, .ax-ring__arc, .ax-tile__bar { transition: none !important; }
 }
 
 /* dev drawer --------------------------------------------------------- */

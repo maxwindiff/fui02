@@ -29,6 +29,7 @@ import { AxTerrain, AxGlobe, AxSchematic, AxNetwork, ARCHS, type Arch } from "./
 import { installTips } from "./tip";
 
 export * from "./core";
+export { setNum, tail } from "./motion";
 export { installTips };
 export type { Column, Row } from "./table";
 export { ARCHS, AxTerrain, AxNetwork, AxHeat, AxBars };
