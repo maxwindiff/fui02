@@ -6,7 +6,6 @@ const BODY = `
   <div class="dev__body">
     <ax-rule>Palette</ax-rule>
     <ax-segment class="dev__pal" data-key="palette" tip="Color preset: void, panel, band, hairline, text, accent, four series inks and three status inks." tip-code="--ax-*"></ax-segment>
-    <div class="dev__inks"></div>
     <ax-rule>Type · Density</ax-rule>
     <ax-segment class="dev__font" label="UI font" data-key="font" tip="Typeface for labels, headings, tabs and titles." tip-code="--ax-f"></ax-segment>
     <ax-segment class="dev__mono" label="Mono font" data-key="mono" tip="Typeface for numbers, readouts, code and plot labels." tip-code="--ax-m"></ax-segment>
@@ -70,15 +69,6 @@ export function mountDevPanel(host: HTMLElement, opts: { onBoot?: () => void; on
       if (c.tagName === "AX-SLIDER") (c as AxSlider).value = v as number;
       else if (c.tagName === "AX-TOGGLE") (c as AxToggle).checked = v as boolean;
       else (c as AxSegment).value = String(v);
-    }
-    const p = PALETTES[store.s.palette];
-    const inks = $(".dev__inks");
-    inks.innerHTML = "";
-    for (const k of ["void", "panel", "band", "line", "text", "accent", "s1", "s2", "s3", "s4", "ok", "warn", "alert"] as const) {
-      const row = document.createElement("div");
-      row.className = "dev__ink";
-      row.innerHTML = `<i style="background:${p[k]}"></i><span>${k.toUpperCase()}</span><b>${p[k].toUpperCase()}</b>`;
-      inks.append(row);
     }
     opts.onSync?.();
   };
