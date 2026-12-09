@@ -69,7 +69,10 @@ export class AxLinks extends AxElement {
     const run = Math.abs(t.x - out);
     const diag = Math.min(Math.abs(dy), Math.max(0, run - 10));
     const mx = out + dir * diag;
-    const d = `M${s.x},${s.y} H${out} L${mx},${s.y + Math.sign(dy) * diag} L${mx},${t.y} H${t.x}`;
+    // a target almost straight above or below gets a vertical elbow, since the sideways run would leave the source
+    // column
+    const steep = Math.abs(t.x - s.x) < 40 && Math.abs(dy) > Math.abs(t.x - s.x);
+    const d = steep ? `M${s.x},${s.y} V${(s.y + t.y) / 2} H${t.x} V${t.y}` : `M${s.x},${s.y} H${out} L${mx},${s.y + Math.sign(dy) * diag} L${mx},${t.y} H${t.x}`;
     const base = svg("path", { d, class: `links__path is-${sev}${soft ? " is-soft" : ""}` });
     if (!soft) base.setAttribute("pathLength", "1");
     // the leader traces out from the source, then four corner brackets close on the target with a small

@@ -474,24 +474,34 @@ export class TraceView extends AxCanvas {
     if (perf.sel) this.drawRelations(th, pxPer);
 
     if (this.hit && this.hover) {
-      const s = slice(this.hit.r, this.hit.t, this.hit.i);
+      const { r, t: ti, i } = this.hit;
+      const s = slice(r, ti, i);
       const name = t.names[s[3]];
-      const sf = perf.self[this.hit.r][this.hit.t][this.hit.i];
-      const lines = [name, `${fmtTime(s[1])}  SELF ${fmtTime(Math.max(0, sf))}  R${this.hit.r} d${s[2]}`];
+      const sf = Math.max(0, perf.self[r][ti][i]);
       const a = s[4] >= 0 ? t.args[s[4]] : undefined;
       const wk = work(name, a);
-      if (a?.["Input Dims"]) lines.push(`IN ${JSON.stringify(a["Input Dims"]).slice(0, 60)}`);
-      if (wk) lines.push(`${fmt(wk.flops / 1e6, 1)} MFLOP  ${fmt(wk.flops / (s[1] * 1e-6) / 1e9, 1)} GFLOP/S`);
-      this.font(8);
-      const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 12;
-      let bx = this.hover.x + 12, by = this.hover.y + 12;
-      if (bx + w > this.w) bx = this.hover.x - w - 8;
-      if (by + lines.length * 11 + 6 > this.h) by = this.hover.y - lines.length * 11 - 10;
-      g.fillStyle = alpha(th.void, 0.95);
-      g.fillRect(bx, by, w, lines.length * 11 + 6);
-      g.strokeStyle = alpha(th.accent, 0.6);
-      g.strokeRect(bx + 0.5, by + 0.5, w - 1, lines.length * 11 + 5);
-      lines.forEach((l, k) => this.label(l, bx + 6, by + 8 + k * 11, k ? alpha(th.text, 0.75) : th.text, 8));
+      const rows: [string, string][] = [
+        ["SELF", `${fmtTime(sf)} · ${Math.round((sf / Math.max(1e-9, s[1])) * 100)}%`],
+        ["START", `+${fmtTime(s[0] - perf.span[0])}`],
+      ];
+      const dims = (a?.["Input Dims"] as number[][] | undefined)?.filter((d) => d.length);
+      if (dims?.length) rows.push(["IN", dims.map((d) => d.join("×")).join("  ").slice(0, 44)]);
+      let meter: number | undefined;
+      if (wk) {
+        const gf = wk.flops / (s[1] * 1e-6) / 1e9;
+        rows.push(["WORK", `${fmt(wk.flops / 1e6, 1)} MFLOP · AI ${(wk.flops / wk.bytes).toFixed(1)}`], ["RATE", `${fmt(gf, 1)} GFLOP/S`]);
+        meter = (gf * 1e9) / Math.min(M1PRO.flops, (wk.flops / wk.bytes) * M1PRO.bw);
+      }
+      const thr = t.ranks[r].threads[ti].name.replace(/^thread\s*/i, "T").toUpperCase().slice(0, 8);
+      drawCard(g, th, {
+        tone: sliceTone(th, name, classOf(name)),
+        chip: `R${r} · ${thr} · D${s[2]}`,
+        right: fmtTime(s[1]),
+        title: name.replace("autograd::engine::evaluate_function: ", "⟵ ").slice(0, 52),
+        share: sf / Math.max(1e-9, s[1]),
+        rows,
+        meter,
+      }, this.hover.x, this.hover.y, this.w, this.h);
     }
     if (this.contentH > this.h) {
       const k = this.h / this.contentH;
@@ -571,6 +581,114 @@ export function fmtTime(us: number) {
   if (us >= 1e6) return `${(us / 1e6).toFixed(2)}s`;
   if (us >= 1000) return `${(us / 1000).toFixed(us >= 1e5 ? 0 : us >= 1e4 ? 1 : 2)}ms`;
   return `${us.toFixed(us >= 100 ? 0 : 1)}µs`;
+}
+
+interface Card { tone: string; chip: string; right: string; title: string; share?: number; rows: [string, string][]; meter?: number }
+
+/**
+ * Draws a hover card for a slice or roofline point next to the cursor at (`hx`, `hy`), kept inside `w` x `h`: a
+ * header band with a tone chip and the duration, the op name, a bar for the self share, key/value rows on dotted
+ * leaders and, for ops with a FLOP count, a segment meter for the share of the roof.
+ */
+function drawCard(g: CanvasRenderingContext2D, th: Theme, c: Card, hx: number, hy: number, w: number, h: number) {
+  const k = th.scale;
+  const font = (px: number, wt = 500) => (g.font = `${wt} ${Math.round(px * k * 2) / 2}px ${th.mono}`);
+  const pad = 7 * k, hb = 14 * k, lh = 11 * k;
+  font(8, 700);
+  const chipW = g.measureText(c.chip).width + 8 * k;
+  font(8, 600);
+  const rightW = g.measureText(c.right).width;
+  font(9, 600);
+  const titleW = g.measureText(c.title).width;
+  font(8);
+  const keyW = Math.max(...c.rows.map(([a]) => g.measureText(a).width), g.measureText("ROOF").width);
+  const valW = Math.max(0, ...c.rows.map(([, b]) => g.measureText(b).width));
+  const W = Math.round(Math.max(chipW + rightW + 24 * k, titleW + 2 * pad, keyW + valW + 30 * k + 2 * pad, 170 * k));
+  const bar = c.share != null ? 9 * k : 0;
+  const H = Math.round(hb + 15 * k + bar + c.rows.length * lh + (c.meter != null ? lh + 2 * k : 0) + pad);
+  let x = hx + 14, y = hy + 14;
+  if (x + W > w - 2) x = hx - W - 10;
+  if (y + H > h - 2) y = hy - H - 10;
+  x = Math.round(Math.max(2, x));
+  y = Math.round(Math.max(2, y));
+
+  g.save();
+  g.textBaseline = "middle";
+  g.fillStyle = alpha(th.void, 0.94);
+  g.fillRect(x, y, W, H);
+  g.strokeStyle = alpha(th.text, 0.16);
+  g.lineWidth = 1;
+  g.strokeRect(x + 0.5, y + 0.5, W - 1, H - 1);
+  g.fillStyle = th.band;
+  g.fillRect(x, y, W, hb);
+  g.fillStyle = c.tone;
+  g.fillRect(x, y, 2, H);
+  g.fillRect(x, y, chipW, hb);
+  const t = 6 * k;
+  g.fillStyle = th.text;
+  for (const [cx, cy, sx, sy] of [[x + W, y + H, -1, -1], [x + W, y, -1, 1]] as const) {
+    g.fillRect(cx - (sx < 0 ? t : 0), cy - (sy < 0 ? 1 : 0), t, 1);
+    g.fillRect(cx - (sx < 0 ? 1 : 0), cy - (sy < 0 ? t : 0), 1, t);
+  }
+  font(8, 700);
+  g.fillStyle = th.void;
+  g.textAlign = "center";
+  g.fillText(c.chip, x + chipW / 2, y + hb / 2 + 0.5);
+  font(8, 600);
+  g.fillStyle = th.text;
+  g.textAlign = "right";
+  g.fillText(c.right, x + W - pad, y + hb / 2 + 0.5);
+
+  let cy = y + hb + 8 * k;
+  font(9, 600);
+  g.textAlign = "left";
+  g.fillText(c.title, x + pad, cy);
+  cy += 9 * k;
+  if (c.share != null) {
+    const bw = W - 2 * pad, f = Math.max(0, Math.min(1, c.share));
+    g.fillStyle = alpha(c.tone, 0.18);
+    g.fillRect(x + pad, cy, bw, 3 * k);
+    g.fillStyle = c.tone;
+    g.fillRect(x + pad, cy, Math.max(1, bw * f), 3 * k);
+    cy += bar;
+  } else cy += 2 * k;
+  font(8);
+  const row = (key: string) => {
+    const ky = cy + lh / 2;
+    g.textAlign = "left";
+    g.fillStyle = alpha(th.text, 0.45);
+    g.fillText(key, x + pad, ky);
+    return ky;
+  };
+  for (const [key, val] of c.rows) {
+    const ky = row(key);
+    const vw = g.measureText(val).width;
+    g.fillStyle = alpha(th.text, 0.22);
+    for (let dx = x + pad + keyW + 6 * k; dx < x + W - pad - vw - 5 * k; dx += 3) g.fillRect(Math.round(dx), Math.round(ky + 3 * k), 1, 1);
+    g.textAlign = "right";
+    g.fillStyle = th.text;
+    g.fillText(val, x + W - pad, ky);
+    cy += lh;
+  }
+  if (c.meter != null) {
+    cy += 2 * k;
+    const ky = row("ROOF");
+    const m = Math.max(0, Math.min(1, c.meter));
+    const pct = `${m < 0.1 ? (m * 100).toFixed(1) : Math.round(m * 100)}%`;
+    const pw = g.measureText("100%").width;
+    g.textAlign = "right";
+    g.fillStyle = th.text;
+    g.fillText(pct, x + W - pad, ky);
+    const n = 16, cw = 4 * k, gap = 2 * k;
+    const x0 = x + W - pad - pw - 6 * k - n * (cw + gap);
+    const lit = Math.max(m > 0 ? 1 : 0, Math.round(m * n));
+    const tone = m < 0.1 ? th.warn : c.tone;
+    for (let i = 0; i < n; i++) {
+      g.fillStyle = i < lit ? tone : alpha(th.text, 0.12);
+      g.fillRect(Math.round(x0 + i * (cw + gap)), Math.round(ky - 3 * k), Math.round(cw), Math.round(6 * k));
+    }
+  }
+  g.restore();
 }
 
 /* overview strip with the visible window --------------------------------------------------------------------- */
@@ -674,8 +792,8 @@ export class Roofline extends AxCanvas {
     });
     this.cv.addEventListener("click", () => {
       const p = this.nearest();
-      if (p) hub.select(p.ids.slice(0, 1));
-      if (p) this.dispatchEvent(new CustomEvent("pick", { detail: p.ids[0] }));
+      hub.select(p ? p.ids.slice(0, 1) : []);
+      this.dispatchEvent(new CustomEvent("pick", { detail: p ? p.ids[0] : null }));
     });
   }
 
@@ -737,13 +855,20 @@ export class Roofline extends AxCanvas {
       }
     }
     if (hov) {
-      const lines = [`${hov.name.replace("aten::", "")} ${hov.shape}`, `${fmt(hov.gf, 1)} GFLOP/S · AI ${hov.ai.toFixed(1)} · ${hov.n}×`, `${Math.round((hov.gf * 1e9) / Math.min(M1PRO.flops, hov.ai * M1PRO.bw) * 100)}% OF ROOF`];
-      this.font(8);
-      const w = Math.max(...lines.map((l) => g.measureText(l).width)) + 10;
-      const bx = Math.min(R - w, this.X(hov.ai) + 8), by = Math.max(T, this.Y(hov.gf) - 40);
-      g.fillStyle = alpha(th.void, 0.95);
-      g.fillRect(bx, by, w, 38);
-      lines.forEach((l, k) => this.label(l, bx + 5, by + 7 + k * 11, k ? alpha(th.text, 0.7) : th.text, 8));
+      const roofAt = Math.min(M1PRO.flops, hov.ai * M1PRO.bw);
+      drawCard(g, th, {
+        tone: hov.name.includes("scaled_dot") ? th.s2 : th.s1,
+        chip: `${hov.n}×`,
+        right: `${fmtTime(hov.mean)} MEAN`,
+        title: hov.name.replace("aten::", ""),
+        rows: [
+          ["SHAPE", hov.shape.replace(/^\[|\]$/g, "").slice(0, 40)],
+          ["RATE", `${fmt(hov.gf, 1)} GFLOP/S`],
+          ["AI", `${hov.ai.toFixed(1)} FLOP/B`],
+          ["BOUND", hov.ai * M1PRO.bw < M1PRO.flops ? "MEMORY" : "COMPUTE"],
+        ],
+        meter: (hov.gf * 1e9) / roofAt,
+      }, this.X(hov.ai), this.Y(hov.gf), this.w, this.h);
     }
   }
 }
@@ -1078,7 +1203,14 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
     if (perf.sel) sideTabs.select("slice");
   });
   roof.addEventListener("pick", (e) => {
-    const [r, ti, i] = ((e as CustomEvent).detail as string).slice(6).split(":").map(Number);
+    const id = (e as CustomEvent<string | null>).detail;
+    if (!id) {
+      perf.sel = null;
+      view.invalidate();
+      showDetail();
+      return;
+    }
+    const [r, ti, i] = id.slice(6).split(":").map(Number);
     perf.sel = { r, t: ti, i };
     view.frameSlice(perf.sel);
     showDetail();

@@ -14,6 +14,30 @@ export const ip = { d: null as InterpData | null, p: 0, head: [9, 6] as [number,
 const P = () => ip.d!.prompts[ip.p];
 const show = (s: string) => s.replace(/\n/g, "↵").replace(/ /g, "·");
 
+/** A token as DOM, with the dots standing in for spaces dimmed. */
+function tokNode(tag: "span" | "b", cls: string, s: string) {
+  const n = el(tag, cls);
+  for (const part of show(s).split(/(·+)/)) if (part) n.append(part[0] === "·" ? el("i", "ip-sp", part) : document.createTextNode(part));
+  return n;
+}
+
+/**
+ * Draws a token on a canvas with the font already set, dimming the dots standing in for spaces. `align` right
+ * ends the token at `x`.
+ */
+function drawTok(g: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, dim: string, align: "left" | "right" = "left") {
+  const t = show(s);
+  let cx = align === "right" ? x - g.measureText(t).width : x;
+  g.textAlign = "left";
+  g.textBaseline = "middle";
+  for (const part of t.split(/(·+)/)) {
+    if (!part) continue;
+    g.fillStyle = part[0] === "·" ? dim : color;
+    g.fillText(part, cx, y);
+    cx += g.measureText(part).width;
+  }
+}
+
 function changed() {
   for (const n of document.querySelectorAll("ip-lens, ip-thumbs, ip-pattern, ip-grid, ip-scatter")) (n as AxCanvas).invalidate();
 }
@@ -21,6 +45,8 @@ function changed() {
 /* logit lens ------------------------------------------------------------------------------------------------- */
 
 export class LensGrid extends AxCanvas {
+  private cell: [number, number] | null = null;
+
   private geom() {
     const p = P();
     const L = ip.d!.layers, T = p.tokens.length;
@@ -36,7 +62,12 @@ export class LensGrid extends AxCanvas {
       const rc = this.cv.getBoundingClientRect();
       let p: { x: number; y: number } | null = null;
       if (id.startsWith("layer:")) p = { x: rc.left + left - 4, y: rc.top + top + ch * (Number(id.slice(6)) + 0.5) };
-      else if (id.startsWith("tok:")) p = { x: rc.left + left + cw * (Number(id.slice(4)) + 0.5), y: rc.top + top - 6 };
+      else if (id.startsWith("tok:")) {
+        const t = Number(id.slice(4));
+        this.font(7.5);
+        const tw = Math.min(cw - 3, this.g.measureText(show(P().tokens[t] ?? "")).width);
+        p = { x: rc.left + left + cw * t + 2 + tw / 2, y: rc.top + 2 };
+      }
       else if (id.startsWith("lens:")) {
         const [l, t] = id.slice(5).split(":").map(Number);
         p = { x: rc.left + left + cw * ((t < 0 ? T + t : t) + 0.5), y: rc.top + top + ch * (l + 0.5) };
@@ -46,9 +77,14 @@ export class LensGrid extends AxCanvas {
     this.cv.addEventListener("pointermove", () => {
       const { left, top, cw, ch, L, T } = this.geom();
       const t = Math.floor((this.hover!.x - left) / cw), l = Math.floor((this.hover!.y - top) / ch);
-      hub.setHover(t >= 0 && t < T && l >= 0 && l < L ? `tok:${t}` : null);
+      const inside = t >= 0 && t < T && l >= 0 && l < L;
+      this.cell = inside ? [l, t] : null;
+      hub.setHover(inside ? `tok:${t}` : null);
     });
-    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
+    this.cv.addEventListener("pointerleave", () => {
+      this.cell = null;
+      hub.setHover(null);
+    });
   }
 
   protected draw(th: Theme) {
@@ -63,7 +99,8 @@ export class LensGrid extends AxCanvas {
       g.beginPath();
       g.rect(left + t * cw, 0, cw - 1, top);
       g.clip();
-      this.label(show(p.tokens[t]), left + t * cw + 2, 8, lit ? th.accent : alpha(th.text, t === T - 1 ? 0.95 : 0.6), 7.5);
+      this.font(7.5);
+      drawTok(g, p.tokens[t], left + t * cw + 2, 8, lit ? th.accent : alpha(th.text, t === T - 1 ? 0.95 : 0.6), alpha(th.text, 0.2));
       g.restore();
     }
     for (let l = 0; l < L; l++) {
@@ -76,7 +113,10 @@ export class LensGrid extends AxCanvas {
         const tone = isAns && pr > 0.3 ? th.ok : isNext ? th.s1 : th.s2;
         g.fillStyle = alpha(tone, 0.03 + Math.sqrt(pr) * (isAns || isNext ? 0.75 : 0.28));
         g.fillRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
-        if (hub.isLit(`lens:${l}:${t}`) || hub.isLit(`lens:${l}:${t - T}`)) {
+        if (this.cell?.[0] === l && this.cell[1] === t) {
+          g.strokeStyle = th.text;
+          g.strokeRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
+        } else if (hub.isLit(`lens:${l}:${t}`) || hub.isLit(`lens:${l}:${t - T}`)) {
           g.strokeStyle = th.warn;
           g.strokeRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
         }
@@ -85,7 +125,8 @@ export class LensGrid extends AxCanvas {
           g.beginPath();
           g.rect(x + 1, y, cw - 2, ch);
           g.clip();
-          this.label(show(tok), x + 2, y + ch / 2, pr > 0.3 ? th.text : alpha(th.text, 0.55), 7);
+          this.font(7);
+          drawTok(g, tok, x + 2, y + ch / 2, pr > 0.3 ? th.text : alpha(th.text, 0.55), alpha(th.text, pr > 0.3 ? 0.3 : 0.18));
           g.restore();
         }
       }
@@ -232,11 +273,13 @@ export class PatternView extends AxCanvas {
       g.save();
       g.translate(left + k * c + c / 2 + 3, top - 4);
       g.rotate(-Math.PI / 3);
-      this.label(show(p.tokens[k]).slice(0, 10), 0, 0, ip.query >= 0 && A[ip.query][k] > 0.2 ? th.accent : alpha(th.text, 0.55), 7);
+      this.font(7);
+      drawTok(g, p.tokens[k].slice(0, 10), 0, 0, ip.query >= 0 && A[ip.query][k] > 0.2 ? th.accent : alpha(th.text, 0.55), alpha(th.text, 0.2));
       g.restore();
     }
     for (let q = 0; q < T; q++) {
-      this.label(show(p.tokens[q]).slice(0, 11), left - 4, top + q * c + c / 2, q === ip.query ? th.accent : alpha(th.text, 0.6), 7.5, "right");
+      this.font(7.5);
+      drawTok(g, p.tokens[q].slice(0, 11), left - 4, top + q * c + c / 2, q === ip.query ? th.accent : alpha(th.text, 0.6), alpha(th.text, 0.2), "right");
       for (let k = 0; k < T; k++) {
         const x = left + k * c, y = top + q * c;
         if (k > q) {
@@ -587,7 +630,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
       const pr = i < p.tok_prob.length ? p.tok_prob[i] : null;
       const sur = pr == null ? 0 : Math.min(1, -Math.log2(Math.max(pr, 1e-6)) / 14);
       c.style.setProperty("--s", String(sur));
-      c.append(el("span", "ip-tok__t", show(t)), el("span", "ip-tok__p", pr == null ? "→" : pr < 0.01 ? "<.01" : pr.toFixed(2).replace(/^0/, "")));
+      c.append(tokNode("span", "ip-tok__t", t), el("span", "ip-tok__p", pr == null ? "→" : pr < 0.01 ? "<.01" : pr.toFixed(2).replace(/^0/, "")));
       c.addEventListener("pointerenter", () => hub.setHover(`tok:${i}`));
       c.addEventListener("pointerleave", () => hub.setHover(null));
       toks.append(c);
@@ -596,7 +639,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     out.append(el("span", "ip-out__k", "NEXT"));
     p.top.slice(0, 5).forEach(([t, v]) => {
       const c = el("span", `ip-out__c${t === p.answer ? " is-ans" : t === p.foil ? " is-foil" : ""}`);
-      c.append(el("b", "", show(t)), document.createTextNode(` ${(v * 100).toFixed(1)}%`));
+      c.append(tokNode("b", "", t), document.createTextNode(` ${(v * 100).toFixed(1)}%`));
       out.append(c);
     });
     out.append(el("span", "ip-out__k", `Δ ${p.logit_diff.toFixed(2)}`));

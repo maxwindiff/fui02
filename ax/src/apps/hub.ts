@@ -128,6 +128,11 @@ class Hub extends EventTarget {
     }
   }
 
+  /** Drops every anchor, for when the views that registered them are replaced. */
+  resetAnchors() {
+    this.anchors.clear();
+  }
+
   anchor(fn: Anchor) {
     this.anchors.add(fn);
     return () => this.anchors.delete(fn);
