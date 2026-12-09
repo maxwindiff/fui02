@@ -999,8 +999,9 @@ export function trainJobs(): Job[] {
 
 export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-    <ax-split id="tr-left" dir="col" sizes="9,48,43">
-      <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
+    <div class="tr-page">
+    <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
+    <ax-split id="tr-main" dir="col" sizes="53,47">
       <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
         <span slot="meta" id="tr-transport"></span>
         <span slot="fold" class="t5" id="tr-fold-loss"></span>
@@ -1025,7 +1026,8 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
         </div>
         <ax-panel code="T6" id="tr-side"></ax-panel>
       </ax-split>
-    </ax-split>`;
+    </ax-split>
+    </div>`;
   const side = stage.querySelector<HTMLElement>("#tr-side")!;
   const samplesEl = el("div", "samples");
   samplesEl.id = "tr-samples";
