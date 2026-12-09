@@ -10,7 +10,7 @@ const BODY = `
     <ax-rule data-fold>Density</ax-rule>
     <ax-segment label="Row density" data-key="density" options="dense=Dense,compact=Compact,cozy=Cozy" tip="Height of table rows, key/value rows and log lines: 15, 18 or 22 px at scale 1." tip-code="--ax-row"></ax-segment>
     <ax-toggle label="Zebra rows" data-key="zebra" tip="Alternate row tint in tables. Off leaves only the header rule, as in the references." tip-code=".ax-zebra"></ax-toggle>
-    <ax-rule>Surface</ax-rule>
+    <ax-rule data-fold>Surface</ax-rule>
     <ax-slider label="Glow" data-key="glow" min="0" max="1" step="0.01" tip="Soft halo on plotted lines and status pips. Text never glows." tip-code="--ax-glow"></ax-slider>
     <ax-slider label="Panel glass" data-key="glass" min="0" max="1" step="0.01" tip="Opacity of panel fills over the background." tip-code="--ax-glass"></ax-slider>
     <ax-slider label="Rules" data-key="rules" min="0" max="1" step="0.01" tip="Strength of hairlines, panel edges and plot gridlines." tip-code="--ax-rules"></ax-slider>
@@ -24,8 +24,6 @@ const BODY = `
     <ax-segment label="Dialect" data-key="dialect" options="snap=Snap,stepped=Stepped,glide=Glide" tip="Easing and pace for all motion. Snap settles fast, stepped moves in quantized steps, glide decelerates slowly." tip-code="--ax-mease"></ax-segment>
     <ax-segment label="Updates" data-key="updates" options="tail=Tail,roll=Roll,off=Off" tip="Changed digits in readouts. Tail: a tint and underline that decay over four data ticks. Roll: digits drop in. Segment bars light new cells in sequence either way." tip-code=".ax-d"></ax-segment>
     <ax-toggle label="Live heads" data-key="heads" tip="Pen point on the newest sample of each live line." tip-code="ax-line[live]"></ax-toggle>
-    <ax-segment label="View change" data-key="swap" options="collapse=Collapse,cut=Cut" tip="Switching views. Collapse folds the old view to a line before the new one appears." tip-code=".is-leaving"></ax-segment>
-    <ax-segment label="Layout change" data-key="layout" options="morph=Morph,frame=Frame,cut=Cut" tip="Zoom, dock, fold and drawer changes. Morph: each panel frame moves to its new box with its contents inside. Frame: the frame moves as an outline, then the contents wipe in from the top. Cut: no motion." tip-code="morph()"></ax-segment>
     <ax-segment label="Alert" data-key="alert" options="off=Still,blink=Blink,pulse=Pulse" tip="Motion on alert cells, rows, tags and pips. Blink: a short dip every 1.3 s. Pulse: opacity breathes between full and 40% over 1.6 s." tip-code=".is-blink"></ax-segment>
     <ax-rule>Data</ax-rule>
     <ax-toggle label="Live data" data-key="live" tip="Feeds and replays push new samples. Off freezes them." tip-code=".ax-still"></ax-toggle>

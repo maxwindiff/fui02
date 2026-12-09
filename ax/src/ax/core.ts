@@ -58,8 +58,6 @@ export interface Settings {
   dialect: string;
   updates: string;
   heads: boolean;
-  swap: string;
-  layout: string;
   alert: string;
   sceneLidar: boolean;
   sceneCuts: boolean;
@@ -92,8 +90,6 @@ export const DEFAULTS: Settings = {
   dialect: "snap",
   updates: "tail",
   heads: true,
-  swap: "collapse",
-  layout: "morph",
   alert: "off",
   sceneTrail: true,
   sceneLidar: true,
@@ -112,8 +108,6 @@ const CHOICES = {
   dialect: ["snap", "stepped", "glide"],
   updates: ["tail", "roll", "off"],
   alert: ["off", "blink", "pulse"],
-  swap: ["cut", "collapse"],
-  layout: ["morph", "frame", "cut"],
 } satisfies Partial<Record<keyof Settings, string[]>>;
 
 /** Duration multiplier and easing for each motion dialect. */
@@ -134,7 +128,7 @@ class Store extends EventTarget {
     try {
       saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
     } catch {}
-    this.s = { ...DEFAULTS, ...saved };
+    this.s = { ...DEFAULTS, ...Object.fromEntries(Object.entries(saved).filter(([k]) => k in DEFAULTS)) };
     if (!PALETTES[this.s.palette]) this.s.palette = DEFAULTS.palette;
     if (!FONTS[this.s.font]) this.s.font = DEFAULTS.font;
     if (!MONOS[this.s.mono]) this.s.mono = DEFAULTS.mono;

@@ -126,8 +126,6 @@ The Motion section of the dev panel has these settings, with the default first:
   - With roll, the digit drops into place.
   - Either way, changed matrix cells get a fading outline, and segment bars light their new cells one after another, white first.
 - **Live heads** marks the newest sample of each live `ax-line` with a pen point.
-- **View change** (collapse, cut). With collapse, the old view folds to a bright line before the new one appears.
-- **Layout change** (morph, frame, cut) sets how panels move when a panel zooms, docks or folds, or when the dev drawer opens. See below.
 - **Alert** (still, blink, pulse) moves everything in the alert state.
   - With blink, alert elements dip for a short beat every 1.3 s.
   - With pulse, their opacity rises and falls on a sine between full and 40% over 1.6 s.
@@ -138,16 +136,16 @@ The Motion section of the dev panel has these settings, with the default first:
 
 - The snapshots keep their natural size, pinned to the top left and clipped by the moving group, so text never stretches.
 - Panels that change box get a hairline outline while they move.
-- In frame mode, the contents of moved panels stay hidden while the outline travels. They wipe in from the top once it settles.
+- With reduced motion, `morph()` applies the change at once.
 - Rendering pauses while the browser waits for the new state, so `morph()` resizes and redraws every canvas synchronously before the capture.
 
-`Zoom` adds a zoom control to each titled top-level panel on a stage. Zooming a panel fills the stage with it and docks the other titled panels as header strips along the bottom. A click on a strip zooms that panel instead. The control, a double click on the head, or Escape restores the layout. The Workbench stage and the fixed-height gallery sections use it.
+`Zoom` adds a zoom control to each titled top-level panel on a stage. Zooming a panel fills the stage with it and docks the other titled panels as header strips along the bottom. A click on a strip zooms that panel instead. The control, a double click on the head, or Escape restores the layout. Every app tab and every demo tab except Components uses it.
 
 `unfold(node)` types the children of `node` in row by row. Opened findings and dev panel sections use it.
 
 ### Other motion
 
-When a finding is open in the Workbench, its evidence leaders trace out from the finding, and corner brackets close on each target with a small overshoot. Both then hold still.
+When a finding is open in an app tab, its evidence leaders trace out from the finding, and corner brackets close on each target with a small overshoot. Both then hold still.
 
 The Sim section adds **Motion trails**, which draws the bucket tip's path over the last 4 s and fading echoes of the swing heading on the ring.
 

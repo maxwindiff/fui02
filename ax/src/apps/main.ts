@@ -1,4 +1,4 @@
-import { DIALECTS, Zoom, defineAll, el, morph, mountDevPanel, onData, reducedMotion, setText, store, ticker } from "../ax";
+import { Zoom, defineAll, el, morph, mountDevPanel, onData, setText, ticker } from "../ax";
 import "./apps.css";
 import { hub } from "./hub";
 import { Analyzer, AxIssues } from "./issues";
@@ -62,15 +62,7 @@ const zoom = new Zoom(stage);
 async function open(name: string) {
   if (!APPS[name]) name = "train";
   const my = ++token;
-  const fold = store.s.swap === "collapse" && !!unmount && !reducedMotion.matches;
   const pending = APPS[name]();
-  if (fold) {
-    tabs.value = name;
-    stage.classList.add("is-leaving");
-    await new Promise((r) => setTimeout(r, 200 * DIALECTS[store.s.dialect].dur));
-    if (my !== token) return;
-  }
-  stage.classList.remove("is-leaving");
   unmount?.();
   unmount = undefined;
   analyzer?.stop();

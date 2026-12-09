@@ -68,8 +68,7 @@ The author constraints from `docs/critiques/synthesis-2ec5fd6.md` still apply: n
 | Readouts that step without transition | Changed digits keep a tint and underline that fade over four data ticks | `setNum()`, `tail()` |
 | Phosphor trail behind the turning pentagon | Swing heading leaves fading echoes on the Sim ring; bucket tip leaves a 4 s path | `SimScene.ring`, `SimScene.trail` |
 | Leader branches out, then target lock | Evidence leader traces out, then corner brackets close on the target with an overshoot and hold | `AxLinks.leader` |
-| View collapses to a core before the new layout | Old view folds to a bright line, then the new one appears | `.is-leaving` |
-| Frames move first, contents fill in after | Layout changes run as view transitions: each panel frame moves to its new box with an outline, and its contents stay pinned and unscaled inside it (morph) or wipe in once the frame settles (frame) | `morph()`, `Zoom` |
+| Frames move first, contents fill in after | Layout changes run as view transitions: each panel frame moves to its new box with an outline, and its contents stay pinned and unscaled inside it | `morph()`, `Zoom` |
 | Rows type in top to bottom | Opened finding facts and dev panel sections type in row by row | `unfold()` |
 | ONLINE plate blink | Optional alert blink or pulse, off by default | `syncAlert()` |
 

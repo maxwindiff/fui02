@@ -505,7 +505,7 @@ export class SimScene extends AxView3D {
     // instead of dropping every dot past a threshold (which cut a hard hole in the terrain).
     const bins = Array.from({ length: nb }, () => Array.from({ length: nf }, () => new Path2D()));
     const hot = Array.from({ length: nf }, () => new Path2D());
-    const sz = Math.max(0.8, 1.0 * this.zoom * (this.w / 900));
+    const sz = Math.max(1.1, 1.25 * this.zoom * (this.w / 900));
     for (let iy = 0; iy < t.ny; iy++)
       for (let ix = 0; ix < t.nx; ix++) {
         const c = iy * t.nx + ix;
@@ -523,15 +523,17 @@ export class SimScene extends AxView3D {
         }
         bins[k][fb].rect(px, py, sz, sz);
       }
+    // on a light ground the series inks are too pale for single-pixel dots, so they are pulled toward the text color
+    const ink = (k: number) => (th.light ? mix(mix(th.s3, th.s4, k), th.text, 0.35) : mix(th.s3, th.s4, k));
     bins.forEach((row, k) => {
-      const ha = 0.4 + 0.45 * (k / (nb - 1));
+      const ha = 0.6 + 0.4 * (k / (nb - 1));
       row.forEach((p, fb) => {
-        g.fillStyle = alpha(mix(th.s3, th.s4, k / (nb - 1)), ha * (0.28 + (fb / (nf - 1)) * 0.72));
+        g.fillStyle = alpha(ink(k / (nb - 1)), ha * (0.45 + (fb / (nf - 1)) * 0.55));
         g.fill(p);
       });
     });
     hot.forEach((p, fb) => {
-      g.fillStyle = alpha(th.warn, 0.28 + (fb / (nf - 1)) * 0.72);
+      g.fillStyle = alpha(th.warn, 0.45 + (fb / (nf - 1)) * 0.55);
       g.fill(p);
     });
   }

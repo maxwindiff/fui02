@@ -1,4 +1,4 @@
-import { AxCanvas, el, reducedMotion, store } from "./core";
+import { AxCanvas, el, reducedMotion } from "./core";
 
 /*
  * Layout motion. A layout change (zoom, dock, fold, a drawer opening) runs inside `morph()`, which animates each
@@ -20,20 +20,15 @@ function boxes(panels: HTMLElement[]) {
 }
 
 /**
- * Runs `change` and animates every top-level panel under `scope` from its old box to its new one. The mode comes
- * from the layout setting:
- *   - morph: the frame moves and resizes with its new contents inside, pinned to the top left and clipped by the
- *     moving frame, so text never stretches
- *   - frame: the frame moves as an empty outline, then the contents wipe in from the top
- *   - cut: the change applies at once
- * Panels that end where they started get no outline. `front` names a panel to draw above the rest while it moves,
+ * Runs `change` and animates every top-level panel under `scope` from its old box to its new one. Each frame moves
+ * and resizes with its new contents inside, pinned to the top left and clipped by the moving frame, so text keeps
+ * its size. Moved panels get an outline while they travel. `front` names a panel to draw above the rest while it moves,
  * such as the one being zoomed. Rendering pauses while the browser waits for the new state, so canvases resize and
  * redraw synchronously before it is captured.
  */
 export async function morph(scope: ParentNode, change: () => void, front?: HTMLElement | null) {
-  const mode = store.s.layout;
   const start = (document as unknown as { startViewTransition?: StartViewTransition }).startViewTransition;
-  if (mode === "cut" || !start || reducedMotion.matches) return change();
+  if (!start || reducedMotion.matches) return change();
   const my = ++seq;
   const panels = Array.from(scope.querySelectorAll<HTMLElement>("ax-panel")).filter((p) => !p.parentElement?.closest("ax-panel"));
   const before = boxes(panels);
@@ -41,18 +36,14 @@ export async function morph(scope: ParentNode, change: () => void, front?: HTMLE
     p.style.setProperty("view-transition-name", `axp${i}`);
     p.style.setProperty("view-transition-class", "axp");
   });
-  let moved: HTMLElement[] = [];
   const t = start.call(document, async () => {
     change();
     AxCanvas.flushAll();
     const after = boxes(panels);
-    moved = panels.filter((_, i) => after[i] !== before[i]);
+    const moved = panels.filter((_, i) => after[i] !== before[i]);
     const sel = (pseudo: string, ps: HTMLElement[]) => ps.map((p) => `::view-transition-${pseudo}(${p.style.getPropertyValue("view-transition-name")})`).join(",");
     const css: string[] = [];
-    if (moved.length) {
-      css.push(`${sel("image-pair", moved)} { outline: 1px solid color-mix(in srgb, var(--ax-text) 60%, transparent); outline-offset: -1px; }`);
-      if (mode === "frame") css.push(`${sel("new", moved)} { animation: none; opacity: 0; }`);
-    }
+    if (moved.length) css.push(`${sel("image-pair", moved)} { outline: 1px solid color-mix(in srgb, var(--ax-text) 60%, transparent); outline-offset: -1px; }`);
     if (front && panels.includes(front)) css.push(`${sel("group", [front])} { z-index: 1; }`);
     edgeStyle.textContent = css.join("\n");
     if (!edgeStyle.isConnected) document.head.append(edgeStyle);
@@ -66,15 +57,6 @@ export async function morph(scope: ParentNode, change: () => void, front?: HTMLE
     p.style.removeProperty("view-transition-class");
   }
   edgeStyle.textContent = "";
-  if (mode === "frame") for (const p of moved) replay(p, "is-fill");
-}
-
-/** Restarts a one-shot animation class on `node`. */
-function replay(node: HTMLElement, cls: string) {
-  node.classList.remove(cls);
-  void node.offsetWidth;
-  node.classList.add(cls);
-  node.addEventListener("animationend", () => node.classList.remove(cls), { once: true });
 }
 
 /**
@@ -82,7 +64,7 @@ function replay(node: HTMLElement, cls: string) {
  * of a HUD readout do when a block opens.
  */
 export function unfold(node: HTMLElement) {
-  if (store.s.layout === "cut" || reducedMotion.matches) return;
+  if (reducedMotion.matches) return;
   Array.from(node.children).forEach((c, i) => (c as HTMLElement).style.setProperty("--i", String(i)));
   node.classList.remove("ax-unfold");
   void node.offsetWidth;
