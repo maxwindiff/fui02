@@ -476,12 +476,14 @@ export class AxHeat extends AxCanvas {
       this.label(this.rowLabels[y] || "", P.x - 6, P.y + (y + 0.5) * ch, th.text, 8, "right", y === hy ? 1 : 0.55, false, 600);
       for (let x = 0; x < shown; x++) {
         const v = this.cells[y][x];
-        const cx = Math.round(P.x + x * cw), cy = Math.round(P.y + y * ch), w = Math.max(1, Math.round(cw) - 1);
+        // cell edges are rounded separately so every gap is exactly 1px wide
+        const cx = Math.round(P.x + x * cw), cy = Math.round(P.y + y * ch);
+        const w = Math.max(1, Math.round(P.x + (x + 1) * cw) - cx - 1), h = Math.max(1, Math.round(P.y + (y + 1) * ch) - cy - 1);
         g.fillStyle = heatColor(v, tone);
-        g.fillRect(cx, cy, w, Math.max(1, Math.round(ch) - 1));
+        g.fillRect(cx, cy, w, h);
         if (v < 0.2) {
           g.fillStyle = alpha(th.text, 0.18);
-          g.fillRect(cx + w / 2 - 0.75, cy + Math.round(ch) / 2 - 1.25, 1.5, 1.5);
+          g.fillRect(cx + w / 2 - 0.75, cy + h / 2 - 0.75, 1.5, 1.5);
         }
       }
     }
@@ -490,10 +492,12 @@ export class AxHeat extends AxCanvas {
     if (hx >= 0 && hy >= 0 && hx < cols && hy < rows && this.hover) {
       g.strokeStyle = th.text;
       g.lineWidth = 1;
-      g.strokeRect(Math.round(P.x + hx * cw) - 0.5, Math.round(P.y + hy * ch) - 0.5, Math.round(cw) + 0, Math.round(ch) + 0);
+      const x0 = Math.round(P.x + hx * cw), y0 = Math.round(P.y + hy * ch);
+      const x1 = Math.round(P.x + (hx + 1) * cw), y1 = Math.round(P.y + (hy + 1) * ch);
+      g.strokeRect(x0 - 0.5, y0 - 0.5, x1 - x0, y1 - y0);
       g.fillStyle = alpha(th.text, 0.06);
-      g.fillRect(P.x, Math.round(P.y + hy * ch), P.w, Math.round(ch) - 1);
-      g.fillRect(Math.round(P.x + hx * cw), P.y, Math.round(cw) - 1, P.h);
+      g.fillRect(P.x, y0, P.w, y1 - y0 - 1);
+      g.fillRect(x0, P.y, x1 - x0 - 1, P.h);
       const v = this.cells[hy][hx];
       this.chip.show(`${hx}:${hy}:${v}`, this.hover.x, this.hover.y - 10, this.w, (root) => {
         root.append(el("div", "ax-chip__h", `${this.rowLabels[hy]} · T${pad(hx, 2)}`));

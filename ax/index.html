@@ -100,7 +100,7 @@
 
           <!-- 01 frame --------------------------------------------------- -->
           <section class="sec sec-grid" data-sec="frame" hidden>
-            <figure class="spec w4"><figcaption>AX-PANEL <i>variant=band</i></figcaption>
+            <figure class="spec w4"><figcaption>AX-PANEL</figcaption>
               <ax-panel code="04" title="Thermal" sub="Array">
                 <ax-kv k="Azimuth" v="041.30" u="deg"></ax-kv>
                 <ax-kv k="Elevation" v="12.001" u="deg" jitter="0.004"></ax-kv>
@@ -108,38 +108,38 @@
                 <ax-kv k="Power" v="88.1" u="%"></ax-kv>
               </ax-panel>
             </figure>
-            <figure class="spec w4"><figcaption>AX-PANEL <i>variant=rail · tone=s2</i></figcaption>
+            <figure class="spec w4"><figcaption>AX-PANEL</figcaption>
               <ax-panel variant="rail" code="B2" title="Containment" tone="s2">
                 <ax-stat label="Pressure" value="042.74" decimals="2" unit="kPa" colored tone="s2"></ax-stat>
               </ax-panel>
             </figure>
-            <figure class="spec w4"><figcaption>AX-PANEL <i>active · tone=s4</i></figcaption>
+            <figure class="spec w4"><figcaption>AX-PANEL</figcaption>
               <ax-panel active code="C9" title="Relay" sub="Node" tone="s4">
                 <ax-kv k="Node" v="HX-9"></ax-kv>
                 <ax-kv k="Latency" v="003.84" u="ms" jitter="0.2"></ax-kv>
                 <ax-kv k="Hops" v="7"></ax-kv>
               </ax-panel>
             </figure>
-            <figure class="spec w6"><figcaption>AX-RULE <i>code · meta</i></figcaption>
+            <figure class="spec w6"><figcaption>AX-RULE</figcaption>
               <div class="stack">
                 <ax-rule code="01" meta="12 items">Ingest</ax-rule>
                 <ax-rule code="02" meta="CH 01-04">Normalize</ax-rule>
                 <ax-rule code="03" meta="p99.5">Clip outliers</ax-rule>
               </div>
             </figure>
-            <figure class="spec w6"><figcaption>AX-TABS <i>options · start</i></figcaption>
+            <figure class="spec w6"><figcaption>AX-TABS</figcaption>
               <div class="stack">
                 <ax-tabs options="sum=Summary,ser=Series,dist=Distribution,raw=Raw" class="tabs-demo"></ax-tabs>
                 <ax-tabs options="1h=1H,6h=6H,24h=24H,7d=7D,30d=30D" value="24h" start="1"></ax-tabs>
               </div>
             </figure>
-            <figure class="spec w6"><figcaption>AX-TAG <i>outline · solid · ghost · tone</i></figcaption>
+            <figure class="spec w6"><figcaption>AX-TAG</figcaption>
               <div class="row-wrap">
                 <ax-tag>Nominal</ax-tag><ax-tag tone="ok" solid>Pass</ax-tag><ax-tag tone="warn">Drift</ax-tag><ax-tag tone="alert" solid>Critical</ax-tag>
                 <ax-tag tone="s2" ghost>Coherent</ax-tag><ax-tag tone="s4" ghost>Upd</ax-tag><ax-tag tone="text">R3.8 / Pas</ax-tag>
               </div>
             </figure>
-            <figure class="spec w6"><figcaption>AX-PIP · AX-CODE <i>state · pulse · k / v</i></figcaption>
+            <figure class="spec w6"><figcaption>AX-PIP · AX-CODE</figcaption>
               <div class="row-wrap">
                 <span class="pip-lbl"><ax-pip tone="ok" pulse="1.2"></ax-pip>SYNC</span>
                 <span class="pip-lbl"><ax-pip tone="warn"></ax-pip>LAG</span>
@@ -151,13 +151,13 @@
                 <ax-code k="Page" v="01/03"></ax-code>
               </div>
             </figure>
-            <figure class="spec w8 tall"><figcaption>AX-PANEL <i>flush · head slots · table</i></figcaption>
+            <figure class="spec w8 tall"><figcaption>AX-PANEL</figcaption>
               <ax-panel code="05" title="Batch" sub="Queue" tone="s1" flush class="fill">
                 <ax-segment slot="head" id="fr-seg" options="all=All,ok=Run,warn=Wait,alert=Fail" value="all"></ax-segment>
                 <ax-table id="fr-tbl" live period="0.6"></ax-table>
               </ax-panel>
             </figure>
-            <figure class="spec w4 tall"><figcaption>AX-PANEL <i>variant=bare · log</i></figcaption>
+            <figure class="spec w4 tall"><figcaption>AX-PANEL</figcaption>
               <ax-panel variant="bare" code="06" title="Audit" sub="Trail" class="fill">
                 <ax-log lines="16" live period="2.2"></ax-log>
               </ax-panel>
@@ -166,7 +166,7 @@
 
           <!-- 02 type ---------------------------------------------------- -->
           <section class="sec sec-grid" data-sec="type" hidden>
-            <figure class="spec w7"><figcaption>TIER LADDER <i>t1 – t5 at text scale 1.0</i></figcaption>
+            <figure class="spec w7"><figcaption>TIER LADDER</figcaption>
               <div class="tiers">
                 <div class="tier"><b>T1</b><span class="t1">068.2<small>%</small></span><i>JetBrains Mono 500 · 32px · tabular</i></div>
                 <div class="tier"><b>T2</b><span class="t2">R2/PWR <em>Status</em></span><i>Chakra Petch 600 · 11px · +0.12em</i></div>
@@ -175,7 +175,7 @@
                 <div class="tier"><b>T5</b><span class="t5">000 058 144 258 · X:0412 Y:0088 · 00:40:23 / 10:05:00</span><i>JetBrains Mono 500 · 8px · 56%</i></div>
               </div>
             </figure>
-            <figure class="spec w5"><figcaption>AX-STAT <i>size · colored · spark · live</i></figcaption>
+            <figure class="spec w5"><figcaption>AX-STAT</figcaption>
               <div class="stat-grid">
                 <ax-stat label="Total load" value="68.2" decimals="1" unit="%" delta="3.1" live amp="0.4"></ax-stat>
                 <ax-stat label="Reconstructed" value="6" digits="2" foot="96 acquired"></ax-stat>
@@ -185,7 +185,7 @@
                 <ax-stat size="s" label="Drift" value="0.018" decimals="3" unit="σ" delta="0.6" colored tone="alert"></ax-stat>
               </div>
             </figure>
-            <figure class="spec w4"><figcaption>AX-KV <i>k · v · u · jitter</i></figcaption>
+            <figure class="spec w4"><figcaption>AX-KV</figcaption>
               <div>
                 <ax-kv k="Satellite response" v="392" u="ms" jitter="6"></ax-kv>
                 <ax-kv k="Phase lag" v="0.5" u="ms"></ax-kv>
@@ -195,7 +195,7 @@
                 <ax-kv k="Retries" v="3" u="/ 5" tone="warn"></ax-kv>
               </div>
             </figure>
-            <figure class="spec w4"><figcaption>DENSE COLUMNS <i>names left · values right · code column</i></figcaption>
+            <figure class="spec w4"><figcaption>DENSE COLUMNS</figcaption>
               <div class="dense">
                 <div><span>CF-007 Bulldog</span><b>26%</b><em class="c-alert">H56</em></div>
                 <div><span>CF-117 Badger</span><b>41%</b><em class="c-alert">H67</em></div>
@@ -212,7 +212,7 @@
                 <div class="clock-row t5">FRAME 004812 · 59.94 FPS · DROP 0</div>
               </div>
             </figure>
-            <figure class="spec w12"><figcaption>NUMBERS · UNITS <i>tabular · signed · padded · grouped · timecode</i></figcaption>
+            <figure class="spec w12"><figcaption>NUMBERS · UNITS</figcaption>
               <div class="numgrid">
                 <div><span>Signed</span><b>+0.042 <i>/</i> −1.317</b></div>
                 <div><span>Padded id</span><b>016378 <i>/</i> 000196</b></div>
@@ -228,12 +228,12 @@
                 <div><span>Coordinate</span><b>40°52'00.0"N</b></div>
               </div>
             </figure>
-            <figure class="spec w8 tall"><figcaption>ROW DENSITY <i>dense 15px · 9.5px mono · no zebra</i></figcaption>
+            <figure class="spec w8 tall"><figcaption>ROW DENSITY</figcaption>
               <ax-panel code="07" title="Dense" sub="Grid" tone="s2" flush class="fill dense-15">
                 <ax-table id="ty-tbl"></ax-table>
               </ax-panel>
             </figure>
-            <figure class="spec w4 tall"><figcaption>AX-LOG <i>info · sync · warn · crit</i></figcaption>
+            <figure class="spec w4 tall"><figcaption>AX-LOG</figcaption>
               <ax-panel variant="bare" code="08" title="Levels" class="fill">
                 <ax-log lines="20" live period="1.6"></ax-log>
               </ax-panel>
@@ -381,7 +381,7 @@
 
           <!-- 06 control ------------------------------------------------- -->
           <section class="sec sec-grid" data-sec="control" hidden>
-            <figure class="spec w4"><figcaption>AX-BUTTON <i>primary · active · tone · kbd · disabled</i></figcaption>
+            <figure class="spec w4"><figcaption>AX-BUTTON</figcaption>
               <div class="row-wrap">
                 <ax-button primary kbd="⏎">Run query</ax-button>
                 <ax-button>Export</ax-button>
@@ -415,24 +415,24 @@
                 <ax-search placeholder="Search series" id="ctl-search"></ax-search>
               </div>
             </figure>
-            <figure class="spec w4"><figcaption>AX-SEG <i>cells · warn · alert · live</i></figcaption>
+            <figure class="spec w4"><figcaption>AX-SEG</figcaption>
               <div class="stack">
                 <ax-seg k="Load" value="0.42" live></ax-seg>
                 <ax-seg k="Error budget" value="0.78" warn="0.6" alert="0.85" live tone="s2"></ax-seg>
                 <ax-seg k="Saturation" value="0.93" warn="0.6" alert="0.85" cells="30"></ax-seg>
               </div>
             </figure>
-            <figure class="spec w6"><figcaption>AX-BULLET <i>value · target · bands</i></figcaption>
+            <figure class="spec w6"><figcaption>AX-BULLET</figcaption>
               <div class="stack">
                 <ax-bullet k="Recall" value="0.81" target="0.8" live></ax-bullet>
                 <ax-bullet k="Precision" value="0.66" target="0.75" strict live tone="s2"></ax-bullet>
                 <ax-bullet k="Uptime" value="0.97" target="0.99" bands="0.9,0.97,1" strict></ax-bullet>
               </div>
             </figure>
-            <figure class="spec w6"><figcaption>AX-MATRIX <i>cols · rows · live</i></figcaption>
+            <figure class="spec w6"><figcaption>AX-MATRIX</figcaption>
               <ax-matrix cols="32" rows="5" seed="2" live tone="s1"></ax-matrix>
             </figure>
-            <figure class="spec w12"><figcaption>COMPOSED <i>filter rail · result distribution · summary</i></figcaption>
+            <figure class="spec w12"><figcaption>COMPOSED</figcaption>
               <ax-panel code="Q1" title="Query" sub="Builder" tone="s1" class="query">
                 <div class="query__grid">
                   <div class="stack">
