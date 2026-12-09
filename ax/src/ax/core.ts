@@ -82,10 +82,10 @@ export const DEFAULTS: Settings = {
   badge: "muted",
   active: "edge",
   fill: "graded",
-  ticks: "full",
+  ticks: "off",
   hatch: "first",
   depth: "lifted",
-  notch: true,
+  notch: false,
   decay: true,
   lift: 0.6,
   filldim: 0.7,
@@ -117,7 +117,7 @@ class Store extends EventTarget {
     if (!FONTS[this.s.font]) this.s.font = DEFAULTS.font;
     if (!MONOS[this.s.mono]) this.s.mono = DEFAULTS.mono;
     for (const k of ["badge", "active", "fill", "ticks", "hatch", "depth"] as const)
-      if (!["solid", "muted", "outline", "edge", "full", "graded", "top", "off", "first", "all", "flat", "lifted"].includes(this.s[k])) this.s[k] = DEFAULTS[k];
+      if (!["solid", "muted", "outline", "edge", "none", "full", "graded", "top", "off", "first", "all", "flat", "lifted"].includes(this.s[k])) this.s[k] = DEFAULTS[k];
   }
 
   get<K extends keyof Settings>(k: K): Settings[K] {
@@ -188,6 +188,7 @@ class Store extends EventTarget {
     root.classList.toggle("ax-badge-muted", this.s.badge === "muted");
     root.classList.toggle("ax-badge-outline", this.s.badge === "outline");
     root.classList.toggle("ax-active-edge", this.s.active === "edge");
+    root.classList.toggle("ax-active-none", this.s.active === "none");
     root.classList.toggle("ax-fill-graded", this.s.fill === "graded");
     root.classList.toggle("ax-ticks-top", this.s.ticks === "top");
     root.classList.toggle("ax-ticks-off", this.s.ticks === "off");

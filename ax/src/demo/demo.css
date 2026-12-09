@@ -19,8 +19,8 @@ body { overflow: hidden; }
   user-select: none;
 }
 .brand { display: flex; align-items: center; gap: 8px; }
-.brand__mark { align-self: stretch; display: grid; place-items: center; padding: 0 9px; background: var(--ax-accent); color: var(--ax-void); font: 700 calc(13px * var(--ax-scale)) var(--ax-f); letter-spacing: 0.06em; }
-.brand__name { font: 600 var(--ax-t2) var(--ax-f); letter-spacing: 0.22em; color: var(--ax-text); }
+.brand__mark { align-self: stretch; display: grid; place-items: center; padding: 0 9px; background: var(--ax-accent); color: var(--ax-void); font: 700 calc(13px * var(--ax-scale)) / 1 var(--ax-f); letter-spacing: 0.06em; }
+.brand__name { display: flex; align-items: center; align-self: center; line-height: 1; font: 600 var(--ax-t2) / 1 var(--ax-f); letter-spacing: 0.22em; color: var(--ax-text); }
 a.brand__mark, a.brand__name { text-decoration: none; }
 a.brand__mark:hover { filter: brightness(1.15); }
 a.brand__name:hover { color: var(--ax-accent); }

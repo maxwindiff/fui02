@@ -2,7 +2,7 @@ import type { AxSegment, AxSlider, AxToggle } from "./controls";
 import { PALETTES, store, type Settings } from "./core";
 
 const BODY = `
-<ax-panel code="DEV" title="Tuning" variant="rail">
+<ax-panel variant="rail">
   <div class="dev__body">
     <ax-rule>Palette</ax-rule>
     <ax-segment class="dev__pal" data-key="palette" tip="Color preset: void, panel, band, hairline, text, accent, four series inks and three status inks." tip-code="--ax-*"></ax-segment>
@@ -15,7 +15,7 @@ const BODY = `
     <ax-slider label="Rules" data-key="rules" min="0" max="1" step="0.01" tip="Strength of hairlines, panel edges and plot gridlines." tip-code="--ax-rules"></ax-slider>
     <ax-rule>Frame · Fill</ax-rule>
     <ax-segment label="Panel badge" data-key="badge" options="solid=Solid,muted=Muted,outline=Outline" tip="Panel index chip. Muted and outline keep full white for data; the active panel always gets the solid chip." tip-code=".ax-panel__code"></ax-segment>
-    <ax-segment label="Active control" data-key="active" options="solid=Solid,edge=Edge wash" tip="How primary buttons, toggle and segment selections read as on." tip-code="ax-button[primary]"></ax-segment>
+    <ax-segment label="Active control" data-key="active" options="solid=Solid,edge=Edge wash,none=None" tip="How primary buttons, toggle and segment selections read as on. None keeps only the normal hover-level highlight." tip-code="ax-button[primary]"></ax-segment>
     <ax-segment label="Fill" data-key="fill" options="full=Full white,graded=Graded" tip="Meter, matrix and bar fills at full tone, or graded down so only peaks reach white." tip-code=".ax-seg__cell"></ax-segment>
     <ax-slider label="Fill dim" data-key="filldim" min="0.25" max="1" step="0.01" tip="Strength of graded fills. Lower keeps more of the screen below full white." tip-code="--ax-filldim"></ax-slider>
     <ax-segment label="Corner ticks" data-key="ticks" options="full=Full,top=Top,off=Off" tip="Corner L-ticks on panels: every corner, top corners only, or none." tip-code="ax-panel::after"></ax-segment>
