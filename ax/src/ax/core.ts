@@ -18,7 +18,7 @@ export interface Palette {
 export const PALETTES: Record<string, Palette> = {
   p1: { label: "P1", void: "#060a12", panel: "#0b1322", band: "#13243d", line: "#1d3150", text: "#dbe6f3", accent: "#4fd6ec", s1: "#4fd6ec", s2: "#e3ec7a", s3: "#f2f6fb", s4: "#ff9a4a", ok: "#9be86a", warn: "#ffb547", alert: "#ff4d62" },
   p2: { label: "P2", void: "#08070f", panel: "#100e1c", band: "#2a1a3c", line: "#2c2442", text: "#e6e0f2", accent: "#c08bff", s1: "#7fc8ff", s2: "#c08bff", s3: "#ffd27a", s4: "#ff7aa8", ok: "#7ef0b8", warn: "#ffc35c", alert: "#ff4f6a" },
-  p3: { label: "P3", void: "#0a0907", panel: "#13110d", band: "#2b2214", line: "#342b1d", text: "#efe6d6", accent: "#ff9a3c", s1: "#ff9a3c", s2: "#ffd98a", s3: "#7fd4d0", s4: "#e8eef2", ok: "#b5e36a", warn: "#ffc23d", alert: "#ff4b3e" },
+  p3: { label: "P3", void: "#2b2925", panel: "#34312c", band: "#423f38", line: "#575248", text: "#ede7df", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
   p4: { label: "P4", void: "#050b0b", panel: "#0a1515", band: "#0f2a2a", line: "#173535", text: "#d6efea", accent: "#3fe0b8", s1: "#3fe0b8", s2: "#8ab6ff", s3: "#f0f4f2", s4: "#ffcf5a", ok: "#3fe0b8", warn: "#ffcf5a", alert: "#ff5a6e" },
   p5: { label: "P5", void: "#0b0c0f", panel: "#13151a", band: "#1f232b", line: "#2a2f39", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8f9bb0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
 };
