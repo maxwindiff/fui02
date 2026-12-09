@@ -289,13 +289,11 @@ export class AxTerrain extends AxView3D {
     g.stroke();
 
     // points, one fill color per height bucket
-    const k = this.reveal;
     this.buckets.forEach((idx, b) => {
       g.fillStyle = colors[b];
       g.globalAlpha = 0.55 + (b / this.buckets.length) * 0.45;
       for (const p of idx) {
         const i = p % n, j = (p / n) | 0;
-        if (i / n > k) continue;
         this.pr(W(i), this.wy(this.hgt[p]), W(j));
         const s = Math.max(1, Math.min(2.4, this.ps * 0.011));
         g.fillRect(this.px - s / 2, this.py - s / 2, s, s);
@@ -430,9 +428,7 @@ export class AxGlobe extends AxView3D {
     // land points on the near side
     g.fillStyle = alpha(th.text, 0.75);
     const L = this.land;
-    const shown = this.reveal;
     for (let i = 0; i < L.length; i += 3) {
-      if (i / L.length > shown) break;
       this.pr(L[i], L[i + 1], L[i + 2]);
       if (this.pz < 0.05) continue;
       const s = 1.1 + this.pz * 1.1;

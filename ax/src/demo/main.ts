@@ -1,7 +1,6 @@
 import {
   defineAll,
   store,
-  bootTree,
   DIALECTS,
   reducedMotion,
   ticker,
@@ -41,24 +40,19 @@ const tabs = $<AxTabs>("#tabs");
 const sections = $$("section.sec");
 
 let showing = 0;
-async function show(name: string, boot = true) {
+async function show(name: string, fold = true) {
   if (!tabs.options.includes(name)) name = tabs.options[0];
   tabs.value = name;
   const my = ++showing;
   const cur = sections.find((s) => !s.hidden);
-  if (boot && cur && cur.dataset.sec !== name && store.s.swap === "collapse" && !reducedMotion.matches) {
+  if (fold && cur && cur.dataset.sec !== name && store.s.swap === "collapse" && !reducedMotion.matches) {
     cur.classList.add("is-leaving");
     await new Promise((r) => setTimeout(r, 200 * DIALECTS[store.s.dialect].dur));
     cur.classList.remove("is-leaving");
     if (my !== showing) return;
   }
-  let target: HTMLElement | null = null;
-  for (const s of sections) {
-    s.hidden = s.dataset.sec !== name;
-    if (!s.hidden) target = s;
-  }
+  for (const s of sections) s.hidden = s.dataset.sec !== name;
   history.replaceState?.(null, "", `#${name}`);
-  if (boot && target) requestAnimationFrame(() => bootTree(target!, 0, 24, 700));
 }
 tabs.addEventListener("change", () => show(tabs.value));
 
@@ -67,7 +61,6 @@ function setDev(open: boolean) {
   app.classList.toggle("dev-open", open);
   devBtn.toggleAttribute("active", open);
   localStorage.setItem("ax.dev", open ? "1" : "0");
-  if (open) bootTree($("#dev"), 0, 16, 400);
 }
 devBtn.addEventListener("click", () => setDev(!app.classList.contains("dev-open")));
 
@@ -385,10 +378,6 @@ window.addEventListener("pointermove", (e) => {
 });
 
 mountDevPanel($("#dev"), {
-  onBoot: () => {
-    const active = sections.find((s) => !s.hidden);
-    if (active) bootTree(active, 0, 24, 700);
-  },
   onSync: () => legends(),
 });
 const params = new URLSearchParams(location.search);
@@ -397,4 +386,3 @@ if (palParam && PALETTES[palParam]) store.set("palette", palParam);
 const devPref = params.get("dev") ?? localStorage.getItem("ax.dev");
 setDev(devPref == null ? false : devPref === "1");
 show(location.hash.slice(1) || "overview", false);
-document.fonts.ready.then(() => requestAnimationFrame(() => bootTree(app, 0, 14, 900)));

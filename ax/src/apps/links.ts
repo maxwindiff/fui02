@@ -1,4 +1,4 @@
-import { AxElement, onData, store, svg } from "../ax";
+import { AxElement, onData, svg } from "../ax";
 import { hub } from "./hub";
 
 type P = { x: number; y: number };
@@ -58,7 +58,6 @@ export class AxLinks extends AxElement {
       const pts = hub.locate(hub.hover);
       for (let i = 1; i < pts.length; i++) g.push(...this.leader(pts[0], pts[i], "info", true, age(`${hub.hover}|${i}`)));
     }
-    this.root.style.setProperty("--ph", `${-((performance.now() / 1000) % 1.8)}s`);
     this.root.replaceChildren(...g);
     this.born = alive;
   }
@@ -73,9 +72,7 @@ export class AxLinks extends AxElement {
     const d = `M${s.x},${s.y} H${out} L${mx},${s.y + Math.sign(dy) * diag} L${mx},${t.y} H${t.x}`;
     const base = svg("path", { d, class: `links__path is-${sev}${soft ? " is-soft" : ""}` });
     if (!soft) base.setAttribute("pathLength", "1");
-    if (store.s.links !== "lock")
-      return [base, svg("circle", { cx: t.x, cy: t.y, r: 4, class: `links__pulse is-${sev}` }), svg("circle", { cx: t.x, cy: t.y, r: 4, class: `links__ring is-${sev}` }), svg("circle", { cx: t.x, cy: t.y, r: 1.4, class: `links__dot is-${sev}` })];
-    // lock-on: the leader traces out from the source, then four corner brackets close on the target with a small
+    // the leader traces out from the source, then four corner brackets close on the target with a small
     // overshoot and hold
     const r = 6, k = 3;
     let br = "";

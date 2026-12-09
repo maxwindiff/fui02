@@ -50,14 +50,14 @@ The author constraints from `docs/critiques/synthesis-2ec5fd6.md` still apply: n
 
 | Seen in | AX version | Where |
 |---|---|---|
-| Wireframe present from frame one, then lit by a travelling front | Ignite boot: faint outlines first, then a diagonal front from the top left | `bootTree()`, `ax-ghost` |
-| Curve traced with a bright head | Panel edges trace top edge first, then the sides; plots reveal behind a bright leading edge | `ax-trace`, `AxCanvas.sweep` |
-| Overshoot to white, cool to resting tone | Panel body switches on bright and flickers once; new segment cells light white, then take their tone | `ax-ignite`, `ax-seg-in` |
+| Overshoot to white, cool to resting tone | New segment cells light white, then take their tone | `ax-seg-in` |
 | Segment chase at about 40 ms per cell | Segment bars light new cells one after another at 28 ms per cell | `AxSeg.set` |
 | Readouts that step without transition | Changed digits keep a tint and underline that fade over four data ticks | `setNum()`, `tail()` |
 | Phosphor trail behind the turning pentagon | Swing heading leaves fading echoes on the Sim ring; bucket tip leaves a 4 s path | `SimScene.ring`, `SimScene.trail` |
 | Leader branches out, then target lock | Evidence leader traces out, then corner brackets close on the target with an overshoot and hold | `AxLinks.leader` |
-| View collapses to a core before the new layout | Old view folds to a bright line, then the new one boots | `.is-leaving` |
-| ONLINE plate blink | Optional alert blink, off by default | `syncBlink()` |
+| View collapses to a core before the new layout | Old view folds to a bright line, then the new one appears | `.is-leaving` |
+| ONLINE plate blink | Optional alert blink or pulse, off by default | `syncAlert()` |
+
+AX has no boot sequence. An ignite boot modeled on the amber gauge clip ran on every page load and view change, and it drew too much attention, so it was removed.
 
 I left out the motion-blurred fly-ins and the camera pull-back. On a dense analysis screen they would move every panel at once, and the reader would lose their place in the data for half a second. The orbiting ring markers are also out, since they carry no data. The 3D views already turn slowly while live data is on.

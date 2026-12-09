@@ -631,48 +631,14 @@ ax-matrix[dots] .ax-matrix__cell[data-s="3"]::before { background: var(--ax-warn
 ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-alert); inset: 15%; box-shadow: 0 0 calc(var(--ax-glow) * 4px) color-mix(in srgb, var(--ax-alert) 45%, transparent); }
 
 /* motion -------------------------------------------------------------- */
-/* Every animation here is finite. Boot runs once per mount; update motion runs when data changes. Decay tails step
-   on the data clock through `data-age` (see motion.ts), so they need no keyframes. */
+/* Every animation here is finite and runs when data or the view changes. Decay tails step on the data clock
+   through `data-age` (see motion.ts), so they need no keyframes. */
 
-@keyframes ax-wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes ax-band { from { transform: scaleX(0); transform-origin: left; } to { transform: scaleX(1); transform-origin: left; } }
-@keyframes ax-fade { from { opacity: 0; } 40% { opacity: 1; } 60% { opacity: 0.5; } to { opacity: 1; } }
 @keyframes ax-hit { 0% { filter: invert(1); } 100% { filter: none; } }
 @keyframes ax-pip { 0%, 66% { background: var(--ax-text); } 100% { background: var(--ax-tone); } }
 @keyframes ax-tick-up { from { background: color-mix(in srgb, var(--ax-ok) 15%, transparent); } }
 @keyframes ax-tick-down { from { background: color-mix(in srgb, var(--ax-alert) 15%, transparent); } }
 @keyframes ax-row-in { from { background: color-mix(in srgb, var(--ax-accent) 22%, transparent); } }
-
-/* boot: wipe. Panels wipe open left to right in document order. */
-html.ax-boot-wipe ax-panel.is-boot { animation: ax-wipe calc(0.42s * var(--ax-mdur)) var(--ax-mease) var(--ax-d, 0ms) backwards; }
-html.ax-boot-wipe ax-panel.is-boot .ax-panel__head { animation: ax-band calc(0.36s * var(--ax-mdur)) var(--ax-mease) calc(var(--ax-d, 0ms) + 90ms) backwards; }
-html.ax-boot-wipe .ax-canvas.is-boot,
-html.ax-boot-wipe [data-boot].is-boot,
-html.ax-boot-wipe :is(ax-stat, ax-kv, ax-tag, ax-table).is-boot { animation: ax-fade calc(0.3s * var(--ax-mdur)) linear var(--ax-d, 0ms) backwards; }
-
-/* boot: ignite. Every frame is on screen from the first frame as a faint outline. A front runs from the top left;
-   as it reaches a panel, a bright hairline traces the top edge and then the sides, the header band runs out, and
-   the contents switch on hot and settle with one phosphor flicker. Plots then reveal behind a bright leading edge
-   (AxCanvas.sweep) and readouts decode. */
-@keyframes ax-ghost { from { background: transparent; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ax-text) 16%, transparent); } }
-@keyframes ax-trace {
-  0% { clip-path: inset(0 100% calc(100% - 2px) 0); box-shadow: inset 0 0 0 1px var(--ax-text); }
-  32% { clip-path: inset(0 0 calc(100% - 2px) 0); box-shadow: inset 0 0 0 1px var(--ax-text); }
-  64% { clip-path: inset(0 0 0 0); box-shadow: inset 0 0 0 1px var(--ax-t70); }
-  100% { clip-path: inset(0 0 0 0); box-shadow: inset 0 0 0 1px transparent; }
-}
-@keyframes ax-ignite {
-  0% { opacity: 0; }
-  16% { opacity: 1; filter: brightness(1.9); }
-  38% { opacity: 0.4; filter: none; }
-  60%, 100% { opacity: 1; }
-}
-html.ax-boot-ignite ax-panel.is-boot { animation: ax-ghost calc(0.3s * var(--ax-mdur)) linear var(--ax-d, 0ms) backwards; }
-html.ax-boot-ignite ax-panel:not([variant]).is-boot::after { animation: ax-trace calc(0.56s * var(--ax-mdur)) var(--ax-mease) var(--ax-d, 0ms) backwards; }
-html.ax-boot-ignite ax-panel[variant].is-boot::after { animation: ax-wipe calc(0.3s * var(--ax-mdur)) var(--ax-mease) var(--ax-d, 0ms) backwards; }
-html.ax-boot-ignite ax-panel.is-boot > .ax-panel__head { animation: ax-band calc(0.3s * var(--ax-mdur)) var(--ax-mease) calc(var(--ax-d, 0ms) + 110ms * var(--ax-mdur)) backwards; }
-html.ax-boot-ignite ax-panel.is-boot > .ax-panel__body,
-html.ax-boot-ignite [data-boot].is-boot { animation: ax-ignite calc(0.42s * var(--ax-mdur)) linear calc(var(--ax-d, 0ms) + 180ms * var(--ax-mdur)) backwards; }
 
 /* update motion: changed digits */
 .ax-d { font-style: normal; }
@@ -698,7 +664,7 @@ html:not(.ax-updates-off) .ax-tile__bar { transition: width calc(0.45s * var(--a
 .ax-matrix__cell[data-age="2"] { outline: 1px solid var(--ax-t22); }
 .ax-matrix__cell[data-age="1"] { outline: 1px solid var(--ax-t08); }
 
-/* alert blink (motion.ts toggles the class) */
+/* alert blink (motion.ts toggles the class; pulse sets opacity inline) */
 .is-blink { opacity: 0.18 !important; }
 
 /* view change: collapse. The outgoing view folds to a bright line and goes out, as a CRT does. */
@@ -710,7 +676,7 @@ html:not(.ax-updates-off) .ax-tile__bar { transition: width calc(0.45s * var(--a
 .is-leaving { animation: ax-off calc(0.2s * var(--ax-mdur)) cubic-bezier(0.55, 0, 0.8, 0.2) both; pointer-events: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .is-boot, .is-boot *, .is-boot::after, .is-leaving, .ax-d { animation: none !important; }
+  .is-leaving, .ax-d { animation: none !important; }
   .ax-tabs__bar.is-moving, .ax-ring__arc, .ax-tile__bar { transition: none !important; }
 }
 
@@ -719,4 +685,12 @@ html:not(.ax-updates-off) .ax-tile__bar { transition: width calc(0.45s * var(--a
 .dev { display: none; width: calc(268px * var(--ax-scale)); padding: 10px 10px 10px 0; overflow: auto; user-select: none; scrollbar-width: thin; scrollbar-color: var(--ax-line) transparent; }
 .dev__body { display: flex; flex-direction: column; gap: 7px; padding-top: 4px; }
 .dev__body ax-rule { margin-top: 6px; }
+.dev__sec { display: flex; flex-direction: column; gap: 7px; }
+.dev__sec[hidden] { display: none; }
+.dev__fold { cursor: pointer; }
+.dev__fold:hover, .dev__fold:focus-visible { color: var(--ax-text); outline: none; }
+.dev__chev { order: 4; width: 10px; display: grid; place-items: center; color: var(--ax-t45); }
+.dev__chev::before { content: ""; width: 4px; height: 4px; border-right: 1px solid currentColor; border-bottom: 1px solid currentColor; transform: translateY(-1px) rotate(45deg); }
+.dev__fold[aria-expanded="false"] .dev__chev::before { transform: translateY(1px) rotate(-45deg); }
+.dev__fold:hover .dev__chev { color: var(--ax-accent); }
 .dev__acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }

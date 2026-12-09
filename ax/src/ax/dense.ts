@@ -263,7 +263,6 @@ export class AxTimeline extends AxCanvas {
     g.fillRect(sx0 - 1, L.y, 2, L.h);
     g.fillRect(sx1 - 1, L.y, 2, L.h);
 
-    const shown = this.reveal;
     this.tracks.forEach((t, ti) => {
       const top = L.y + ti * th_;
       const c = toneColor(t.tone, th);
@@ -287,7 +286,7 @@ export class AxTimeline extends AxCanvas {
       this.hair(L.x, top + th_, L.x + L.w, top + th_, th.line, 0.8);
       g.save();
       g.beginPath();
-      g.rect(L.x, top, L.w * shown, th_);
+      g.rect(L.x, top, L.w, th_);
       g.clip();
       const mid = top + th_ / 2;
       if (t.kind === "blocks") {

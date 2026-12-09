@@ -1,4 +1,4 @@
-import { AxElement, el, every, fmt, onData, pad, scramble, seeded, setText, signed, svg, walk } from "./core";
+import { AxElement, el, every, fmt, onData, pad, seeded, setText, signed, svg, walk } from "./core";
 import { setNum } from "./motion";
 
 /**
@@ -93,11 +93,6 @@ export class AxStat extends AxElement {
       cap.setAttribute("x", "97.8");
       cap.setAttribute("y", (y(this.series[n - 1]) - 1.6).toFixed(1));
     }
-  }
-
-  boot(delay: number) {
-    const target = this.val.textContent || "";
-    scramble(this.val, target, 380, delay + 80);
   }
 }
 

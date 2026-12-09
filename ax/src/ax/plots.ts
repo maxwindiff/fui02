@@ -111,7 +111,6 @@ export class AxLine extends AxCanvas {
     const right = this.hasAttribute("tags") ? 40 : 6;
     const P = { x: 30, y: 6, w: this.w - 30 - right, h: this.h - 6 - 16 - (strip ? 12 : 0) };
     if (P.w < 10 || P.h < 10) return;
-    this.sweep = [P.x, P.y, P.w, P.h];
     const n = this.series[0].length;
     const i0 = Math.floor(this.window[0] * (n - 1)), i1 = Math.max(i0 + 2, Math.ceil(this.window[1] * (n - 1)));
     let lo = this.num("min", NaN), hi = this.num("max", NaN);
@@ -148,7 +147,7 @@ export class AxLine extends AxCanvas {
 
     g.save();
     g.beginPath();
-    g.rect(P.x, P.y - 4, P.w * this.reveal, P.h + 8);
+    g.rect(P.x, P.y - 4, P.w, P.h + 8);
     g.clip();
     this.series.forEach((s, si) => {
       const color = toneColor(this.tones[si] || "s1", th);
@@ -169,7 +168,7 @@ export class AxLine extends AxCanvas {
     g.restore();
 
     // live heads: the newest sample of each series as a pen point, so an arriving sample reads as the pen moving
-    if (store.s.heads && this.hasAttribute("live") && store.s.live && i1 === n - 1 && this.reveal >= 1) {
+    if (store.s.heads && this.hasAttribute("live") && store.s.live && i1 === n - 1) {
       this.series.forEach((s, si) => {
         const x = X(i1), y = Y(s[i1]);
         g.fillStyle = alpha(th.void, 0.9);
@@ -195,7 +194,7 @@ export class AxLine extends AxCanvas {
       }
     }
 
-    if (this.hasAttribute("tags") && this.reveal > 0.98) {
+    if (this.hasAttribute("tags")) {
       const tags = this.series.map((s, si) => ({ y: Y(s[i1]), v: s[i1], c: toneColor(this.tones[si] || "s1", th) })).sort((a, b) => a.y - b.y);
       for (let k = 1; k < tags.length; k++) tags[k].y = Math.max(tags[k].y, tags[k - 1].y + 12);
       for (const t of tags) {
@@ -408,7 +407,7 @@ export class AxBars extends AxCanvas {
     const max = Math.max(...this.values);
     this.values.forEach((v, i) => {
       const x = Math.round(P.x + i * cw + (cw - bw) / 2);
-      const segs = Math.floor((v * this.reveal * P.h) / 3);
+      const segs = Math.floor((v * P.h) / 3);
       const top = v === max ? th.s4 : color;
       g.fillStyle = i === hi ? th.text : color;
       g.globalAlpha = i === hi ? 1 : th.fill === "graded" ? 0.3 + 0.6 * v : 0.85;
@@ -476,7 +475,6 @@ export class AxHeat extends AxCanvas {
     const g = this.g;
     const rows = this.cells.length, cols = this.cells[0].length;
     const P = { x: 38, y: 2, w: this.w - 40, h: this.h - 16 };
-    this.sweep = [P.x, P.y, P.w, P.h];
     const cw = P.w / cols, ch = P.h / rows;
     const tone = this.str("tone", "s1");
     let hx = -1, hy = -1;
@@ -484,10 +482,9 @@ export class AxHeat extends AxCanvas {
       hx = Math.floor((this.hover.x - P.x) / cw);
       hy = Math.floor((this.hover.y - P.y) / ch);
     }
-    const shown = Math.ceil(cols * this.reveal);
     for (let y = 0; y < rows; y++) {
       this.label(this.rowLabels[y] || "", P.x - 6, P.y + (y + 0.5) * ch, th.text, 8, "right", y === hy ? 1 : 0.55, false, 600);
-      for (let x = 0; x < shown; x++) {
+      for (let x = 0; x < cols; x++) {
         const v = this.cells[y][x];
         // cell edges are rounded separately so every gap is exactly 1px wide
         const cx = Math.round(P.x + x * cw), cy = Math.round(P.y + y * ch);
@@ -598,9 +595,7 @@ export class AxScatter extends AxCanvas {
       this.label(v.toFixed(2), x, this.h - 7, th.text, 8, "center", 0.66);
     }
     const tones = [th.s1, th.s2, th.s4];
-    const k = this.reveal;
     for (const p of this.pts) {
-      if (p.x > k) continue;
       const on = this.inBox(p);
       g.fillStyle = on ? tones[p.c] : th.text;
       g.globalAlpha = on ? 0.85 : 0.14;
@@ -704,11 +699,9 @@ export class AxStrip extends AxCanvas {
   protected draw(th: Theme) {
     const g = this.g;
     const P = this.area();
-    this.sweep = [P.x, P.y, P.w, P.h];
     const rows = this.rows.length, pts = this.rows[0].length;
     const rh = P.h / rows;
     const cw = P.w / pts;
-    const shown = Math.ceil(pts * this.reveal);
     for (let y = 0; y < rows; y++) {
       const top = P.y + y * rh;
       const on = y === this.sel;
@@ -721,7 +714,7 @@ export class AxStrip extends AxCanvas {
       this.label(this.labels[y] ?? `TRK ${pad(y + 1, 2)}`, P.x - 36, top + rh / 2, on ? th.s2 : th.text, 8, "left", on ? 1 : 0.55, false, 600);
       const bh = Math.min(10, rh * 0.32), by = top + rh * 0.22;
       const ly = Math.min(top + rh - 5, by + bh + 7);
-      for (let i = 0; i < shown; i++) {
+      for (let i = 0; i < pts; i++) {
         const v = this.rows[y][i];
         g.fillStyle = v > 0.8 ? (on ? th.s2 : th.s3) : alpha(th.text, 0.12 + v * 0.5);
         g.fillRect(Math.round(P.x + i * cw), by + (v > 0.8 ? -2 : 0), Math.max(1, Math.round(cw) - 1), bh + (v > 0.8 ? 4 : 0));
@@ -873,9 +866,7 @@ export class AxField extends AxCanvas {
   protected draw(th: Theme) {
     const g = this.g;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalAlpha = this.reveal;
     g.drawImage(this.bake(th), 0, 0);
-    g.globalAlpha = 1;
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const P = (s: Site) => [s.x * this.w, s.y * this.h] as const;
     for (const [a, b, bend] of this.routes) {

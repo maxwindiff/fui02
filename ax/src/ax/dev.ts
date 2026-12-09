@@ -6,14 +6,14 @@ const BODY = `
   <div class="dev__body">
     <ax-rule>Palette</ax-rule>
     <ax-segment class="dev__pal" data-key="palette" tip="Color preset: void, panel, band, hairline, text, accent, four series inks and three status inks." tip-code="--ax-*"></ax-segment>
-    <ax-rule>Density</ax-rule>
+    <ax-rule data-fold>Density</ax-rule>
     <ax-segment label="Row density" data-key="density" options="dense=Dense,compact=Compact,cozy=Cozy" tip="Height of table rows, key/value rows and log lines: 15, 18 or 22 px at scale 1." tip-code="--ax-row"></ax-segment>
     <ax-toggle label="Zebra rows" data-key="zebra" tip="Alternate row tint in tables. Off leaves only the header rule, as in the references." tip-code=".ax-zebra"></ax-toggle>
     <ax-rule>Surface</ax-rule>
     <ax-slider label="Glow" data-key="glow" min="0" max="1" step="0.01" tip="Soft halo on plotted lines and status pips. Text never glows." tip-code="--ax-glow"></ax-slider>
     <ax-slider label="Panel glass" data-key="glass" min="0" max="1" step="0.01" tip="Opacity of panel fills over the background." tip-code="--ax-glass"></ax-slider>
     <ax-slider label="Rules" data-key="rules" min="0" max="1" step="0.01" tip="Strength of hairlines, panel edges and plot gridlines." tip-code="--ax-rules"></ax-slider>
-    <ax-rule>Frame · Fill</ax-rule>
+    <ax-rule data-fold>Frame · Fill</ax-rule>
     <ax-segment label="Active control" data-key="active" options="solid=Solid,edge=Edge wash,none=None" tip="How primary buttons, toggle and segment selections read as on. None keeps the wash highlight, without the edge bar." tip-code="ax-button[primary]"></ax-segment>
     <ax-segment label="Fill" data-key="fill" options="full=Full white,graded=Graded" tip="Meter, matrix and bar fills at full tone, or graded down so only peaks reach white." tip-code=".ax-seg__cell"></ax-segment>
     <ax-slider label="Fill dim" data-key="filldim" min="0.25" max="1" step="0.01" tip="Strength of graded fills. Lower keeps more of the screen below full white." tip-code="--ax-filldim"></ax-slider>
@@ -21,13 +21,11 @@ const BODY = `
     <ax-slider label="Elevation" data-key="lift" min="0" max="1" step="0.01" tip="Size of the depth effect: specular edge strength and how far plot wells recess." tip-code="--ax-lift"></ax-slider>
     <ax-segment label="Hatch fill" data-key="hatch" options="off=Off,first=First series,all=All series" tip="Diagonal hatch under line series, inside the plot area only." tip-code="ax-line[hatch]"></ax-segment>
     <ax-rule>Motion</ax-rule>
-    <ax-segment label="Boot" data-key="boot" options="ignite=Ignite,wipe=Wipe,off=Off" tip="Mount sequence. Ignite: faint outlines first, then a front from the top left traces each frame, lights its contents and sweeps its plots in. Wipe: panels wipe open in document order." tip-code=".is-boot"></ax-segment>
     <ax-segment label="Dialect" data-key="dialect" options="snap=Snap,stepped=Stepped,glide=Glide" tip="Easing and pace for all motion. Snap settles fast, stepped moves in quantized steps, glide decelerates slowly." tip-code="--ax-mease"></ax-segment>
     <ax-segment label="Updates" data-key="updates" options="tail=Tail,roll=Roll,off=Off" tip="Changed digits in readouts. Tail: a tint and underline that decay over four data ticks. Roll: digits drop in. Segment bars light new cells in sequence either way." tip-code=".ax-d"></ax-segment>
     <ax-toggle label="Live heads" data-key="heads" tip="Pen point on the newest sample of each live line." tip-code="ax-line[live]"></ax-toggle>
-    <ax-segment label="Link target" data-key="links" options="lock=Lock-on,pulse=Pulse" tip="Evidence links for an open finding. Lock-on: the leader traces out and a reticle closes on the target, then holds still. Pulse: rings repeat on a loop." tip-code="ax-links"></ax-segment>
-    <ax-segment label="View change" data-key="swap" options="collapse=Collapse,cut=Cut" tip="Switching views. Collapse folds the old view to a line before the new one boots." tip-code=".is-leaving"></ax-segment>
-    <ax-toggle label="Alert blink" data-key="blink" tip="Alert cells, rows and pips dip briefly once every 1.3 s." tip-code=".is-blink"></ax-toggle>
+    <ax-segment label="View change" data-key="swap" options="collapse=Collapse,cut=Cut" tip="Switching views. Collapse folds the old view to a line before the new one appears." tip-code=".is-leaving"></ax-segment>
+    <ax-segment label="Alert" data-key="alert" options="off=Still,blink=Blink,pulse=Pulse" tip="Motion on alert cells, rows, tags and pips. Blink: a short dip every 1.3 s. Pulse: opacity breathes between full and 40% over 1.6 s." tip-code=".is-blink"></ax-segment>
     <ax-rule>Data</ax-rule>
     <ax-toggle label="Live data" data-key="live" tip="Feeds and replays push new samples. Off freezes them." tip-code=".ax-still"></ax-toggle>
     <ax-slider label="Data speed" data-key="speed" min="0.1" max="3" step="0.05" unit="x" tip="Multiplier on feed rates and the playheads." tip-code="--ax-speed"></ax-slider>
@@ -37,16 +35,58 @@ const BODY = `
   </div>
 </ax-panel>`;
 
+const FOLDS_KEY = "ax.dev.folds";
+
+/**
+ * Groups the controls under each rule into a section that folds when the rule is clicked. Rules marked `data-fold`
+ * start folded. Fold state is saved per rule label once the user changes it.
+ */
+function sections(body: HTMLElement) {
+  let saved: Record<string, boolean> = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(FOLDS_KEY) || "{}");
+  } catch {}
+  for (const rule of Array.from(body.querySelectorAll<HTMLElement>(":scope > ax-rule"))) {
+    const sec = document.createElement("div");
+    sec.className = "dev__sec";
+    while (rule.nextElementSibling && !rule.nextElementSibling.matches("ax-rule, .dev__acts")) sec.append(rule.nextElementSibling);
+    rule.after(sec);
+    const label = rule.textContent!.trim();
+    let folded = false;
+    const set = (f: boolean) => {
+      folded = sec.hidden = f;
+      rule.setAttribute("aria-expanded", String(!f));
+    };
+    set(saved[label] ?? rule.hasAttribute("data-fold"));
+    const chev = document.createElement("span");
+    chev.className = "dev__chev";
+    rule.append(chev);
+    rule.classList.add("dev__fold");
+    rule.setAttribute("role", "button");
+    rule.tabIndex = 0;
+    const flip = () => {
+      set(!folded);
+      saved[label] = folded;
+      try {
+        localStorage.setItem(FOLDS_KEY, JSON.stringify(saved));
+      } catch {}
+    };
+    rule.addEventListener("click", flip);
+    rule.addEventListener("keydown", (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), flip()));
+  }
+}
+
 /**
  * Fills `host` with the tuning panel: palette, density, surface, frame/fill and motion settings, each bound to the
- * settings store, plus Reset and Copy CSS buttons. With `onBoot`, a Replay boot button calls it. `onSync` runs
- * after the controls catch up with a settings change, for pages that restyle things the store does not reach.
- * `extra` is markup for more controls, placed before the buttons; its `data-key` elements bind like the rest.
+ * settings store, plus Reset and Copy CSS buttons. `onSync` runs after the controls catch up with a settings
+ * change, for pages that restyle things the store does not reach. `extra` is markup for more controls, placed
+ * before the buttons; its `data-key` elements bind like the rest.
  */
-export function mountDevPanel(host: HTMLElement, opts: { onBoot?: () => void; onSync?: () => void; extra?: string } = {}) {
+export function mountDevPanel(host: HTMLElement, opts: { onSync?: () => void; extra?: string } = {}) {
   host.innerHTML = BODY;
   if (opts.extra) host.querySelector(".dev__extra")!.outerHTML = opts.extra;
   else host.querySelector(".dev__extra")!.remove();
+  sections(host.querySelector(".dev__body")!);
   const $ = <T extends Element = HTMLElement>(s: string) => host.querySelector(s) as T;
   const controls = Array.from(host.querySelectorAll<HTMLElement>("[data-key]"));
   $<AxSegment>(".dev__pal").setAttribute("options", Object.entries(PALETTES).map(([k, p]) => `${k}=${p.label}`).join(","));
@@ -59,7 +99,6 @@ export function mountDevPanel(host: HTMLElement, opts: { onBoot?: () => void; on
     b.addEventListener("click", () => fn(b));
     $(".dev__acts").append(b);
   };
-  if (opts.onBoot) button("Replay boot", null, "Replays the mount sequence for the current view.", () => opts.onBoot!());
   button("Reset", "warn", "Restores every setting to its default.", () => store.reset());
   button("Copy CSS", "s2", "Copies the current settings as a :root block of CSS custom properties.", async (b) => {
     const css = `:root {\n${Object.entries(store.cssVars()).map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}\n`;

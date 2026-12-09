@@ -1,4 +1,4 @@
-import { ambientLoop, el, onData, setText, store } from "./core";
+import { ambientLoop, el, onData, reducedMotion, setText, store } from "./core";
 
 /*
  * Update motion runs on the shared data clock where it can. A decay tail is a `data-age` attribute that counts
@@ -55,32 +55,54 @@ export function setNum(node: HTMLElement, s: string) {
   if (store.s.updates === "tail") for (const d of fresh) tail(d, 4);
 }
 
-const BLINK = `.ax-matrix__cell[data-s="4"], .ax-seg__cell.is-alert, .ax-log__row[tone="alert"] .ax-log__lv, .is-glyph.is-alert, ax-pip[tone="alert"], ax-tag[tone="alert"]`;
-let blinkStop: (() => void) | null = null;
+const ALERT = `.ax-matrix__cell[data-s="4"], .ax-seg__cell.is-alert, .ax-log__row[tone="alert"] .ax-log__lv, .is-glyph.is-alert, ax-pip[tone="alert"], ax-tag[tone="alert"]`;
+let alertMode = "off";
+let alertStop: (() => void) | null = null;
+let lit: HTMLElement[] = [];
+
+function release() {
+  for (const n of lit) {
+    n.classList.remove("is-blink");
+    n.style.opacity = "";
+  }
+  lit = [];
+}
 
 /**
- * Alert blink: everything drawn in the alert state dips for a short beat once per cycle. The beat is short and
- * off-center (on for most of the cycle) as on a hardware status lamp, and it runs from the ticker at a low rate.
+ * Alert motion for everything drawn in the alert state, run from the ticker at a low rate. The element list is
+ * queried again at the start of each cycle, so cells that enter or leave the alert state between cycles join or
+ * drop out then.
+ *   - blink: a short dip once every 1.3 s, on for most of the cycle as on a hardware status lamp
+ *   - pulse: opacity breathes on a sine between full and 40% over 1.6 s
  */
-export function syncBlink() {
-  if (!store.s.blink) {
-    blinkStop?.();
-    blinkStop = null;
-    for (const n of document.querySelectorAll(".is-blink")) n.classList.remove("is-blink");
-    return;
-  }
-  if (blinkStop) return;
-  let on: Element[] = [];
-  blinkStop = ambientLoop(1.3, (k) => {
-    const dark = k < 0.14;
-    if (dark && !on.length) {
-      on = Array.from(document.querySelectorAll(BLINK));
-      for (const n of on) n.classList.add("is-blink");
-    } else if (!dark && on.length) {
-      for (const n of on) n.classList.remove("is-blink");
-      on = [];
-    }
-  }, 20);
+export function syncAlert() {
+  const mode = store.s.live && !reducedMotion.matches ? store.s.alert : "off";
+  if (mode === alertMode) return;
+  alertStop?.();
+  alertStop = null;
+  release();
+  alertMode = mode;
+  if (mode === "off") return;
+  let last = 1;
+  const cycle = (k: number) => {
+    const fresh = k < last;
+    last = k;
+    if (!fresh) return;
+    release();
+    lit = Array.from(document.querySelectorAll<HTMLElement>(ALERT));
+  };
+  if (mode === "blink")
+    alertStop = ambientLoop(1.3, (k) => {
+      cycle(k);
+      for (const n of lit) n.classList.toggle("is-blink", k < 0.14);
+    }, 20);
+  else
+    alertStop = ambientLoop(1.6, (k) => {
+      cycle(k);
+      const o = (0.7 + 0.3 * Math.cos(2 * Math.PI * k)).toFixed(3);
+      for (const n of lit) n.style.opacity = o;
+    }, 30);
 }
-store.addEventListener("change", syncBlink);
-syncBlink();
+store.addEventListener("change", syncAlert);
+reducedMotion.addEventListener?.("change", syncAlert);
+syncAlert();

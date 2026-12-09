@@ -1,4 +1,4 @@
-import { DIALECTS, bootTree, defineAll, el, mountDevPanel, onData, reducedMotion, setText, store, ticker } from "../ax";
+import { DIALECTS, defineAll, el, mountDevPanel, onData, reducedMotion, setText, store, ticker } from "../ax";
 import "./apps.css";
 import { hub } from "./hub";
 import { Analyzer, AxIssues } from "./issues";
@@ -79,7 +79,6 @@ async function open(name: string) {
   stage.replaceChildren();
   unmount = mount(stage, ctx, analyzer);
   tabs.value = name;
-  requestAnimationFrame(() => my === token && bootTree(stage, 0, 18, 800));
   if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
 }
 
@@ -89,7 +88,6 @@ const app = document.getElementById("app")!;
 const devBtn = document.getElementById("dev-btn")!;
 const dev = document.getElementById("dev")!;
 mountDevPanel(dev, {
-  onBoot: () => bootTree(stage, 0, 18, 800),
   extra: `
     <ax-rule>Sim · 3D scene</ax-rule>
     <ax-toggle label="Lidar terrain" data-key="sceneLidar" tip="The site heightfield as lidar returns, colored by height."></ax-toggle>
@@ -105,7 +103,6 @@ function setDev(on: boolean) {
   app.classList.toggle("dev-open", on);
   devBtn.toggleAttribute("active", on);
   localStorage.setItem("ax.dev", on ? "1" : "0");
-  if (on) bootTree(dev, 0, 16, 400);
 }
 devBtn.addEventListener("click", () => setDev(!app.classList.contains("dev-open")));
 setDev(localStorage.getItem("ax.dev") === "1");

@@ -1,4 +1,4 @@
-import { AxElement, el, scramble, store } from "./core";
+import { AxElement, el, store } from "./core";
 
 export class AxScreen extends AxElement {
   protected init() {
@@ -67,11 +67,6 @@ export class AxPanel extends AxElement {
 
   get body() {
     return this.querySelector<HTMLElement>(":scope > .ax-panel__body")!;
-  }
-
-  boot(delay: number) {
-    if (!this.text || this.hasAttribute("sub")) return;
-    scramble(this.titleEl, this.text, 280, delay + 120);
   }
 }
 
