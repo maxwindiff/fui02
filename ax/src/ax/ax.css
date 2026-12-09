@@ -436,17 +436,8 @@ ax-button {
 ax-button:hover { background: color-mix(in srgb, var(--ax-tone) 16%, transparent); }
 ax-button:focus-visible { box-shadow: inset 0 0 0 1px var(--ax-tone), 0 0 0 1px var(--ax-void), 0 0 0 2px var(--ax-tone); }
 ax-button[primary],
-ax-button[active] { background: var(--ax-tone); color: var(--ax-void); }
-ax-button[primary]:hover { background: color-mix(in srgb, var(--ax-tone) 85%, var(--ax-text)); }
-html.ax-active-edge ax-button[primary],
-html.ax-active-edge ax-button[active] { background: color-mix(in srgb, var(--ax-tone) 14%, transparent); color: var(--ax-text); box-shadow: inset 2px 0 0 var(--ax-tone), inset 0 0 0 1px color-mix(in srgb, var(--ax-tone) 50%, transparent); }
-html.ax-active-edge ax-button[primary]:hover { background: color-mix(in srgb, var(--ax-tone) 22%, transparent); }
-/* none: same wash highlight as edge, but no 2px bar */
-html.ax-active-none ax-button[primary],
-html.ax-active-none ax-button[active] { background: color-mix(in srgb, var(--ax-tone) 14%, transparent); color: var(--ax-text); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ax-tone) 50%, transparent); }
-html.ax-active-none ax-button[primary]:hover { background: color-mix(in srgb, var(--ax-tone) 22%, transparent); }
-html.ax-active-none ax-toggle[checked] .ax-toggle__box span:last-child { background: color-mix(in srgb, var(--ax-tone) 20%, transparent); color: var(--ax-text); }
-html.ax-active-none .ax-segment__chip.is-on { background: color-mix(in srgb, var(--ax-tone) 16%, transparent); color: var(--ax-text); box-shadow: none; }
+ax-button[active] { background: color-mix(in srgb, var(--ax-tone) 14%, transparent); color: var(--ax-text); }
+ax-button[primary]:hover { background: color-mix(in srgb, var(--ax-tone) 22%, transparent); }
 ax-button[disabled] { opacity: 0.35; pointer-events: none; }
 ax-button.is-hit { animation: ax-hit 0.16s steps(2); }
 ax-button kbd { font: 500 var(--ax-t5) var(--ax-m); color: inherit; opacity: 0.55; letter-spacing: 0; }
@@ -455,9 +446,7 @@ ax-toggle { display: flex; align-items: center; justify-content: space-between; 
 .ax-toggle__label { font: 500 var(--ax-t4) var(--ax-f); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ax-t70); }
 .ax-toggle__box { display: flex; height: calc(13px * var(--ax-scale)); box-shadow: inset 0 0 0 1px var(--ax-rule-hi); }
 .ax-toggle__box span { display: grid; place-items: center; padding: 0 6px; font: 600 var(--ax-t5) var(--ax-m); color: var(--ax-t45); }
-ax-toggle:not([checked]) .ax-toggle__box span:first-child,
-ax-toggle[checked] .ax-toggle__box span:last-child { background: var(--ax-tone); color: var(--ax-void); }
-html.ax-active-edge ax-toggle[checked] .ax-toggle__box span:last-child { background: color-mix(in srgb, var(--ax-tone) 38%, transparent); color: var(--ax-text); box-shadow: inset 0 -2px 0 var(--ax-tone); }
+ax-toggle[checked] .ax-toggle__box span:last-child { background: color-mix(in srgb, var(--ax-tone) 20%, transparent); color: var(--ax-text); }
 ax-toggle:not([checked]) .ax-toggle__box span:first-child { background: var(--ax-t22); color: var(--ax-text); }
 ax-toggle:focus-visible .ax-toggle__box { box-shadow: inset 0 0 0 1px var(--ax-tone); }
 
@@ -481,8 +470,7 @@ ax-segment { display: flex; flex-direction: column; gap: 3px; color: var(--ax-to
 }
 .ax-segment__chip:hover { color: var(--ax-text); background: color-mix(in srgb, var(--ax-text) 14%, transparent); }
 .ax-segment__chip:focus-visible { box-shadow: inset 0 0 0 1px var(--ax-tone); }
-.ax-segment__chip.is-on { background: var(--ax-tone); color: var(--ax-void); }
-html.ax-active-edge .ax-segment__chip.is-on { background: color-mix(in srgb, var(--ax-tone) 16%, transparent); color: var(--ax-text); box-shadow: inset 0 -2px 0 var(--ax-tone); }
+.ax-segment__chip.is-on { background: color-mix(in srgb, var(--ax-tone) 16%, transparent); color: var(--ax-text); }
 
 ax-slider, ax-range { display: flex; flex-direction: column; gap: 3px; color: var(--ax-tone); outline: none; user-select: none; }
 .ax-slider__top { display: flex; align-items: baseline; gap: 4px; }

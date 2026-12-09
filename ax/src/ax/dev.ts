@@ -14,7 +14,6 @@ const BODY = `
     <ax-slider label="Panel glass" data-key="glass" min="0" max="1" step="0.01" tip="Opacity of panel fills over the background." tip-code="--ax-glass"></ax-slider>
     <ax-slider label="Rules" data-key="rules" min="0" max="1" step="0.01" tip="Strength of hairlines, panel edges and plot gridlines." tip-code="--ax-rules"></ax-slider>
     <ax-rule data-fold>Frame · Fill</ax-rule>
-    <ax-segment label="Active control" data-key="active" options="solid=Solid,edge=Edge wash,none=None" tip="How primary buttons, toggle and segment selections read as on. None keeps the wash highlight, without the edge bar." tip-code="ax-button[primary]"></ax-segment>
     <ax-segment label="Fill" data-key="fill" options="full=Full white,graded=Graded" tip="Meter, matrix and bar fills at full tone, or graded down so only peaks reach white." tip-code=".ax-seg__cell"></ax-segment>
     <ax-slider label="Fill dim" data-key="filldim" min="0.25" max="1" step="0.01" tip="Strength of graded fills. Lower keeps more of the screen below full white." tip-code="--ax-filldim"></ax-slider>
     <ax-segment label="Panel depth" data-key="depth" options="flat=Flat,lifted=Lifted" tip="Tonal depth: lifted panels get a top specular edge and plot wells recess one step darker. No background grid, no extra glow." tip-code="--ax-lift"></ax-segment>

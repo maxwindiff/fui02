@@ -385,8 +385,8 @@ export class SimScene extends AxView3D {
 
     this.faces.sort((a, b) => a.z - b.z);
     const tone = (l: Layer) => (l === "shell" ? th.text : l === "glass" || l === "sensor" ? th.s3 : l === "load" ? th.warn : th.s4);
-    const fillA: Record<Layer, number> = { shell: 0.045, core: 0.07, glass: 0.07, hyd: 0.035, sensor: 0.2, load: 0.22 };
-    const lineA: Record<Layer, number> = { shell: 0.5, core: 0.75, glass: 0.55, hyd: 0.4, sensor: 0.95, load: 0.7 };
+    const fillA: Record<Layer, number> = { shell: 0.045, core: 0.035, glass: 0.07, hyd: 0.0175, sensor: 0.2, load: 0.22 };
+    const lineA: Record<Layer, number> = { shell: 0.5, core: 0.375, glass: 0.55, hyd: 0.2, sensor: 0.95, load: 0.7 };
     if (S.sceneGlass)
       for (const f of this.faces) {
         g.beginPath();
@@ -418,7 +418,7 @@ export class SimScene extends AxView3D {
     this.readouts(th);
   }
 
-  /** The bucket tip's path over the last 4 s, fading with age, with a dot at every half second. */
+  /** The bucket tip's path over the last 4 s, fading with age. */
   private trail(th: Theme) {
     const g = this.g;
     const fs = E().frames, f = sim.f, n = 40;
@@ -440,12 +440,6 @@ export class SimScene extends AxView3D {
       g.stroke(p);
     });
     g.lineWidth = 1;
-    for (let i = 0; i < xy.length; i += 3) {
-      const age = xy[i + 2];
-      if (age % 5 || !age) continue;
-      g.fillStyle = alpha(th.s3, 0.9 - (age / n) * 0.7);
-      g.fillRect(xy[i] - 1.5, xy[i + 1] - 1.5, 3, 3);
-    }
   }
 
   private bracket(x: number, y: number, c: string, code: string) {
@@ -545,6 +539,7 @@ export class SimScene extends AxView3D {
   /** The heading ring around the swing axis: a thick band, degree ticks and labels, and heading markers. */
   private ring(th: Theme) {
     const g = this.g;
+    const o = 0.75;
     const fr = F();
     const [bx, bz] = fr.base;
     const at = (a: number, r: number) => (this.P(bx + Math.cos(a) * r, Math.sin(a) * r, bz + 0.05), [this.px, this.py] as const);
@@ -559,9 +554,9 @@ export class SimScene extends AxView3D {
       g.lineTo(x, y);
     }
     g.closePath();
-    g.fillStyle = alpha(th.s4, 0.26);
+    g.fillStyle = alpha(th.s4, 0.26 * o);
     g.fill("evenodd");
-    g.strokeStyle = alpha(th.s4, 0.7);
+    g.strokeStyle = alpha(th.s4, 0.7 * o);
     g.lineWidth = 1;
     g.stroke();
     g.beginPath();
@@ -572,11 +567,11 @@ export class SimScene extends AxView3D {
       g.moveTo(x0, y0);
       g.lineTo(x1, y1);
     }
-    g.strokeStyle = alpha(th.text, 0.4);
+    g.strokeStyle = alpha(th.text, 0.4 * o);
     g.stroke();
     for (let dgr = 0; dgr < 360; dgr += 30) {
       const [x, y] = at((dgr * Math.PI) / 180, 12.2);
-      this.label(String((360 - dgr) % 360).padStart(3, "0"), x, y, th.text, 7, "center", 0.55);
+      this.label(String((360 - dgr) % 360).padStart(3, "0"), x, y, th.text, 7, "center", 0.55 * o);
     }
     const mark = (a: number, c: string, r0: number, r1: number) => {
       const [x0, y0] = at(a, r0), [x1, y1] = at(a, r1);
@@ -590,17 +585,17 @@ export class SimScene extends AxView3D {
     };
     const ps = E().passes.find((p) => p.k === fr.pass);
     if (ps) {
-      mark(ps.psi_dig, th.s3, 10.3, 11.6);
-      mark(ps.psi_truck, th.ok, 10.3, 11.6);
+      mark(ps.psi_dig, alpha(th.s3, o), 10.3, 11.6);
+      mark(ps.psi_truck, alpha(th.ok, o), 10.3, 11.6);
     }
     if (store.s.sceneTrail)
       for (let k = 4; k >= 1; k--) {
         const past = E().frames[Math.max(0, sim.f - k * 2)];
-        if (Math.abs(past.q[0] - fr.q[0]) > 0.004) mark(past.q[0], alpha(th.text, 0.5 - k * 0.1), 10.15, 11.65);
+        if (Math.abs(past.q[0] - fr.q[0]) > 0.004) mark(past.q[0], alpha(th.text, (0.5 - k * 0.1) * o), 10.15, 11.65);
       }
-    mark(fr.q[0], th.text, 10.0, 11.8);
+    mark(fr.q[0], alpha(th.text, o), 10.0, 11.8);
     const [hx, hy] = at(fr.q[0], 9.5);
-    this.label(`${((360 - deg(fr.q[0])) % 360).toFixed(1).padStart(5, "0")}°`, hx, hy, th.text, 7.5, "center", 0.9);
+    this.label(`${((360 - deg(fr.q[0])) % 360).toFixed(1).padStart(5, "0")}°`, hx, hy, th.text, 7.5, "center", 0.9 * o);
   }
 
   private rock(th: Theme) {

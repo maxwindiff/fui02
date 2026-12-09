@@ -47,7 +47,6 @@ export interface Settings {
   glass: number;
   rules: number;
   zebra: boolean;
-  active: string;
   fill: string;
   hatch: string;
   depth: string;
@@ -81,7 +80,6 @@ export const DEFAULTS: Settings = {
   glass: 0.6,
   rules: 0.6,
   zebra: true,
-  active: "edge",
   fill: "graded",
   hatch: "first",
   depth: "lifted",
@@ -106,7 +104,6 @@ export const DEFAULTS: Settings = {
 };
 
 const CHOICES = {
-  active: ["solid", "edge", "none"],
   fill: ["full", "graded"],
   hatch: ["off", "first", "all"],
   depth: ["flat", "lifted"],
@@ -208,8 +205,6 @@ class Store extends EventTarget {
     for (const [k, v] of Object.entries(this.cssVars())) root.style.setProperty(k, v);
     root.classList.toggle("ax-zebra", this.s.zebra);
     root.classList.toggle("ax-still", !this.s.live);
-    root.classList.toggle("ax-active-edge", this.s.active === "edge");
-    root.classList.toggle("ax-active-none", this.s.active === "none");
     root.classList.toggle("ax-fill-graded", this.s.fill === "graded");
     root.classList.toggle("ax-depth-lifted", this.s.depth === "lifted");
     for (const k of ["dialect", "updates"] as const)
