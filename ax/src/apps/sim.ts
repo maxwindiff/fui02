@@ -475,9 +475,11 @@ export class SimScene extends AxView3D {
     const t = D().terrain;
     const T = terrainNow();
     const fr = F();
-    const nb = 10;
-    const bins = Array.from({ length: nb }, () => new Path2D());
-    const hot = new Path2D();
+    const nb = 10, nf = 5;
+    // Dots are batched by height x fade bucket, so depth cueing is graded per bucket
+    // instead of dropping every dot past a threshold (which cut a hard hole in the terrain).
+    const bins = Array.from({ length: nb }, () => Array.from({ length: nf }, () => new Path2D()));
+    const hot = Array.from({ length: nf }, () => new Path2D());
     const sz = Math.max(0.8, 1.0 * this.zoom * (this.w / 900));
     for (let iy = 0; iy < t.ny; iy++)
       for (let ix = 0; ix < t.nx; ix++) {
@@ -489,18 +491,24 @@ export class SimScene extends AxView3D {
         if (px < -4 || py < -4 || px > this.w + 4 || py > this.h + 4) continue;
         const k = Math.max(0, Math.min(nb - 1, Math.floor(((h + 0.6) / 5.4) * nb)));
         const fz = this.fade(this.pz);
+        const fb = Math.max(0, Math.min(nf - 1, Math.floor(((fz - 0.28) / 0.72) * nf)));
         if (store.s.sceneCuts && fr.t - T.age[c] < 30) {
-          hot.rect(px - 0.3, py - 0.3, sz + 0.6, sz + 0.6);
+          hot[fb].rect(px - 0.3, py - 0.3, sz + 0.6, sz + 0.6);
           continue;
         }
-        if (fz > 0.3) bins[k].rect(px, py, sz, sz);
+        bins[k][fb].rect(px, py, sz, sz);
       }
-    bins.forEach((p, k) => {
-      g.fillStyle = alpha(mix(th.s3, th.s4, k / (nb - 1)), 0.4 + 0.45 * (k / (nb - 1)));
+    bins.forEach((row, k) => {
+      const ha = 0.4 + 0.45 * (k / (nb - 1));
+      row.forEach((p, fb) => {
+        g.fillStyle = alpha(mix(th.s3, th.s4, k / (nb - 1)), ha * (0.28 + (fb / (nf - 1)) * 0.72));
+        g.fill(p);
+      });
+    });
+    hot.forEach((p, fb) => {
+      g.fillStyle = alpha(th.warn, 0.28 + (fb / (nf - 1)) * 0.72);
       g.fill(p);
     });
-    g.fillStyle = th.warn;
-    g.fill(hot);
   }
 
   /** The heading ring around the swing axis: a thick band, degree ticks and labels, and heading markers. */

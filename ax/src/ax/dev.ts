@@ -14,11 +14,9 @@ const BODY = `
     <ax-slider label="Panel glass" data-key="glass" min="0" max="1" step="0.01" tip="Opacity of panel fills over the background." tip-code="--ax-glass"></ax-slider>
     <ax-slider label="Rules" data-key="rules" min="0" max="1" step="0.01" tip="Strength of hairlines, panel edges and plot gridlines." tip-code="--ax-rules"></ax-slider>
     <ax-rule>Frame · Fill</ax-rule>
-    <ax-segment label="Panel badge" data-key="badge" options="solid=Solid,muted=Muted,outline=Outline" tip="Panel index chip. Muted and outline keep full white for data; the active panel always gets the solid chip." tip-code=".ax-panel__code"></ax-segment>
-    <ax-segment label="Active control" data-key="active" options="solid=Solid,edge=Edge wash,none=None" tip="How primary buttons, toggle and segment selections read as on. None keeps only the normal hover-level highlight." tip-code="ax-button[primary]"></ax-segment>
+    <ax-segment label="Active control" data-key="active" options="solid=Solid,edge=Edge wash,none=None" tip="How primary buttons, toggle and segment selections read as on. None keeps the wash highlight, without the edge bar." tip-code="ax-button[primary]"></ax-segment>
     <ax-segment label="Fill" data-key="fill" options="full=Full white,graded=Graded" tip="Meter, matrix and bar fills at full tone, or graded down so only peaks reach white." tip-code=".ax-seg__cell"></ax-segment>
     <ax-slider label="Fill dim" data-key="filldim" min="0.25" max="1" step="0.01" tip="Strength of graded fills. Lower keeps more of the screen below full white." tip-code="--ax-filldim"></ax-slider>
-    <ax-segment label="Corner ticks" data-key="ticks" options="full=Full,top=Top,off=Off" tip="Corner L-ticks on panels: every corner, top corners only, or none." tip-code="ax-panel::after"></ax-segment>
     <ax-segment label="Panel depth" data-key="depth" options="flat=Flat,lifted=Lifted" tip="Tonal depth: lifted panels get a top specular edge and plot wells recess one step darker. No background grid, no extra glow." tip-code="--ax-lift"></ax-segment>
     <ax-slider label="Elevation" data-key="lift" min="0" max="1" step="0.01" tip="Size of the depth effect: specular edge strength and how far plot wells recess." tip-code="--ax-lift"></ax-slider>
     <ax-segment label="Hatch fill" data-key="hatch" options="off=Off,first=First series,all=All series" tip="Diagonal hatch under line series, inside the plot area only." tip-code="ax-line[hatch]"></ax-segment>

@@ -47,10 +47,8 @@ export interface Settings {
   glass: number;
   rules: number;
   zebra: boolean;
-  badge: string;
   active: string;
   fill: string;
-  ticks: string;
   hatch: string;
   depth: string;
   lift: number;
@@ -77,10 +75,8 @@ export const DEFAULTS: Settings = {
   glass: 0.6,
   rules: 0.6,
   zebra: true,
-  badge: "muted",
   active: "edge",
   fill: "graded",
-  ticks: "off",
   hatch: "first",
   depth: "lifted",
   lift: 0.6,
@@ -112,7 +108,7 @@ class Store extends EventTarget {
     if (!PALETTES[this.s.palette]) this.s.palette = DEFAULTS.palette;
     if (!FONTS[this.s.font]) this.s.font = DEFAULTS.font;
     if (!MONOS[this.s.mono]) this.s.mono = DEFAULTS.mono;
-    for (const k of ["badge", "active", "fill", "ticks", "hatch", "depth"] as const)
+    for (const k of ["active", "fill", "hatch", "depth"] as const)
       if (!["solid", "muted", "outline", "edge", "none", "full", "graded", "top", "off", "first", "all", "flat", "lifted"].includes(this.s[k])) this.s[k] = DEFAULTS[k];
   }
 
@@ -181,13 +177,9 @@ class Store extends EventTarget {
     for (const [k, v] of Object.entries(this.cssVars())) root.style.setProperty(k, v);
     root.classList.toggle("ax-zebra", this.s.zebra);
     root.classList.toggle("ax-still", !this.s.live);
-    root.classList.toggle("ax-badge-muted", this.s.badge === "muted");
-    root.classList.toggle("ax-badge-outline", this.s.badge === "outline");
     root.classList.toggle("ax-active-edge", this.s.active === "edge");
     root.classList.toggle("ax-active-none", this.s.active === "none");
     root.classList.toggle("ax-fill-graded", this.s.fill === "graded");
-    root.classList.toggle("ax-ticks-top", this.s.ticks === "top");
-    root.classList.toggle("ax-ticks-off", this.s.ticks === "off");
     root.classList.toggle("ax-depth-lifted", this.s.depth === "lifted");
   }
 }

@@ -1,7 +1,7 @@
 import { AxCanvas, AxElement, alpha, capture, el, every, pad, seeded, setText, svg, toneColor, type Theme } from "./core";
 
 /**
- * A strip of boxed number tiles, each with a code line, a fill bar and a corner flag. `items` reads
+ * A strip of boxed number tiles, each with a code line and a fill bar. `items` reads
  * "91:DCS 056,99:DCS 057"; a value under `warn` flags the tile.
  */
 export class AxTiles extends AxElement {
@@ -26,7 +26,6 @@ export class AxTiles extends AxElement {
   private paint(t: (typeof this.tiles)[number], warn: number) {
     setText(t.val, pad(Math.round(t.v), 2));
     t.bar.style.width = `${Math.min(100, t.v)}%`;
-    t.root.classList.toggle("is-warn", t.v < warn);
   }
 
   protected connected() {

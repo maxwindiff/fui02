@@ -54,7 +54,13 @@ export class AxPanel extends AxElement {
     const code = this.str("code");
     this.codeEl.textContent = code;
     this.codeEl.hidden = !code;
-    this.text = this.str("title");
+    // `title` doubles as the heading, but a live `title` attribute shows the browser's native tooltip.
+    // Capture it, then strip it; the heading reads from the stored text from then on.
+    const attrTitle = this.str("title");
+    if (attrTitle) {
+      this.text = attrTitle;
+      this.removeAttribute("title");
+    }
     this.titleEl.textContent = this.text + (this.hasAttribute("sub") ? " " : "");
     if (this.hasAttribute("sub")) this.titleEl.append(el("b", "", this.str("sub")));
   }
