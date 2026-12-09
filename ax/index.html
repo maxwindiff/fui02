@@ -45,9 +45,9 @@
 
             <ax-panel class="ov-kpis" variant="bare">
               <div class="kpi-row">
-                <ax-stat size="m" label="Rows ingested" value="1284302" live amp="900" period="0.6" delta="2.4" foot="Window 24h // 6 feeds"></ax-stat>
+                <ax-stat label="Rows ingested" value="1284302" live amp="900" period="0.6" delta="2.4" foot="Window 24h // 6 feeds"></ax-stat>
                 <ax-stat size="m" label="P95 latency" value="38.6" decimals="1" unit="ms" live amp="0.8" invert foot="SLO 50 ms"></ax-stat>
-                <ax-stat size="m" label="Anomaly rate" value="0.82" decimals="2" unit="%" live amp="0.03" invert colored tone="s4" foot="Thr 1.00 · 14 flag"></ax-stat>
+                <ax-stat size="m" label="Anomaly rate" value="0.82" decimals="2" unit="%" live amp="0.03" invert colored tone="s4" foot="Thr 1.00 · 14F"></ax-stat>
                 <ax-stat size="m" label="Quality gate" text="PASS" colored tone="s2" foot="CRC ok"></ax-stat>
                 <ax-tiles items="91:DCS 056,99:DCS 057,88:DCS 059,78:DCS 060" warn="85" live tone="s1"></ax-tiles>
               </div>
@@ -93,7 +93,7 @@
               <ax-table id="ov-tbl" live></ax-table>
             </ax-panel>
 
-            <ax-panel class="ov-heat" code="D4" title="Load" sub="Matrix">
+            <ax-panel class="ov-heat" variant="rail" code="D4" title="Load" sub="Matrix">
               <ax-heat rows="8" cols="24" live></ax-heat>
             </ax-panel>
           </section>
@@ -289,7 +289,7 @@
             <ax-panel class="fd-heat" code="F2" title="Site" sub="Load">
               <ax-heat rows="7" cols="48" seed="9" labels="A-07,B-12,C-03,D-41,E-09,F-22,G-05" live period="1.2"></ax-heat>
             </ax-panel>
-            <ax-panel class="fd-strip" code="F3" title="Route" sub="Activity" tone="s2">
+            <ax-panel class="fd-strip" variant="rail" code="F3" title="Route" sub="Activity" tone="s2">
               <ax-strip rows="5" points="128" seed="18" select="1" live period="0.2"></ax-strip>
             </ax-panel>
             <ax-panel class="fd-side" code="F4" title="Satellite" sub="Feed" tone="ok">

@@ -49,9 +49,9 @@ const nameTone = new Map<string, string>();
 let toneKey = "";
 
 /**
- * A slice color from its op name, as in Perfetto: a hash of the name picks one of 14 hues, blended a third of the
- * way toward the theme's text color so the hues sit with the palette. Data loading, all-reduce and barrier slices
- * keep their theme colors.
+ * A slice color from its op name: a hash picks one of the theme's series/status tones, shaded toward the void
+ * in four steps, so slices stay inside the palette instead of carrying foreign hues. Data loading, all-reduce
+ * and barrier slices keep their fixed theme colors.
  */
 function sliceTone(th: Theme, name: string, cls: string) {
   const fixed = FIXED[cls];
@@ -62,14 +62,12 @@ function sliceTone(th: Theme, name: string, cls: string) {
   if (c) return c;
   let h = 2166136261;
   for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
-  const hue = ((h >>> 0) % 14) * (360 / 14) + 8;
-  const lit = 0.56 + (((h >>> 8) & 3) - 1.5) * 0.05;
-  const k = (n: number) => (n + hue / 30) % 12;
-  const sat = 0.42, a = sat * Math.min(lit, 1 - lit);
-  const f = (n: number) => lit - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1));
-  const t = parseInt(th.text.slice(1), 16);
-  const ch = (v: number, sh: number) => Math.round(v * 255 * 0.67 + ((t >> sh) & 255) * 0.33).toString(16).padStart(2, "0");
-  c = `#${ch(f(0), 16)}${ch(f(8), 8)}${ch(f(4), 0)}`;
+  const pool = [th.s1, th.s2, th.s3, th.s4, th.ok, th.warn];
+  const base = parseInt(pool[(h >>> 0) % pool.length].slice(1), 16);
+  const t = parseInt(th.void.slice(1), 16);
+  const mix = ((h >>> 8) & 3) * 0.16;
+  const ch = (sh: number) => Math.round(((base >> sh) & 255) * (1 - mix) + ((t >> sh) & 255) * mix).toString(16).padStart(2, "0");
+  c = `#${ch(16)}${ch(8)}${ch(0)}`;
   nameTone.set(name, c);
   return c;
 }

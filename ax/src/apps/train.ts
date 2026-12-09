@@ -30,6 +30,11 @@ export const run = {
   fit: null as null | { a: number; b: number; c: number; sd: number; from: number },
 };
 
+/** Visible step domain: zoomed to observed data (300-step floor) until the replay cursor grows past it. */
+function domSteps(n: number) {
+  return Math.min(n, Math.max(300, run.cursor + 1));
+}
+
 function stepTime(r: RankCols, i: number) {
   return r.t1[i] - r.t0[i];
 }
@@ -89,14 +94,14 @@ export class TrainLoss extends AxCanvas {
   }
 
   private x(s: number) {
-    const n = run.d!.meta.steps;
-    return this.pad.l + (s / (n - 1)) * (this.w - this.pad.l - this.pad.r);
+    const dom = domSteps(run.d!.meta.steps);
+    return this.pad.l + (s / Math.max(1, dom - 1)) * (this.w - this.pad.l - this.pad.r);
   }
 
   private stepAt(px: number) {
     const n = run.d?.meta.steps ?? 0;
     if (!n || px < this.pad.l || px > this.w - this.pad.r) return null;
-    const s = Math.round(((px - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (n - 1));
+    const s = Math.round(((px - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (domSteps(n) - 1));
     return Math.min(run.cursor, Math.max(0, s));
   }
 
@@ -143,6 +148,7 @@ export class TrainLoss extends AxCanvas {
     const g = this.g;
     const n = d.meta.steps;
     const cur = run.cursor;
+    const dom = domSteps(n);
     const B = this.bands;
     const L = this.pad.l, R = this.w - this.pad.r;
 
@@ -151,7 +157,7 @@ export class TrainLoss extends AxCanvas {
       this.hair(L, y, R, y, th.line, 0.7, [2, 3]);
       this.label(v.toFixed(v < 1 ? 2 : 1), L - 4, y, alpha(th.text, 0.45), 8, "right");
     }
-    for (let s = 0; s < n; s += 250) {
+    for (let s = 0; s < dom; s += 250) {
       const x = this.x(s);
       this.hair(x, B.loss[0], x, this.h - this.pad.b, th.line, s % 500 ? 0.35 : 0.7);
       this.label(String(s), x, this.h - 6, alpha(th.text, 0.45), 8, "center");
@@ -185,12 +191,30 @@ export class TrainLoss extends AxCanvas {
       noteTag(g, th, f.tag, x0, B.loss[0] + 17, f.severity, "left", open);
     }
 
+    if (dom < n) {
+      const fx0 = this.x(cur);
+      g.save();
+      g.beginPath();
+      g.rect(fx0, B.loss[0], R - fx0, B.lr[1] - B.loss[0]);
+      g.clip();
+      g.strokeStyle = alpha(th.text, 0.13);
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let hx = fx0 - (B.lr[1] - B.loss[0]); hx < R; hx += 6) {
+        g.moveTo(hx, B.lr[1]);
+        g.lineTo(hx + (B.lr[1] - B.loss[0]), B.loss[0]);
+      }
+      g.stroke();
+      g.restore();
+      this.label("FORECAST →", R - 4, B.loss[0] + 6, alpha(th.text, 0.5), 7.5, "right");
+    }
+
     if (run.fit && cur > 600) {
       const f = run.fit;
       const up = new Path2D(), dn = new Path2D(), mid = new Path2D();
       const pts: number[] = [];
-      for (let s = f.from; s < n; s += 10) pts.push(s);
-      pts.push(n - 1);
+      for (let s = f.from; s < dom; s += 10) pts.push(s);
+      pts.push(dom - 1);
       pts.forEach((s, i) => {
         const v = fitAt(s);
         const spread = f.sd * (1 + Math.max(0, s - cur) / 700);
@@ -210,12 +234,14 @@ export class TrainLoss extends AxCanvas {
       g.setLineDash([3, 3]);
       this.line(mid, alpha(th.s2, 0.8), 1, 0.7);
       g.setLineDash([]);
-      const lit = hub.isLit("forecast");
-      const fx = this.x(n - 1), fy = this.yLoss(fitAt(n - 1));
-      g.strokeStyle = th.s2;
-      g.lineWidth = lit ? 1.5 : 1;
-      g.strokeRect(fx - 3, fy - 3, 6, 6);
-      this.label(`FIT ${fitAt(n - 1).toFixed(3)}`, fx + 6, fy, th.s2, 8);
+      if (dom === n) {
+        const lit = hub.isLit("forecast");
+        const fx = this.x(n - 1), fy = this.yLoss(fitAt(n - 1));
+        g.strokeStyle = th.s2;
+        g.lineWidth = lit ? 1.5 : 1;
+        g.strokeRect(fx - 3, fy - 3, 6, 6);
+        this.label(`FIT ${fitAt(n - 1).toFixed(3)}`, fx + 6, fy, th.s2, 8);
+      }
     }
 
     const raw = new Path2D();
@@ -283,7 +309,7 @@ export class TrainLoss extends AxCanvas {
 
     const [lt, lb] = B.lr;
     const lr = new Path2D();
-    for (let s = 0; s < n; s += step) {
+    for (let s = 0; s < dom; s += step) {
       const y = lb - (d.ranks[0].lr[Math.min(s, cur)] / d.meta.lr) * (lb - lt);
       const yy = s <= cur ? y : lb - (lrAt(d, s) / d.meta.lr) * (lb - lt);
       s ? lr.lineTo(this.x(s), yy) : lr.moveTo(this.x(s), yy);
@@ -414,13 +440,13 @@ export class RankHeat extends AxCanvas {
   }
 
   private x(s: number) {
-    return this.pad.l + (s / (run.d!.meta.steps - 1)) * (this.w - this.pad.l - this.pad.r);
+    return this.pad.l + (s / Math.max(1, domSteps(run.d!.meta.steps) - 1)) * (this.w - this.pad.l - this.pad.r);
   }
 
   private cellAt(p: { x: number; y: number }) {
     const d = run.d;
     if (!d || p.x < this.pad.l) return null;
-    const s = Math.round(((p.x - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (d.meta.steps - 1));
+    const s = Math.round(((p.x - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (domSteps(d.meta.steps) - 1));
     const r = Math.floor((p.y - this.pad.t) / this.rowH());
     if (r < 0 || r >= d.meta.world || s < 0 || s > run.cursor) return null;
     return { r, s };
@@ -449,7 +475,7 @@ export class RankHeat extends AxCanvas {
     const rh = this.rowH();
     const W = this.w - this.pad.l - this.pad.r;
     const cols = Math.max(1, Math.floor(W / 2));
-    const per = d.meta.steps / cols;
+    const per = domSteps(d.meta.steps) / cols;
     const med = median(run.step.slice(0, Math.max(1, run.cursor)));
     for (let r = 0; r < d.meta.world; r++) {
       const rk = d.ranks[r];

@@ -73,8 +73,8 @@ export class LensGrid extends AxCanvas {
         const x = left + t * cw, y = top + l * ch;
         const isAns = t === T - 1 && tok === ans;
         const isNext = t < T - 1 && tok === p.tokens[t + 1];
-        const tone = isAns ? th.ok : isNext ? th.s1 : th.s3;
-        g.fillStyle = alpha(tone, 0.04 + Math.sqrt(pr) * (isAns || isNext ? 0.75 : 0.35));
+        const tone = isAns && pr > 0.3 ? th.ok : isNext ? th.s1 : th.s2;
+        g.fillStyle = alpha(tone, 0.03 + Math.sqrt(pr) * (isAns || isNext ? 0.75 : 0.28));
         g.fillRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
         if (hub.isLit(`lens:${l}:${t}`) || hub.isLit(`lens:${l}:${t - T}`)) {
           g.strokeStyle = th.warn;
@@ -99,7 +99,7 @@ export class LensGrid extends AxCanvas {
       l ? path.lineTo(x, y) : path.moveTo(x, y);
       this.label(r === 0 ? "1" : fmt(r + 1), hx + 54, y, r === 0 ? th.ok : alpha(th.text, 0.5), 7, "right");
     });
-    this.line(path, th.ok, 1.2, 0.9);
+    this.line(path, th.s1, 1.2, 0.9);
     p.answer_rank.forEach((r, l) => {
       const x = hx + (1 - Math.log10(r + 1) / 4) * 52;
       g.fillStyle = r === 0 ? th.ok : th.void;

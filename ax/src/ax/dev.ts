@@ -1,21 +1,29 @@
 import type { AxSegment, AxSlider, AxToggle } from "./controls";
-import { FONTS, MONOS, PALETTES, store, type Settings } from "./core";
+import { PALETTES, store, type Settings } from "./core";
 
 const BODY = `
 <ax-panel code="DEV" title="Tuning" variant="rail">
   <div class="dev__body">
     <ax-rule>Palette</ax-rule>
     <ax-segment class="dev__pal" data-key="palette" tip="Color preset: void, panel, band, hairline, text, accent, four series inks and three status inks." tip-code="--ax-*"></ax-segment>
-    <ax-rule>Type · Density</ax-rule>
-    <ax-segment class="dev__font" label="UI font" data-key="font" tip="Typeface for labels, headings, tabs and titles." tip-code="--ax-f"></ax-segment>
-    <ax-segment class="dev__mono" label="Mono font" data-key="mono" tip="Typeface for numbers, readouts, code and plot labels." tip-code="--ax-m"></ax-segment>
-    <ax-slider label="Text scale" data-key="scale" min="0.85" max="1.6" step="0.01" unit="x" tip="Multiplier on every type tier, row height and plot label." tip-code="--ax-scale"></ax-slider>
+    <ax-rule>Density</ax-rule>
     <ax-segment label="Row density" data-key="density" options="dense=Dense,compact=Compact,cozy=Cozy" tip="Height of table rows, key/value rows and log lines: 15, 18 or 22 px at scale 1." tip-code="--ax-row"></ax-segment>
     <ax-toggle label="Zebra rows" data-key="zebra" tip="Alternate row tint in tables. Off leaves only the header rule, as in the references." tip-code=".ax-zebra"></ax-toggle>
     <ax-rule>Surface</ax-rule>
     <ax-slider label="Glow" data-key="glow" min="0" max="1" step="0.01" tip="Soft halo on plotted lines and status pips. Text never glows." tip-code="--ax-glow"></ax-slider>
     <ax-slider label="Panel glass" data-key="glass" min="0" max="1" step="0.01" tip="Opacity of panel fills over the background." tip-code="--ax-glass"></ax-slider>
     <ax-slider label="Rules" data-key="rules" min="0" max="1" step="0.01" tip="Strength of hairlines, panel edges and plot gridlines." tip-code="--ax-rules"></ax-slider>
+    <ax-rule>Frame · Fill</ax-rule>
+    <ax-segment label="Panel badge" data-key="badge" options="solid=Solid,muted=Muted,outline=Outline" tip="Panel index chip. Muted and outline keep full white for data; the active panel always gets the solid chip." tip-code=".ax-panel__code"></ax-segment>
+    <ax-segment label="Active control" data-key="active" options="solid=Solid,edge=Edge wash" tip="How primary buttons, toggle and segment selections read as on." tip-code="ax-button[primary]"></ax-segment>
+    <ax-segment label="Fill" data-key="fill" options="full=Full white,graded=Graded" tip="Meter, matrix and bar fills at full tone, or graded down so only peaks reach white." tip-code=".ax-seg__cell"></ax-segment>
+    <ax-slider label="Fill dim" data-key="filldim" min="0.25" max="1" step="0.01" tip="Strength of graded fills. Lower keeps more of the screen below full white." tip-code="--ax-filldim"></ax-slider>
+    <ax-segment label="Corner ticks" data-key="ticks" options="full=Full,top=Top,off=Off" tip="Corner L-ticks on panels: every corner, top corners only, or none." tip-code="ax-panel::after"></ax-segment>
+    <ax-segment label="Panel depth" data-key="depth" options="flat=Flat,lifted=Lifted" tip="Tonal depth: lifted panels get a top specular edge and plot wells recess one step darker. No background grid, no extra glow." tip-code="--ax-lift"></ax-segment>
+    <ax-slider label="Elevation" data-key="lift" min="0" max="1" step="0.01" tip="Size of the depth effect: specular edge strength and how far plot wells recess." tip-code="--ax-lift"></ax-slider>
+    <ax-toggle label="Notched headers" data-key="notch" tip="Stepped trailing end on panel header bands." tip-code=".ax-panel__head"></ax-toggle>
+    <ax-segment label="Hatch fill" data-key="hatch" options="off=Off,first=First series,all=All series" tip="Diagonal hatch under line series, inside the plot area only." tip-code="ax-line[hatch]"></ax-segment>
+    <ax-toggle label="Decay tails" data-key="decay" tip="Brief luminance tail when a table cell ticks or a log line arrives. Data-tied only; no ambient loops." tip-code=".is-tick-up"></ax-toggle>
     <ax-rule>Data · Motion</ax-rule>
     <ax-toggle label="Live data" data-key="live" tip="Feeds and replays push new samples. Off freezes them." tip-code=".ax-still"></ax-toggle>
     <ax-slider label="Data speed" data-key="speed" min="0.1" max="3" step="0.05" unit="x" tip="Multiplier on feed rates and the playheads." tip-code="--ax-speed"></ax-slider>
@@ -26,7 +34,7 @@ const BODY = `
 </ax-panel>`;
 
 /**
- * Fills `host` with the tuning panel: palette, text scale, density, surface and motion settings, each bound to the
+ * Fills `host` with the tuning panel: palette, density, surface, frame/fill and motion settings, each bound to the
  * settings store, plus Reset and Copy CSS buttons. With `onBoot`, a Replay boot button calls it. `onSync` runs
  * after the controls catch up with a settings change, for pages that restyle things the store does not reach.
  * `extra` is markup for more controls, placed before the buttons; its `data-key` elements bind like the rest.
@@ -38,8 +46,6 @@ export function mountDevPanel(host: HTMLElement, opts: { onBoot?: () => void; on
   const $ = <T extends Element = HTMLElement>(s: string) => host.querySelector(s) as T;
   const controls = Array.from(host.querySelectorAll<HTMLElement>("[data-key]"));
   $<AxSegment>(".dev__pal").setAttribute("options", Object.entries(PALETTES).map(([k, p]) => `${k}=${p.label}`).join(","));
-  $<AxSegment>(".dev__font").setAttribute("options", Object.entries(FONTS).map(([k, f]) => `${k}=${f.label}`).join(","));
-  $<AxSegment>(".dev__mono").setAttribute("options", Object.entries(MONOS).map(([k, f]) => `${k}=${f.label}`).join(","));
 
   const button = (label: string, tone: string | null, tip: string, fn: (b: HTMLElement) => void) => {
     const b = document.createElement("ax-button");

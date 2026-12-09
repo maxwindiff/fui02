@@ -153,13 +153,13 @@ export class AxLine extends AxCanvas {
       const color = toneColor(this.tones[si] || "s1", th);
       const p = new Path2D();
       for (let i = i0; i <= i1; i++) (i === i0 ? p.moveTo : p.lineTo).call(p, X(i), Y(s[i]));
-      if (si === 0 && this.hasAttribute("hatch")) {
+      if (th.hatch !== "off" && (this.hasAttribute("hatch") || th.hatch === "all" || (si === 0 && th.hatch === "first"))) {
         const area = new Path2D(p);
         area.lineTo(X(i1), P.y + P.h);
         area.lineTo(X(i0), P.y + P.h);
         area.closePath();
         g.fillStyle = hatchPattern(g, color, this.dpr);
-        g.globalAlpha = 0.5;
+        g.globalAlpha = si === 0 ? 0.5 : 0.26;
         g.fill(area);
         g.globalAlpha = 1;
       }
@@ -225,11 +225,11 @@ function hatchPattern(g: CanvasRenderingContext2D, color: string, dpr: number): 
   const key = `${color}:${dpr}`;
   const hit = m.get(key);
   if (hit) return hit;
-  const s = Math.round(5 * dpr);
+  const s = Math.round(7 * dpr);
   const c = document.createElement("canvas");
   c.width = c.height = s;
   const x = c.getContext("2d")!;
-  x.strokeStyle = alpha(color, 0.5);
+  x.strokeStyle = alpha(color, 0.34);
   x.lineWidth = Math.max(1, dpr * 0.75);
   x.beginPath();
   x.moveTo(-1, s + 1);
@@ -399,7 +399,7 @@ export class AxBars extends AxCanvas {
       const segs = Math.floor((v * this.reveal * P.h) / 3);
       const top = v === max ? th.s4 : color;
       g.fillStyle = i === hi ? th.text : color;
-      g.globalAlpha = i === hi ? 1 : 0.85;
+      g.globalAlpha = i === hi ? 1 : th.fill === "graded" ? 0.3 + 0.6 * v : 0.85;
       for (let s = 0; s < segs; s++) g.fillRect(x, P.y + P.h - (s + 1) * 3 + 1, bw, 2);
       g.globalAlpha = 1;
       if (segs > 0) {
