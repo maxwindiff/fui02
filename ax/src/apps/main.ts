@@ -43,15 +43,12 @@ const APPS: Record<string, () => Promise<Mount>> = {
     return m.mountSim;
   },
 };
-const OLD_HASH: Record<string, string> = {};
-for (let i = 0; i < 9; i++) {
+for (let i = 0; i < 4; i++) {
   APPS[`demo${i + 1}`] = async () => {
     const m = await import("../demo/demo");
     return m.mountDemo(m.DEMOS[i]);
   };
 }
-// links to gallery sections (#overview, #frame, ...) open the matching demo tab
-["overview", "frame", "type", "table", "plot", "field", "spatial", "model", "control"].forEach((k, i) => (OLD_HASH[k] = `demo${i + 1}`));
 
 const stage = document.getElementById("stage")!;
 const ctx = document.getElementById("ctx")!;
@@ -63,7 +60,6 @@ let token = 0;
 const zoom = new Zoom(stage);
 
 async function open(name: string) {
-  name = OLD_HASH[name] ?? name;
   if (!APPS[name]) name = "train";
   const my = ++token;
   const fold = store.s.swap === "collapse" && !!unmount && !reducedMotion.matches;

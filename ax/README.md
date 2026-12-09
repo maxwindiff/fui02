@@ -12,7 +12,7 @@ npm run dev      # http://localhost:5173
 npm run build    # static build in dist/
 ```
 
-The page has five apps followed by nine demo tabs. The keys 1 to 9 jump to the first nine tabs, the backtick key opens the dev panel, and `/` focuses the filter on the current tab.
+The page has five apps followed by four demo tabs. The keys 1 to 9 jump to the first nine tabs, the backtick key opens the dev panel, and `/` focuses the filter on the current tab.
 
 ## Apps
 
@@ -37,17 +37,10 @@ The five apps are built on AX. Each one reads real data that the scripts in `../
 
 The demo tabs show the toolkit's elements with generated data. Their markup is in `src/demo/sections.html`, and `src/demo/demo.ts` fills in tables, legends and linked views when a tab opens.
 
-1. Overview: a composed analyst screen
-2. Frame: panel variants, rules, tabs, tags, pips, a table and a log
-3. Type: the type levels, readouts, a dense table and a log
-4. Table: a filterable registry with a selection detail
-5. Plot: a series comparison, a latency distribution, a feature scatter and an overview track
-6. Field: a site field map, a heatmap, an event strip and a log
-7. Spatial: a terrain survey with a scan profile and elevation bars, an orbital globe and an assembly schematic
-8. Model: a transformer diagram with its config and attention pattern
-9. Control: buttons, toggles, sliders and a composed query builder
-
-Links to the old gallery sections, such as `#overview`, open the matching demo tab.
+1. Components: a specimen sheet with each DOM element once, from panel variants and readouts to controls, the type tiers and number formats
+2. Data: a filterable series table beside a line plot with an overview window, a scatter, a distribution, a timeline, a heatmap and a strip
+3. Spatial: a terrain survey with its scan profile and elevation bands, an orbital globe, an assembly schematic and a site field map
+4. Model: a transformer diagram with its config, attention pattern, activation norms and parameter budget
 
 The apps share a linked data layer in `src/apps/hub.ts`. Views name records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`. Hovering or selecting a record lights it in every view that shows it.
 

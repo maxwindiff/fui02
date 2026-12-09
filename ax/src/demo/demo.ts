@@ -24,11 +24,14 @@ import SECTIONS from "./sections.html?raw";
 
 /*
  * Demo tabs. Each tab shows a section of `sections.html` with generated data, as a tour of the toolkit's
- * elements: an overview screen, specimen sheets for frames, type and controls, and screens built around a table,
- * plots, a field, spatial views and a model diagram.
+ * elements:
+ *   1. components: a specimen sheet of every DOM element, from panels and readouts to controls and type
+ *   2. data: a filterable table beside line, scatter, distribution, timeline, heat and strip plots
+ *   3. spatial: terrain with a scan profile, a globe, a schematic and a field map
+ *   4. model: a transformer diagram with its config, attention pattern and parameter budget
  */
 
-export const DEMOS = ["overview", "frame", "type", "table", "plot", "field", "spatial", "model", "control"];
+export const DEMOS = ["components", "data", "spatial", "model"];
 
 const tpl = document.createElement("template");
 tpl.innerHTML = SECTIONS;
@@ -94,15 +97,6 @@ function makeRows(n: number, seed: number): Row[] {
   });
 }
 
-const COLS_OV: Column[] = [
-  { key: "id", label: "Id", type: "id" },
-  { key: "name", label: "Entity", type: "text" },
-  { key: "lat", label: "Lat", type: "num", decimals: 1, unit: "ms", jitter: 0.06 },
-  { key: "delta", label: "Δ%", type: "delta" },
-  { key: "load", label: "Load", type: "seg", warn: 0.7, alert: 0.9, jitter: 0.06 },
-  { key: "status", label: "Code", type: "status" },
-];
-
 const COLS_TB: Column[] = [
   { key: "id", label: "Id", type: "id" },
   { key: "name", label: "Series", type: "text" },
@@ -134,72 +128,16 @@ function wireFilter(table: AxTable, search: AxSearch, status?: AxSegment) {
 /* wiring -------------------------------------------------------------- */
 
 const WIRE: Record<string, ($: Q, root: HTMLElement) => (() => void) | void> = {
-  overview: ($, root) => {
-    const ovTbl = $<AxTable>("#ov-tbl");
-    ovTbl.columns = COLS_OV;
-    ovTbl.rows = makeRows(40, 3);
-    ovTbl.sortBy("lat", false);
-    wireFilter(ovTbl, $<AxSearch>("#ov-search"));
-    ovTbl.select(ovTbl.rows[2]);
-    return liveLegends(root, $);
-  },
-  frame: ($) => {
-    const frTbl = $<AxTable>("#fr-tbl");
-    frTbl.columns = [COLS_TB[0], COLS_TB[1], COLS_TB[4], COLS_TB[5], COLS_TB[6], COLS_TB[8]];
-    frTbl.rows = makeRows(24, 41);
-    const frSeg = $<AxSegment>("#fr-seg");
-    frSeg.addEventListener("change", () => frTbl.filter(frSeg.value === "all" ? null : (r) => String(r.status).startsWith(frSeg.value)));
-  },
-  type: ($) => {
-    const tyTbl = $<AxTable>("#ty-tbl");
-    tyTbl.columns = [COLS_TB[0], COLS_TB[1], COLS_TB[2], COLS_TB[3], COLS_TB[4], COLS_TB[5], COLS_TB[8]];
-    tyTbl.rows = makeRows(48, 57);
-  },
-  table: ($) => {
+  data: ($, root) => {
     const tb = $<AxTable>("#tb");
     tb.columns = COLS_TB;
     tb.rows = makeRows(160, 17);
     tb.sortBy("load", false);
     wireFilter(tb, $<AxSearch>("#tb-search"), $<AxSegment>("#tb-status"));
-    const selStat = $("#tb-sel-stat");
-    const selKv = $("#tb-sel-kv");
-    const selLine = $<AxLine>("#tb-sel-line");
-    tb.addEventListener("select", (e) => {
-      const r = (e as CustomEvent).detail as Row | null;
-      if (!r) return;
-      selStat.setAttribute("value", String(r.lat));
-      selStat.setAttribute("label", `Latency // ${r.id}`);
-      const [st, code] = String(r.status).split(":");
-      selKv.innerHTML = "";
-      for (const [k, v, u, tone] of [
-        ["Series", String(r.name), "", ""],
-        ["Region", String(r.region), "", ""],
-        ["Rows", fmt(r.rows as number), "", ""],
-        ["Δ 24h", `${(r.delta as number) >= 0 ? "+" : "−"}${Math.abs(r.delta as number).toFixed(1)}`, "%", (r.delta as number) >= 0 ? "ok" : "alert"],
-        ["Code", code, "", st === "ok" ? "ok" : st === "idle" ? "" : st],
-      ]) {
-        const kv = document.createElement("ax-kv");
-        kv.setAttribute("k", k);
-        kv.setAttribute("v", v);
-        if (u) kv.setAttribute("u", u);
-        if (tone) kv.setAttribute("tone", tone);
-        selKv.append(kv);
-      }
-      const seed = Number(r.id);
-      selLine.series = [walk(64, seed, 0.5, 0.2, 0.12), walk(64, seed + 5, 0.62, 0.12, 0.08)];
-      selLine.invalidate();
-      const b = document.createElement("ax-bullet");
-      b.id = "tb-sel-bullet";
-      b.setAttribute("k", "vs target");
-      b.setAttribute("value", String(r.load));
-      b.setAttribute("target", "0.75");
-      b.setAttribute("strict", "");
-      $("#tb-sel-bullet").replaceWith(b);
-    });
     tb.select(tb.rows[0]);
+    return liveLegends(root, $);
   },
-  plot: ($, root) => liveLegends(root, $),
-  control: ($) => {
+  components: ($) => {
     const ctlSearch = $<AxSearch>("#ctl-search");
     ctlSearch.count(1244, 1244);
     ctlSearch.addEventListener("input", () => ctlSearch.count(ctlSearch.value ? Math.max(0, 1244 - ctlSearch.value.length * 397) : 1244, 1244));
