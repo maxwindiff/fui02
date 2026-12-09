@@ -1,4 +1,4 @@
-import { AxElement, alpha, el, onData, setText, type Theme } from "../ax";
+import { AxElement, alpha, el, onData, setText, theme, type Theme } from "../ax";
 import { hub, SEV_RANK, type Finding, type Severity } from "./hub";
 
 export function sevTone(th: Theme, s: Severity) {
@@ -33,16 +33,18 @@ let monoFont: string | undefined;
 export function noteTag(g: CanvasRenderingContext2D, th: Theme, text: string, x: number, y: number, sev: Severity, align: "left" | "right" = "left", strong = false) {
   g.save();
   monoFont ??= getComputedStyle(document.documentElement).getPropertyValue("--ax-m").trim() || "monospace";
-  g.font = `600 7px ${monoFont}`;
+  const k = theme().scale;
+  g.font = `600 ${7 * k}px ${monoFont}`;
   const w = g.measureText(text).width + 6;
+  const h = Math.round(10 * k);
   const x0 = align === "right" ? x - w : x;
   const tone = sevTone(th, sev);
   g.fillStyle = alpha(th.void, 0.85);
-  g.fillRect(x0, y - 5, w, 10);
+  g.fillRect(x0, y - h / 2, w, h);
   g.fillStyle = alpha(tone, strong ? 0.35 : 0.16);
-  g.fillRect(x0, y - 5, w, 10);
+  g.fillRect(x0, y - h / 2, w, h);
   g.fillStyle = tone;
-  g.fillRect(x0, y - 5, 1.5, 10);
+  g.fillRect(x0, y - h / 2, 1.5, h);
   g.textBaseline = "middle";
   g.textAlign = "left";
   g.fillText(text, x0 + 3.5, y + 0.5);

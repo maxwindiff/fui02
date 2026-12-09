@@ -21,6 +21,7 @@ export { installTips };
 export type { Column, Row } from "./table";
 export { ARCHS, AxTerrain, AxNetwork, AxHeat, AxBars };
 export { AxView3D } from "./space";
+export { mountDevPanel } from "./dev";
 export type { Arch };
 export { AxTable, AxLine, AxTrack, AxScatter, AxSlider, AxRange, AxSegment, AxToggle, AxSearch, AxTabs, AxButton, AxPanel };
 

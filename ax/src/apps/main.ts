@@ -1,4 +1,4 @@
-import { defineAll, el, onData, setText } from "../ax";
+import { bootTree, defineAll, el, mountDevPanel, onData, setText } from "../ax";
 import "./apps.css";
 import { hub } from "./hub";
 import { Analyzer, AxIssues } from "./issues";
@@ -73,9 +73,23 @@ async function open(name: string) {
 }
 
 tabs.addEventListener("change", () => open(tabs.value));
+
+const app = document.getElementById("app")!;
+const devBtn = document.getElementById("dev-btn")!;
+const dev = document.getElementById("dev")!;
+mountDevPanel(dev);
+function setDev(on: boolean) {
+  app.classList.toggle("dev-open", on);
+  devBtn.toggleAttribute("active", on);
+  localStorage.setItem("ax.dev", on ? "1" : "0");
+  if (on) bootTree(dev, 0, 16, 400);
+}
+devBtn.addEventListener("click", () => setDev(!app.classList.contains("dev-open")));
+setDev(localStorage.getItem("ax.dev") === "1");
 addEventListener("hashchange", () => open(location.hash.slice(1)));
 addEventListener("keydown", (e) => {
-  if (e.target instanceof HTMLInputElement) return;
+  if (e.target instanceof HTMLInputElement || (e.target as HTMLElement).closest?.("ax-slider, ax-segment")) return;
+  if (e.key === "`") setDev(!app.classList.contains("dev-open"));
   if (e.key === "Escape") hub.clear();
   const n = Number(e.key);
   if (n >= 1 && n <= 5 && !e.metaKey && !e.ctrlKey) open(Object.keys(APPS)[n - 1]);

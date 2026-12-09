@@ -48,6 +48,7 @@ export class AxLinks extends AxElement {
       const pts = hub.locate(hub.hover);
       for (let i = 1; i < pts.length; i++) g.push(...this.leader(pts[0], pts[i], "info", true));
     }
+    this.root.style.setProperty("--ph", `${-((performance.now() / 1000) % 1.8)}s`);
     this.root.replaceChildren(...g);
   }
 
@@ -60,6 +61,6 @@ export class AxLinks extends AxElement {
     const mx = out + dir * diag;
     const d = `M${s.x},${s.y} H${out} L${mx},${s.y + Math.sign(dy) * diag} L${mx},${t.y} H${t.x}`;
     const base = svg("path", { d, class: `links__path is-${sev}${soft ? " is-soft" : ""}` });
-    return [base, svg("circle", { cx: t.x, cy: t.y, r: 4, class: `links__ring is-${sev}` }), svg("circle", { cx: t.x, cy: t.y, r: 1.4, class: `links__dot is-${sev}` })];
+    return [base, svg("circle", { cx: t.x, cy: t.y, r: 4, class: `links__pulse is-${sev}` }), svg("circle", { cx: t.x, cy: t.y, r: 4, class: `links__ring is-${sev}` }), svg("circle", { cx: t.x, cy: t.y, r: 1.4, class: `links__dot is-${sev}` })];
   }
 }

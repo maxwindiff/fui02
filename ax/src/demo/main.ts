@@ -11,15 +11,13 @@ import {
   theme,
   toneColor,
   PALETTES,
-  type Settings,
+  mountDevPanel,
   type Column,
   type Row,
   type AxTable,
   type AxTabs,
   type AxSearch,
   type AxSegment,
-  type AxSlider,
-  type AxToggle,
   type AxLine,
   type AxTerrain,
   type AxNetwork,
@@ -75,55 +73,6 @@ window.addEventListener("keydown", (e) => {
   }
   const n = Number(e.key);
   if (Number.isInteger(n) && n < tabs.options.length && !e.metaKey && !e.ctrlKey) show(tabs.options[n]);
-});
-
-/* dev panel ----------------------------------------------------------- */
-
-$<AxSegment>(".dev__pal").setAttribute("options", Object.entries(PALETTES).map(([k, p]) => `${k}=${p.label}`).join(","));
-
-function syncControls() {
-  for (const c of $$<HTMLElement>("#dev [data-key]")) {
-    const v = store.get(c.dataset.key as keyof Settings);
-    if (c.tagName === "AX-SLIDER") (c as AxSlider).value = v as number;
-    else if (c.tagName === "AX-TOGGLE") (c as AxToggle).checked = v as boolean;
-    else (c as AxSegment).value = String(v);
-  }
-  const p = PALETTES[store.s.palette];
-  const inks = $("#dev-inks");
-  inks.innerHTML = "";
-  for (const k of ["void", "panel", "band", "line", "text", "accent", "s1", "s2", "s3", "s4", "ok", "warn", "alert"] as const) {
-    const row = document.createElement("div");
-    row.className = "dev__ink";
-    row.innerHTML = `<i style="background:${p[k]}"></i><span>${k.toUpperCase()}</span><b>${p[k].toUpperCase()}</b>`;
-    inks.append(row);
-  }
-  legends();
-}
-
-for (const c of $$<HTMLElement>("#dev [data-key]")) {
-  const key = c.dataset.key as keyof Settings;
-  c.addEventListener(c.tagName === "AX-SLIDER" ? "input" : "change", () => {
-    if (c.tagName === "AX-SLIDER") store.set(key, (c as AxSlider).value as never);
-    else if (c.tagName === "AX-TOGGLE") store.set(key, (c as AxToggle).checked as never);
-    else store.set(key, (c as AxSegment).value as never);
-  });
-}
-
-$("#act-boot").addEventListener("click", () => {
-  const active = sections.find((s) => !s.hidden);
-  if (active) bootTree(active, 0, 24, 700);
-});
-$("#act-reset").addEventListener("click", () => store.reset());
-$("#act-copy").addEventListener("click", async () => {
-  const css = `:root {\n${Object.entries(store.cssVars()).map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}\n`;
-  const btn = $("#act-copy");
-  try {
-    await navigator.clipboard.writeText(css);
-    btn.textContent = "Copied";
-  } catch {
-    btn.textContent = "Blocked";
-  }
-  setTimeout(() => (btn.textContent = "Copy CSS"), 1200);
 });
 
 /* legends ------------------------------------------------------------- */
@@ -433,8 +382,13 @@ window.addEventListener("pointermove", (e) => {
   pending = e;
 });
 
-store.addEventListener("change", syncControls);
-syncControls();
+mountDevPanel($("#dev"), {
+  onBoot: () => {
+    const active = sections.find((s) => !s.hidden);
+    if (active) bootTree(active, 0, 24, 700);
+  },
+  onSync: () => legends(),
+});
 const params = new URLSearchParams(location.search);
 const palParam = params.get("palette");
 if (palParam && PALETTES[palParam]) store.set("palette", palParam);

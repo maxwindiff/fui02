@@ -39,7 +39,7 @@ export interface Settings {
 
 export const DEFAULTS: Settings = {
   palette: "p5",
-  scale: 1,
+  scale: 1.15,
   density: "dense",
   glow: 0.35,
   glass: 0.6,
