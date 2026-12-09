@@ -211,7 +211,7 @@ ax-tabs { display: flex; align-items: stretch; gap: 1px; }
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 10px;
+  padding: 0 10px 2px;
   height: calc(22px * var(--ax-scale));
   font: 600 var(--ax-t4) var(--ax-f);
   letter-spacing: 0.14em;
