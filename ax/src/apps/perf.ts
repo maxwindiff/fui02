@@ -365,7 +365,7 @@ export class TraceView extends AxCanvas {
         const r = row.rank!;
         const rLit = hub.isLit(`rank:${r}`);
         g.fillStyle = alpha(th.band, 0.55);
-        g.fillRect(0, y, this.w, row.h - 1);
+        g.fillRect(0, y, LEFT, row.h - 1);
         this.label(`${this.collapsed.has(r) ? "▸" : "▾"} RANK ${r}`, 4, y + row.h / 2, rLit ? th.accent : th.text, 8.5, "left", 1, false, 600);
         this.label(`PID ${t.ranks[r].pid}`, LEFT + 4, y + row.h / 2, alpha(th.text, 0.4), 7.5);
         continue;
