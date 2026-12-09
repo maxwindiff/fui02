@@ -38,13 +38,13 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  palette: "p1",
+  palette: "p5",
   scale: 1,
   density: "dense",
   glow: 0.35,
   glass: 0.6,
   rules: 0.6,
-  grid: 0.5,
+  grid: 0,
   zebra: true,
   speed: 1,
   rate: "60",

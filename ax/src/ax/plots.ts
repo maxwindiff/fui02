@@ -479,10 +479,7 @@ export class AxHeat extends AxCanvas {
         const cx = Math.round(P.x + x * cw), cy = Math.round(P.y + y * ch), w = Math.max(1, Math.round(cw) - 1);
         g.fillStyle = heatColor(v, tone);
         g.fillRect(cx, cy, w, Math.max(1, Math.round(ch) - 1));
-        if (v > 0.62 && v <= 0.8) {
-          g.fillStyle = toneColor(tone, th);
-          g.fillRect(cx, cy, w, 1.5);
-        } else if (v < 0.2) {
+        if (v < 0.2) {
           g.fillStyle = alpha(th.text, 0.18);
           g.fillRect(cx + w / 2 - 0.75, cy + Math.round(ch) / 2 - 1.25, 1.5, 1.5);
         }
