@@ -1,7 +1,7 @@
 import { AxCanvas, alpha, el, fmt, type Theme } from "../ax";
 import type { AxTable, Column, Row } from "../ax";
-import { hub, within, type Finding } from "./hub";
-import type { AxAnalyst, Job } from "./analyst";
+import { hub, within, type Finding, type Severity } from "./hub";
+import { markRow, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "./issues";
 
 /* data ------------------------------------------------------------------------------------------------------- */
 
@@ -357,6 +357,7 @@ export class TraceView extends AxCanvas {
     const hoverOp = hub.hover?.startsWith("op:") ? hub.hover.slice(3) : null;
     const inspect = new Set(hub.inspect?.evidence ?? []);
 
+    const tags: { text: string; sev: Severity; x0: number; x1: number; y: number; h: number; open: boolean }[] = [];
     for (const row of this.rows) {
       const y = row.y - this.scrollY0;
       if (y > this.h || y + row.h < 14) continue;
@@ -408,6 +409,12 @@ export class TraceView extends AxCanvas {
           g.lineWidth = 1;
           g.strokeRect(x0 + 0.5, y + 0.5, x1 - x0 - 1, row.h - 1);
         }
+        const mk = hub.mark(id);
+        if (mk) {
+          g.fillStyle = sevTone(th, mk.sev);
+          g.fillRect(x0, y + row.h - 2.5, Math.max(1, x1 - x0 - 0.5), 1.5);
+          if (mk.notes.length) tags.push({ text: mk.notes.join(" "), sev: mk.sev, x0, x1, y, h: row.h, open: inspect.has(id) });
+        }
         if (x1 - x0 > 34 && row.h >= LANE) {
           g.save();
           g.beginPath();
@@ -419,6 +426,11 @@ export class TraceView extends AxCanvas {
         }
       }
       flush();
+    }
+
+    for (const tg of tags) {
+      const inside = tg.x1 - tg.x0 > 150;
+      noteTag(g, th, tg.text, inside ? tg.x1 - 3 : tg.x1 + 3, tg.y + tg.h / 2, tg.sev, inside ? "right" : "left", tg.open);
     }
 
     if (perf.sel) this.drawRelations(th, pxPer);
@@ -728,15 +740,17 @@ function perfJobs(roof: Pt[]): Job[] {
   const t = perf.t!;
   const N = t.names;
   const jobs: Job[] = [];
+  const short = (n: string) => n.replace("aten::", "");
 
   jobs.push({
-    id: "late", label: "Collective arrival skew", reads: "allreduce:bucket0 ×4 › start Δ › backward end", min: 1.2,
+    id: "late", label: "collective arrival skew",
     run: function* () {
       const out: Finding[] = [];
       const per: { r: number; i: number; s: Slice }[][] = t.ranks.map((rk, r) => rk.threads[0].slices.map((s, i) => ({ r, i, s })).filter((x) => N[x.s[3]] === "allreduce:bucket0"));
       const steps = Math.min(...per.map((p) => p.length));
       const late: Record<number, number[]> = {};
       const ev: string[] = [];
+      const dataIds: Record<number, string[]> = {};
       for (let k = 0; k < steps; k++) {
         const starts = per.map((p) => p[k].s[0]);
         const lastR = starts.indexOf(Math.max(...starts));
@@ -744,17 +758,25 @@ function perfJobs(roof: Pt[]): Job[] {
         (late[lastR] ??= []).push(Math.max(...starts) - Math.min(...others));
         per.forEach((p, r) => r !== lastR && ev.push(ID(r, 0, p[k].i)));
         const data = t.ranks[lastR].threads[0].slices.findIndex((s) => N[s[3]] === "data" && s[0] < per[lastR][k].s[0] && s[0] > per[lastR][k].s[0] - 4e5);
-        if (data >= 0) ev.push(ID(lastR, 0, data));
+        if (data >= 0) (dataIds[lastR] ??= []).push(ID(lastR, 0, data));
         yield (k + 1) / steps;
       }
       for (const [r, ds] of Object.entries(late)) {
         if (ds.length < 2) continue;
         const mean = ds.reduce((a, b) => a + b, 0) / ds.length;
         if (mean < 5000) continue;
+        const di = dataIds[Number(r)] ?? [];
+        const dataDur = di.map((id) => { const [rr, tt, ii] = id.slice(6).split(":").map(Number); return slice(rr, tt, ii)[1]; });
         out.push({
-          id: `late:${r}`, job: "late", severity: "alert", confidence: 0.93, title: `Rank ${r} gates every all-reduce`, metric: `+${fmtTime(mean)}`,
-          detail: `In ${ds.length} of ${steps} profiled steps rank ${r} reaches bucket 0 last, ${fmtTime(mean)} after the first rank. Its data slice accounts for the gap, and ranks ${[0, 1, 2, 3].filter((x) => x !== Number(r)).join(", ")} spend the time blocked in gloo:all_reduce.`,
-          evidence: [`rank:${r}`, ...ev.slice(0, 14)], focus: ev[0],
+          id: `late:${r}`, job: "collective arrival skew", severity: "alert", title: `Rank ${r} gates every all-reduce`, metric: `+${fmtTime(mean)}`, where: `R${r} · bucket 0`,
+          facts: [
+            ["Arrives last", `${ds.length} of ${steps} steps`],
+            ["Lag", `${fmtTime(mean)} after the first rank`],
+            ["Before it", dataDur.length ? `data slice, ${fmtTime(dataDur.reduce((a, b) => a + b, 0) / dataDur.length)} mean` : "none found"],
+            ["Blocked", `${[0, 1, 2, 3].filter((x) => x !== Number(r)).map((x) => `R${x}`).join(" ")} in gloo:all_reduce`],
+          ],
+          evidence: [`rank:${r}`, ...di, ...ev.slice(0, 12)], focus: di[0] ?? ev[0],
+          notes: Object.fromEntries(di.map((id) => [id, `LATE +${fmtTime(mean)}`])),
         });
       }
       return out;
@@ -762,7 +784,7 @@ function perfJobs(roof: Pt[]): Job[] {
   });
 
   jobs.push({
-    id: "barrier", label: "Barrier stalls", reads: "gloo:barrier › duration › rank 0 main thread", min: 0.9,
+    id: "barrier", label: "barrier stalls",
     run: function* () {
       const out: Finding[] = [];
       const long: { r: number; t: number; i: number; s: Slice }[] = [];
@@ -773,31 +795,38 @@ function perfJobs(roof: Pt[]): Job[] {
       const r0 = t.ranks[0].threads[0].slices;
       let busy = 0, n = 0;
       r0.forEach((s) => s[2] === 0 && s[0] >= a && s[0] < b && ((busy += s[1]), n++));
+      const ranks = [...new Set(long.map((x) => x.r))];
+      const ids = long.map((x) => ID(x.r, x.t, x.i));
       out.push({
-        id: "barrier", job: "barrier", severity: "warn", confidence: 0.88, title: "Eval on rank 0 stalls the job", metric: fmtTime(b - a),
-        detail: `Ranks ${[...new Set(long.map((x) => x.r))].join(", ")} wait ${fmtTime(b - a)} at a gloo barrier while rank 0 runs ${n} top-level ops (${fmtTime(busy)} busy): the eval forward pass and sample generation at step 1400. Running eval on all ranks or asynchronously would recover it.`,
-        evidence: long.map((x) => ID(x.r, x.t, x.i)), focus: ID(long[0].r, long[0].t, long[0].i),
+        id: "barrier", job: "barrier stalls", severity: "warn", title: "Eval on rank 0 stalls the job", metric: fmtTime(b - a), where: `${ranks.map((r) => `R${r}`).join(" ")} · S1400`,
+        facts: [
+          ["Waiting", `${ranks.map((r) => `R${r}`).join(" ")} in gloo:barrier`],
+          ["Duration", fmtTime(b - a)],
+          ["Rank 0", `${n} top-level ops, ${fmtTime(busy)} busy`],
+          ["Work", "eval forward + sample generation"],
+        ],
+        evidence: ids, focus: ids[0], notes: Object.fromEntries(ids.map((id) => [id, "EVAL WAIT"])),
       });
       return out;
     },
   });
 
   jobs.push({
-    id: "hot", label: "Self-time ranking", reads: "slices › self time › group by op", min: 0.8,
+    id: "hot", label: "self-time ranking",
     run: function* () {
       yield 0.5;
       const top = perf.ops.slice(0, 5);
       const share = top.reduce((a, b) => a + b.share, 0);
       return [{
-        id: "hot", job: "hot", severity: "info", confidence: 0.95, title: "Five ops hold most self time", metric: `${Math.round(share * 100)}%`,
-        detail: top.map((o) => `${o.name.replace("aten::", "")} ${Math.round(o.share * 100)}%`).join(" · ") + ".",
-        evidence: top.map((o) => `op:${o.name}`),
+        id: "hot", job: "self-time ranking", severity: "info", title: "Five ops hold most self time", metric: `${Math.round(share * 100)}%`, where: "Σ 4 ranks",
+        facts: top.map((o) => [short(o.name).slice(0, 26), `${Math.round(o.share * 100)}% · ${fmtTime(o.self)}`] as [string, string]),
+        evidence: top.map((o) => `op:${o.name}`), notes: Object.fromEntries(top.map((o) => [`op:${o.name}`, "HOT"])),
       }];
     },
   });
 
   jobs.push({
-    id: "tiny", label: "Dispatch overhead", reads: "slices < 10 µs › count › sum", min: 0.8,
+    id: "tiny", label: "dispatch overhead",
     run: function* () {
       let n = 0, sum = 0, all = 0;
       t.ranks.forEach((rk) => rk.threads[0].slices.forEach((s) => {
@@ -808,15 +837,19 @@ function perfJobs(roof: Pt[]): Job[] {
       yield 0.7;
       const names = perf.ops.filter((o) => o.mean < 10 && o.calls > 200).slice(0, 4);
       return [{
-        id: "tiny", job: "tiny", severity: "info", confidence: 0.8, title: "Many sub-10 µs ops", metric: `${fmt(n)}`,
-        detail: `${fmt(n)} of ${fmt(all)} op slices run under 10 µs, ${fmtTime(sum)} in total. Most are ${names.map((o) => o.name.replace("aten::", "")).join(", ")}. On a GPU each would be a kernel launch; fusing the optimizer and the elementwise tail would remove most of them.`,
-        evidence: names.map((o) => `op:${o.name}`),
+        id: "tiny", job: "dispatch overhead", severity: "info", title: "Many sub-10 µs ops", metric: fmt(n), where: "main threads",
+        facts: [
+          ["Under 10 µs", `${fmt(n)} of ${fmt(all)} op slices`],
+          ["Total", fmtTime(sum)],
+          ["Most common", names.map((o) => short(o.name)).join(", ")],
+        ],
+        evidence: names.map((o) => `op:${o.name}`), notes: Object.fromEntries(names.map((o) => [`op:${o.name}`, "TINY"])),
       }];
     },
   });
 
   jobs.push({
-    id: "bw", label: "All-reduce bandwidth", reads: "bucket bytes › gloo:all_reduce › ring 2(n−1)/n", min: 1,
+    id: "bw", label: "all-reduce bandwidth",
     run: function* () {
       const out: Finding[] = [];
       const ds: number[] = [];
@@ -831,8 +864,13 @@ function perfJobs(roof: Pt[]): Job[] {
       const n = t.ranks.length;
       const bus = (bytes * 2 * (n - 1)) / n / (med * 1e-6) / 1e9;
       out.push({
-        id: "bw", job: "bw", severity: "info", confidence: 0.75, title: "Loopback all-reduce bandwidth", metric: `${bus.toFixed(2)} GB/s`,
-        detail: `A ${fmt(bytes / 1e6, 2)} MB bucket takes ${fmtTime(med)} in gloo over loopback when no rank is late, ${bus.toFixed(2)} GB/s bus bandwidth. NVLink on an H100 node moves about 450 GB/s, so this step would be ${Math.round(450 / bus)}× faster there.`,
+        id: "bw", job: "all-reduce bandwidth", severity: "info", title: "Loopback all-reduce bandwidth", metric: `${bus.toFixed(2)} GB/s`, where: "gloo · loopback",
+        facts: [
+          ["Bucket", `${fmt(bytes / 1e6, 2)} MB`],
+          ["Median time", `${fmtTime(med)} with no late rank`],
+          ["Bus bandwidth", `${bus.toFixed(2)} GB/s, ring 2(n−1)/n`],
+          ["H100 NVLink", `~450 GB/s, ${Math.round(450 / bus)}× (modeled)`],
+        ],
         evidence: ids.slice(0, 8),
       });
       return out;
@@ -840,7 +878,7 @@ function perfJobs(roof: Pt[]): Job[] {
   });
 
   jobs.push({
-    id: "gemm", label: "GEMM efficiency", reads: "addmm/mm/bmm › 2MNK FLOP › measured µs", min: 1,
+    id: "gemm", label: "GEMM efficiency",
     run: function* () {
       const g = roof.filter((p) => !p.name.includes("scaled"));
       yield 0.5;
@@ -850,8 +888,13 @@ function perfJobs(roof: Pt[]): Job[] {
       const best = [...g].sort((a, b) => b.gf - a.gf)[0], worst = [...g].sort((a, b) => a.gf - b.gf)[0];
       const h = (tot / Math.max(1, t.ranks.length)) / H100.tf32 + g.reduce((a, p) => a + p.n, 0) / t.ranks.length * H100.launch;
       return [{
-        id: "gemm", job: "gemm", severity: "info", confidence: 0.7, title: "GEMMs run at a fraction of roof", metric: `${fmt(gf, 0)} GF/s`,
-        detail: `Across ${fmt(g.reduce((a, p) => a + p.n, 0))} GEMM calls the CPU sustains ${fmt(gf, 0)} GFLOP/s, ${Math.round((gf * 1e9 / M1PRO.flops) * 100)}% of the assumed 1.5 TFLOP/s. The best shape reaches ${fmt(best.gf, 0)}, the worst ${fmt(worst.gf, 1)}. Modeled on an H100 in TF32 the same work per rank takes ${fmtTime(h * 1e6)}, dominated by launch latency.`,
+        id: "gemm", job: "GEMM efficiency", severity: "info", title: "GEMMs run at a fraction of roof", metric: `${fmt(gf, 0)} GF/s`, where: "addmm · mm · bmm",
+        facts: [
+          ["Calls", fmt(g.reduce((a, p) => a + p.n, 0))],
+          ["Sustained", `${fmt(gf, 0)} GFLOP/s, ${Math.round((gf * 1e9 / M1PRO.flops) * 100)}% of assumed 1.5 TF`],
+          ["Best / worst", `${fmt(best.gf, 0)} / ${fmt(worst.gf, 1)} GFLOP/s`],
+          ["H100 TF32", `${fmtTime(h * 1e6)} per rank (modeled)`],
+        ],
         evidence: [`roof:${best.name}:${best.shape}`, `roof:${worst.name}:${worst.shape}`],
       }];
     },
@@ -875,10 +918,9 @@ export function definePerf() {
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
-export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalyst) {
+export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const t = perf.t!;
   stage.innerHTML = `
-  <ax-split id="pf-main" dir="row" sizes="76,24">
     <ax-split id="pf-left" dir="col" sizes="62,38">
       <ax-panel code="P1" title="Trace" sub="Timeline" id="pf-trace-panel">
         <ax-lineage slot="head" chain="torch.profiler ×4 › chrome trace › nest + self"></ax-lineage>
@@ -891,18 +933,19 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnaly
           <ax-lineage slot="head" chain="cpu_op › self = dur − children › Σ ranks"></ax-lineage>
           <ax-table id="pf-ops" class="fill"></ax-table>
         </ax-panel>
-        <ax-panel code="P3" title="Slice" sub="Inspector" foldable stacked>
-          <div id="pf-detail" class="pf-detail"></div>
-        </ax-panel>
+        <ax-panel code="P3" id="pf-side" stacked></ax-panel>
         <ax-panel code="P4" title="Roofline" sub="Measured" foldable>
           <ax-lineage slot="head" chain="input dims › 2MNK › µs"></ax-lineage>
           <pf-roof class="fill"></pf-roof>
         </ax-panel>
       </ax-split>
-    </ax-split>
-    <ax-panel code="AN" title="Analyst" sub="Findings" id="pf-an"></ax-panel>
-  </ax-split>`;
-  (stage.querySelector("#pf-an") as any).body.append(analyst);
+    </ax-split>`;
+  const detailEl = el("div", "pf-detail");
+  detailEl.id = "pf-detail";
+  const sideTabs = panelTabs(stage.querySelector<HTMLElement>("#pf-side")!, [
+    { key: "insights", label: "Insights", node: document.createElement("ax-issues"), count: true },
+    { key: "slice", label: "Slice", node: detailEl },
+  ]);
   const span = perf.span[1] - perf.span[0];
   ctx.innerHTML = "";
   for (const [k, v] of [["TRACE", `steps ${t.meta.steps[0]}–${t.meta.steps[1] - 1}`], ["SPAN", fmtTime(span)], ["SLICES", fmt(t.ranks.reduce((a, r) => a + r.threads.reduce((b, x) => b + x.slices.length, 0), 0))], ["TORCH", t.meta.torch]]) {
@@ -952,12 +995,13 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnaly
     const p = { x: rc.left + 4, y: rc.top + rc.height / 2 };
     return within(table, p) ? p : null;
   });
-  hub.addEventListener("change", () => {
-    for (const [i, tr] of Array.from(table.querySelectorAll("tbody tr")).entries()) {
-      const r = (table as any).view?.[i];
-      (tr as HTMLElement).classList.toggle("is-lit", !!r && hub.isLit(`op:${r.full}`));
-    }
-  });
+  table.decorate = (r, tr) => {
+    const id = `op:${(r as (typeof rows)[number]).full}`;
+    tr.classList.toggle("is-lit", hub.isLit(id));
+    markRow(tr, id);
+  };
+  table.redecorate();
+  hub.addEventListener("change", () => table.redecorate());
 
   const detail = stage.querySelector("#pf-detail")!;
   const showDetail = () => {
@@ -998,12 +1042,16 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnaly
       [...agg.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([n, d]) => detail.append(kvRow(n.replace("aten::", "").replace("autograd::engine::evaluate_function: ", "⟵ "), `${fmtTime(d)} · ${Math.round((d / s[1]) * 100)}%`)));
     }
   };
-  view.addEventListener("pick", showDetail);
+  view.addEventListener("pick", () => {
+    showDetail();
+    if (perf.sel) sideTabs.select("slice");
+  });
   roof.addEventListener("pick", (e) => {
     const [r, ti, i] = ((e as CustomEvent).detail as string).slice(6).split(":").map(Number);
     perf.sel = { r, t: ti, i };
     view.frameSlice(perf.sel);
     showDetail();
+    sideTabs.select("slice");
   });
   hub.addEventListener("focus", (e) => {
     const id = (e as CustomEvent<string>).detail;
@@ -1016,7 +1064,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnaly
   const first = t.ranks[0].threads[0].slices.findIndex((s) => t.names[s[3]] === "forward");
   const f = slice(0, 0, first);
   view.setView([f[0] - 2000, f[0] + 260000]);
-  analyst.submit(perfJobs(roof.pts));
+  analyzer.submit(perfJobs(roof.pts));
 }
 
 function kvRow(k: string, v: string) {

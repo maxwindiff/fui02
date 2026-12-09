@@ -1,6 +1,6 @@
 import { AxCanvas, alpha, el, fmt, setText, type Theme } from "../ax";
 import { hub, within, type Finding } from "./hub";
-import type { AxAnalyst, Job } from "./analyst";
+import { cornerMark, noteTag, panelTabs, type Analyzer, type Job } from "./issues";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];
@@ -181,6 +181,11 @@ export class HeadThumbs extends AxCanvas {
           g.lineWidth = sel ? 1.5 : 1;
           g.strokeRect(x0 - 0.5, y0 - 0.5, c - 1, c - 1);
         }
+        const mk = hub.mark(id);
+        if (mk) {
+          cornerMark(g, th, x0, y0, c - 2, mk.sev, Math.min(7, c / 4));
+          if (mk.notes.length && c > 34) noteTag(g, th, mk.notes[0], x0 + 1, y0 + c - 8, mk.sev, "left", hub.isLit(id));
+        }
       }
     }
   }
@@ -321,6 +326,8 @@ export class HeadGrid extends AxCanvas {
           g.strokeStyle = ip.head[0] === l && ip.head[1] === h ? th.accent : th.text;
           g.strokeRect(left + h * c + 0.5, top + l * c + 0.5, c - 1, c - 1);
         }
+        const mk = hub.mark(id);
+        if (mk) cornerMark(g, th, left + h * c + 0.5, top + l * c + 0.5, c - 1, mk.sev, Math.min(5, c / 3));
       }
     }
   }
@@ -378,100 +385,129 @@ function interpJobs(): Job[] {
   for (let l = 0; l < d.layers; l++) for (let h = 0; h < d.heads; h++) all.push([l, h]);
   const hid = ([l, h]: [number, number]) => `head:${l}:${h}`;
   const name = ([l, h]: [number, number]) => `L${l}H${h}`;
+  const tok = (t: string) => show(t).replace(/·/g, "");
+  const note = (xs: [number, number][], text: string) => Object.fromEntries(xs.map((x) => [hid(x), text]));
   const jobs: Job[] = [];
 
   jobs.push({
-    id: "induct", label: "Induction head scan", reads: "16 × 40 random tokens ×2 › attn to i−39", min: 1.1,
+    id: "induct", label: "induction scan",
     run: function* () {
       const heads = all.filter(([l, h]) => d.induction[l][h] > 0.4).sort((a, b) => d.induction[b[0]][b[1]] - d.induction[a[0]][a[1]]);
       yield 0.5;
       const ind = d.prompts.find((x) => x.id === "induct")!;
       const hurt = heads.filter(([l, h]) => ind.ablate[l][h] < -0.3);
       return [{
-        id: "induct", job: "induct", severity: "info", confidence: 0.9, title: `${heads.length} induction heads`, metric: `${d.induction[heads[0][0]][heads[0][1]].toFixed(2)}`,
-        detail: `${heads.slice(0, 6).map(name).join(", ")} put most of their attention on the token after the previous occurrence of the current token. On the repeated-text prompt, ablating ${hurt.length ? hurt.slice(0, 3).map(name).join(", ") : "any single one"} ${hurt.length ? "lowers" : "barely changes"} the logit difference, so the circuit is ${hurt.length > 2 ? "spread over several heads" : "redundant"}.`,
-        evidence: heads.slice(0, 8).map(hid), focus: hid(heads[0]),
+        id: "induct", job: "induction scan", severity: "info", title: `${heads.length} induction heads`, metric: d.induction[heads[0][0]][heads[0][1]].toFixed(2), where: name(heads[0]),
+        facts: [
+          ["Heads", heads.slice(0, 6).map((x) => `${name(x)} ${d.induction[x[0]][x[1]].toFixed(2)}`).join(", ")],
+          ["Score", "attention to token after previous occurrence, 16 × 40 random tokens"],
+          ["Ablation", hurt.length ? `${hurt.slice(0, 3).map(name).join(", ")} lower Δ on repeated text` : "no single head lowers Δ by > 0.3"],
+        ],
+        evidence: heads.slice(0, 8).map(hid), focus: hid(heads[0]), notes: note(heads.slice(0, 8), "IND"),
       }];
     },
   });
 
   jobs.push({
-    id: "prev", label: "Previous-token heads", reads: "attn diagonal −1 › mean over batch", min: 0.7,
+    id: "prev", label: "previous-token scan",
     run: function* () {
       const heads = all.filter(([l, h]) => d.prev_token[l][h] > 0.4).sort((a, b) => d.prev_token[b[0]][b[1]] - d.prev_token[a[0]][a[1]]);
       yield 0.6;
       if (!heads.length) return [];
       return [{
-        id: "prev", job: "prev", severity: "info", confidence: 0.88, title: "Previous-token heads feed induction", metric: d.prev_token[heads[0][0]][heads[0][1]].toFixed(2),
-        detail: `${heads.map(name).join(", ")} attend to the previous token. They sit in layers ${[...new Set(heads.map(([l]) => l))].join(", ")}, before the earliest induction heads, which matches the usual two-step induction circuit.`,
-        evidence: heads.map(hid),
+        id: "prev", job: "previous-token scan", severity: "info", title: "Previous-token heads", metric: d.prev_token[heads[0][0]][heads[0][1]].toFixed(2), where: name(heads[0]),
+        facts: [
+          ["Heads", heads.map((x) => `${name(x)} ${d.prev_token[x[0]][x[1]].toFixed(2)}`).join(", ")],
+          ["Layers", [...new Set(heads.map(([l]) => l))].join(", ")],
+          ["Earliest IND", (() => { const i = all.filter(([l, h]) => d.induction[l][h] > 0.4).sort((a, b) => a[0] - b[0])[0]; return i ? `layer ${i[0]}` : "none"; })()],
+        ],
+        evidence: heads.map(hid), notes: note(heads, "PREV"),
       }];
     },
   });
 
   jobs.push({
-    id: "dla", label: "Direct logit attribution", reads: `${p.id} › head out · LN_f · (W_U[a] − W_U[b])`, min: 1,
+    id: "dla", label: "direct logit attribution",
     run: function* () {
       const s = all.map((x) => [x, p.dla[x[0]][x[1]]] as const).sort((a, b) => b[1] - a[1]);
       yield 0.6;
       const pos = s.slice(0, 3), neg = s.slice(-2).reverse();
       const out: Finding[] = [{
-        id: "dla:pos", job: "dla", severity: "info", confidence: 0.85, title: `Heads that write ${show(p.answer).replace(/·/g, "")}`, metric: `+${pos[0][1].toFixed(2)}`,
-        detail: `On "${p.text.slice(-40)}", ${pos.map(([x, v]) => `${name(x)} +${v.toFixed(2)}`).join(", ")} push the answer over the foil directly through the unembedding. The model's logit difference is ${p.logit_diff.toFixed(2)}.`,
-        evidence: pos.map(([x]) => hid(x)), focus: hid(pos[0][0]),
+        id: "dla:pos", job: "direct logit attribution", severity: "info", title: `Heads that write ${tok(p.answer)}`, metric: `+${pos[0][1].toFixed(2)}`, where: name(pos[0][0]),
+        facts: [
+          ["Heads", pos.map(([x, v]) => `${name(x)} +${v.toFixed(2)}`).join(", ")],
+          ["Direction", `W_U[${tok(p.answer)}] − W_U[${tok(p.foil)}]`],
+          ["Logit diff", p.logit_diff.toFixed(2)],
+        ],
+        evidence: pos.map(([x]) => hid(x)), focus: hid(pos[0][0]), notes: note(pos.map(([x]) => x), "+DLA"),
       }];
       if (neg[0][1] < -0.2)
         out.push({
-          id: "dla:neg", job: "dla", severity: "warn", confidence: 0.75, title: "Heads that argue against it", metric: neg[0][1].toFixed(2),
-          detail: `${neg.map(([x, v]) => `${name(x)} ${v.toFixed(2)}`).join(", ")} write the foil, partly cancelling the heads above. Late heads with this sign often copy whatever token the earlier heads attend to.`,
-          evidence: neg.map(([x]) => hid(x)),
+          id: "dla:neg", job: "direct logit attribution", severity: "warn", title: `Heads that write ${tok(p.foil)}`, metric: neg[0][1].toFixed(2), where: name(neg[0][0]),
+          facts: [
+            ["Heads", neg.map(([x, v]) => `${name(x)} ${v.toFixed(2)}`).join(", ")],
+            ["Direction", `toward ${tok(p.foil)}`],
+          ],
+          evidence: neg.map(([x]) => hid(x)), notes: note(neg.map(([x]) => x), "−DLA"),
         });
       return out;
     },
   });
 
   jobs.push({
-    id: "ablate", label: "Mean-ablation sweep", reads: `${p.id} › 144 runs › Δ logit diff`, min: 1.3,
+    id: "ablate", label: "mean-ablation sweep",
     run: function* () {
       const s = all.map((x) => [x, p.ablate[x[0]][x[1]]] as const).sort((a, b) => a[1] - b[1]);
       for (let i = 0; i < 10; i++) yield i / 10;
       const crit = s.slice(0, 4).filter(([, v]) => v < -0.15);
-      const dlaTop = new Set(all.sort((a, b) => p.dla[b[0]][b[1]] - p.dla[a[0]][a[1]]).slice(0, 5).map(name));
+      const dlaTop = new Set([...all].sort((a, b) => p.dla[b[0]][b[1]] - p.dla[a[0]][a[1]]).slice(0, 5).map(name));
       const overlap = crit.filter(([x]) => dlaTop.has(name(x)));
       if (!crit.length) return [];
       return [{
-        id: "ablate", job: "ablate", severity: crit[0][1] < -1 ? "warn" : "info", confidence: 0.82, title: "Heads the answer depends on", metric: crit[0][1].toFixed(2),
-        detail: `Replacing ${crit.map(([x, v]) => `${name(x)} (${v.toFixed(2)})`).join(", ")} with its mean output costs the most logit difference. ${overlap.length ? `${overlap.map(([x]) => name(x)).join(", ")} also lead the direct attribution, so they act on the output directly.` : "None of them lead the direct attribution, so they act through later heads."}`,
-        evidence: crit.map(([x]) => hid(x)),
+        id: "ablate", job: "mean-ablation sweep", severity: crit[0][1] < -1 ? "warn" : "info", title: "Heads the answer depends on", metric: crit[0][1].toFixed(2), where: name(crit[0][0]),
+        facts: [
+          ["Heads", crit.map(([x, v]) => `${name(x)} ${v.toFixed(2)}`).join(", ")],
+          ["Also top DLA", overlap.length ? overlap.map(([x]) => name(x)).join(", ") : "none"],
+          ["Sweep", `144 runs, Δ logit diff, baseline ${p.logit_diff.toFixed(2)}`],
+        ],
+        evidence: crit.map(([x]) => hid(x)), notes: note(crit.map(([x]) => x), "CRIT"),
       }];
     },
   });
 
   jobs.push({
-    id: "emerge", label: "Answer emergence", reads: "logit lens › rank of answer per layer", min: 0.8,
+    id: "emerge", label: "answer emergence",
     run: function* () {
       const first10 = p.answer_rank.findIndex((r) => r < 10);
       const first1 = p.answer_rank.findIndex((r) => r === 0);
       yield 0.5;
       const last = p.answer_rank[p.answer_rank.length - 1];
       return [{
-        id: "emerge", job: "emerge", severity: last > 0 ? "warn" : "info", confidence: 0.9, title: first1 >= 0 ? `Answer appears at layer ${first1}` : "Answer never reaches top-1", metric: first10 >= 0 ? `L${first10}` : "—",
-        detail: `Read through the final norm and unembedding, ${show(p.answer).replace(/·/g, "")} enters the top 10 after layer ${first10} and ${first1 >= 0 ? `becomes the top token after layer ${first1}` : "never becomes the top token"}. ${last > 0 ? `The last layer pushes it back to rank ${last + 1}; the final output still ranks it ${p.top.findIndex(([t]) => t === p.answer) + 1}.` : ""}`,
+        id: "emerge", job: "answer emergence", severity: last > 0 ? "warn" : "info", title: first1 >= 0 ? `Answer appears at layer ${first1}` : "Answer never reaches top-1", metric: first10 >= 0 ? `L${first10}` : "—", where: tok(p.answer),
+        facts: [
+          ["Top-10 from", first10 >= 0 ? `layer ${first10}` : "never"],
+          ["Top-1 from", first1 >= 0 ? `layer ${first1}` : "never"],
+          ["Final rank", String(p.top.findIndex(([t]) => t === p.answer) + 1 || "> 10")],
+        ],
         evidence: [first10, first1].filter((x) => x >= 0).map((l) => `lens:${l}:-1`).concat(first1 >= 0 ? [`layer:${first1}`] : []),
       }];
     },
   });
 
   jobs.push({
-    id: "conf", label: "Calibration check", reads: "final softmax › top-10 › answer vs foil", min: 0.6,
+    id: "conf", label: "calibration",
     run: function* () {
       yield 0.5;
       const pa = p.top.find(([t]) => t === p.answer)?.[1] ?? 0;
       const pf = p.top.find(([t]) => t === p.foil)?.[1] ?? 0;
       if (pa > 0.3) return [];
       return [{
-        id: "conf", job: "conf", severity: "warn", confidence: 0.8, title: "Low-confidence prediction", metric: `${(pa * 100).toFixed(1)}%`,
-        detail: `The model gives ${show(p.answer).replace(/·/g, "")} ${(pa * 100).toFixed(1)}% and ${show(p.foil).replace(/·/g, "")} ${(pf * 100).toFixed(1)}%. The top ten hold ${(p.top.reduce((a, [, v]) => a + v, 0) * 100).toFixed(0)}% of the mass, so the recall is spread over many cities.`,
+        id: "conf", job: "calibration", severity: "warn", title: "Low-confidence prediction", metric: `${(pa * 100).toFixed(1)}%`, where: `tok ${p.tokens.length - 1}`,
+        facts: [
+          ["Answer", `${tok(p.answer)} ${(pa * 100).toFixed(1)}%`],
+          ["Foil", `${tok(p.foil)} ${(pf * 100).toFixed(1)}%`],
+          ["Top-10 mass", `${(p.top.reduce((a, [, v]) => a + v, 0) * 100).toFixed(0)}%`],
+        ],
         evidence: [`tok:${p.tokens.length - 1}`],
       }];
     },
@@ -492,16 +528,15 @@ export function defineInterp() {
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
-export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalyst) {
+export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = ip.d!;
   stage.innerHTML = `
-  <ax-split id="ip-main" dir="row" sizes="76,24">
     <ax-split id="ip-left" dir="col" sizes="11,52,37">
       <ax-panel code="I1" title="Prompt" sub="Tokens">
         <ax-segment slot="head" id="ip-prompt"></ax-segment>
         <div class="ip-toks" id="ip-toks"></div>
       </ax-panel>
-      <ax-split id="ip-mid" dir="row" sizes="50,30,20">
+      <ax-split id="ip-mid2" dir="row" sizes="44,28,28">
         <ax-panel code="I2" title="Logit" sub="Lens" foldable>
           <ax-lineage slot="head" chain="resid post › LN_f › W_U › top-1"></ax-lineage>
           <ip-lens class="fill"></ip-lens>
@@ -510,9 +545,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyst: AxAna
           <span slot="meta" class="t5">12 × 12 · CAUSAL</span>
           <ip-thumbs class="fill"></ip-thumbs>
         </ax-panel>
-        <ax-panel code="I4" title="Head" sub="Scores" foldable>
-          <ip-scatter class="fill"></ip-scatter>
-        </ax-panel>
+        <ax-panel code="I4" id="ip-side"></ax-panel>
       </ax-split>
       <ax-split id="ip-bot" dir="row" sizes="40,20,20,20">
         <ax-panel code="I5" title="Pattern" sub="Selected head">
@@ -528,10 +561,13 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyst: AxAna
           <ip-grid metric="induction" class="fill"></ip-grid>
         </ax-panel>
       </ax-split>
-    </ax-split>
-    <ax-panel code="AN" title="Analyst" sub="Findings" id="ip-an"></ax-panel>
-  </ax-split>`;
-  (stage.querySelector("#ip-an") as any).body.append(analyst);
+    </ax-split>`;
+  const scatter = document.createElement("ip-scatter");
+  scatter.className = "fill";
+  panelTabs(stage.querySelector<HTMLElement>("#ip-side")!, [
+    { key: "findings", label: "Findings", node: document.createElement("ax-issues"), count: true },
+    { key: "scores", label: "Head scores", node: scatter },
+  ]);
   ctx.innerHTML = "";
   for (const [k, v] of [["MODEL", "GPT-2 small"], ["PARAMS", `${fmt(d.params / 1e6, 1)}M`], ["SHAPE", `${d.layers}L · ${d.heads}H · d${d.d_model}`], ["VOCAB", fmt(d.vocab)]]) {
     const w = el("span");
@@ -581,7 +617,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyst: AxAna
 
   const run = () => {
     hub.resetFindings();
-    analyst.submit(interpJobs());
+    analyzer.submit(interpJobs());
   };
   seg.addEventListener("change", () => {
     ip.p = d.prompts.findIndex((p) => p.id === seg.value);

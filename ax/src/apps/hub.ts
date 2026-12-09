@@ -9,21 +9,35 @@
  */
 
 export type Severity = "info" | "warn" | "alert";
+export const SEV_RANK: Record<Severity, number> = { alert: 2, warn: 1, info: 0 };
 
 export interface Finding {
   id: string;
+  /** The rule that produced the finding. */
   job: string;
   title: string;
-  detail: string;
   severity: Severity;
-  confidence: number;
-  evidence: string[];
-  /** A short readout shown on the card, such as `+38 ms` or `r = 0.91`. */
+  /** The headline number, such as `+38 ms` or `r = 0.91`. */
   metric?: string;
+  /** Where the finding applies, such as `R3 · S1300-1599` or `_check_key+0x40`. */
+  where?: string;
+  /** Key-value rows shown when the finding is expanded. */
+  facts: [string, string][];
+  evidence: string[];
+  /** Short labels that views draw next to particular records, keyed by record id. */
+  notes?: Record<string, string>;
   /** The record a view should bring into sight when the finding is opened. */
   focus?: string;
   /** A step or time range the finding is about, for views that summarize a window. */
   range?: [number, number];
+  /** A label for the range, for views that annotate it. */
+  tag?: string;
+}
+
+/** The strongest finding that cites a record, and the notes findings attach to it. */
+export interface Mark {
+  sev: Severity;
+  notes: string[];
 }
 
 export type Anchor = (id: string) => { x: number; y: number } | null;
@@ -33,6 +47,7 @@ class Hub extends EventTarget {
   hover: string | null = null;
   inspect: Finding | null = null;
   findings: Finding[] = [];
+  private marks = new Map<string, Mark>();
   private anchors = new Set<Anchor>();
   private lit = new Set<string>();
   private queued = false;
@@ -81,14 +96,36 @@ class Hub extends EventTarget {
     const i = this.findings.findIndex((x) => x.id === f.id);
     if (i >= 0) this.findings[i] = f;
     else this.findings.push(f);
+    if (this.inspect?.id === f.id) this.inspect = f;
+    this.remark();
     this.dispatchEvent(new CustomEvent("finding", { detail: f }));
+    this.emit();
   }
 
   resetFindings() {
     this.findings = [];
     this.inspect = null;
+    this.remark();
     this.dispatchEvent(new Event("findings-reset"));
     this.emit();
+  }
+
+  /** The mark on a record, or null when no finding cites it. */
+  mark(id: string) {
+    return this.marks.get(id) ?? null;
+  }
+
+  private remark() {
+    this.marks.clear();
+    for (const f of this.findings) {
+      for (const id of new Set([...f.evidence, ...Object.keys(f.notes ?? {})])) {
+        let m = this.marks.get(id);
+        if (!m) this.marks.set(id, (m = { sev: f.severity, notes: [] }));
+        else if (SEV_RANK[f.severity] > SEV_RANK[m.sev]) m.sev = f.severity;
+        const n = f.notes?.[id];
+        if (n && !m.notes.includes(n)) m.notes.push(n);
+      }
+    }
   }
 
   anchor(fn: Anchor) {

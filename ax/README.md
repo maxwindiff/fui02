@@ -41,7 +41,16 @@ The backtick key opens the dev panel. `/` focuses the filter on the current page
 
 The apps share a linked data layer in `src/apps/hub.ts`. Views name records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`. Hovering or selecting a record lights it in every view that shows it.
 
-Each app also queues analyst jobs (`src/apps/analyst.ts`). A job is a generator over the app's data. It reports progress as it runs and returns findings that cite their evidence records. The analyst rail lists the jobs and their findings. Hovering a finding draws leader lines from its card to every place the views show its evidence, and clicking it pins the lines and selects the evidence. Train reruns its jobs every 250 steps of the replay, so its findings change as the run progresses.
+Each app also runs rules over its data (`src/apps/issues.ts`). A rule is a generator that returns findings. Each finding has a severity, a title, a headline number, a location, a few key-value facts, and the records it cites as evidence. Findings can also attach short notes to particular records, such as `LATE +48 ms` on a trace slice or `FNV PRIME` on an instruction.
+
+The views draw these results where the data is:
+  - Train shades flagged step ranges on the loss plot and outlines them in the rank heatmap.
+  - Perf underlines cited slices and tags them in the trace, and flags rows in the op table.
+  - Interp marks cited heads in the attention, attribution, ablation and induction grids.
+  - Binary puts notes in the listing and the CFG, and tags functions in the function list.
+  - Sim flags episodes in the table and tags boxes in the scene.
+
+Each app also lists its findings in a tab of one of its panels: Alerts in Train, Insights in Perf, Findings in Interp, Bookmarks in Binary and Issues in Sim. Hovering a row lights its evidence and draws leader lines to it. Clicking a row pins it, selects the evidence and expands the row to its facts, and the arrow keys then move the pin. Train reruns its rules every 250 steps of the replay, so its findings change as the run progresses.
 
 Panels with `foldable` collapse to their header, and `ax-split` panes resize by dragging the gutters. A double-click on a gutter restores the default sizes. An `ax-lineage` strip in a panel header shows how the panel's data was produced.
 

@@ -1,15 +1,15 @@
 import { defineAll, el, onData, setText } from "../ax";
 import "./apps.css";
-import { AxAnalyst } from "./analyst";
 import { hub } from "./hub";
+import { Analyzer, AxIssues } from "./issues";
 import { AxLinks } from "./links";
 import { AxLineage, AxSplit } from "./split";
 
 defineAll();
-for (const [n, c] of [["ax-analyst", AxAnalyst], ["ax-links", AxLinks], ["ax-split", AxSplit], ["ax-lineage", AxLineage]] as [string, CustomElementConstructor][])
+for (const [n, c] of [["ax-issues", AxIssues], ["ax-links", AxLinks], ["ax-split", AxSplit], ["ax-lineage", AxLineage]] as [string, CustomElementConstructor][])
   if (!customElements.get(n)) customElements.define(n, c);
 
-type Mount = (stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalyst) => (() => void) | void;
+type Mount = (stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) => (() => void) | void;
 
 const APPS: Record<string, () => Promise<Mount>> = {
   train: async () => {
@@ -49,23 +49,25 @@ const ctx = document.getElementById("ctx")!;
 const tabs = document.getElementById("apps") as HTMLElement & { value: string };
 const links = document.getElementById("links") as AxLinks;
 let unmount: (() => void) | void;
-let analyst: AxAnalyst;
+let analyzer: Analyzer | undefined;
 let token = 0;
 
 async function open(name: string) {
   if (!APPS[name]) name = "train";
   const my = ++token;
   unmount?.();
+  analyzer?.stop();
+  analyzer = undefined;
   hub.resetFindings();
   hub.clear();
   stage.replaceChildren(el("div", "t5", "LOADING"));
   ctx.replaceChildren();
   const mount = await APPS[name]();
   if (my !== token) return;
-  analyst = new AxAnalyst();
-  links.source = (id) => analyst.cardPoint(id);
+  analyzer = new Analyzer();
+  links.source = (id) => stage.querySelector<AxIssues>("ax-issues")?.rowPoint(id) ?? null;
   stage.replaceChildren();
-  unmount = mount(stage, ctx, analyst);
+  unmount = mount(stage, ctx, analyzer);
   tabs.value = name;
   if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
 }
@@ -85,9 +87,10 @@ const right = document.getElementById("status-right")!;
 const pretty = (id: string) => (id.startsWith("ins:") ? `ins:${Number(id.slice(4)).toString(16)}` : id);
 onData(() => {
   setText(sel, hub.selection.size ? `SEL ${[...hub.selection].slice(0, 4).map(pretty).join("  ")}${hub.selection.size > 4 ? ` +${hub.selection.size - 4}` : ""}` : hub.hover ? `HOVER ${pretty(hub.hover)}` : "SEL —");
-  const busy = analyst?.busy;
+  const busy = analyzer?.busy;
   an.classList.toggle("is-busy", !!busy);
-  setText(an, `ANALYST ${busy ? "RUNNING" : "IDLE"} · ${hub.findings.length} FINDINGS`);
+  const n = (s: string) => hub.findings.filter((f) => f.severity === s).length;
+  setText(an, `${analyzer?.rules.size ?? 0} RULES${busy ? " · SCANNING" : ""} · ${n("alert")} ALERT · ${n("warn")} WARN · ${n("info")} NOTE`);
   setText(right, hub.inspect ? `OPEN ${hub.inspect.id.toUpperCase()} · ${hub.inspect.evidence.length} REFS` : "");
 });
 

@@ -1,6 +1,6 @@
 import { AxCanvas, alpha, el, fmt, type Theme } from "../ax";
 import { hub, within, type Finding } from "./hub";
-import type { AxAnalyst, Job } from "./analyst";
+import { noteTag, panelTabs, sevTone, type Analyzer, type Job } from "./issues";
 
 interface Ins { a: number; b: string; m: string; o: string; c: string; l: number | null; ref?: string; t?: number }
 interface Block { id: number; start: number; end: number; n: number; succ: [number, string][] }
@@ -124,6 +124,8 @@ export class Listing extends AxCanvas {
         const f = ln.fn!;
         this.label(`${ln.head}`, 48, y, hub.isLit(`fn:${ln.head}`) ? th.accent : th.s2, 8.5, "left", 1, true, 700);
         this.label(`${hx(f.start)} · ${f.insns.length} INS · ${f.blocks.length} BLK · ${f.end - f.start} B`, 170, y, alpha(th.text, 0.45), 7.5);
+        const fm = hub.mark(`fn:${ln.head}`);
+        if (fm?.notes.length) noteTag(g, th, fm.notes.join(" "), this.w - 34, y, fm.sev, "right");
         continue;
       }
       const ins = ln.ins!;
@@ -134,9 +136,9 @@ export class Listing extends AxCanvas {
         g.fillStyle = alpha(sel ? th.accent : th.text, sel ? 0.16 : 0.07);
         g.fillRect(36, y - ROW / 2, this.w, ROW);
       }
-      const ev = hub.inspect?.evidence.includes(`ins:${ins.a}`);
-      if (ev) {
-        g.fillStyle = hub.inspect!.severity === "alert" ? th.alert : th.warn;
+      const mk = hub.mark(`ins:${ins.a}`);
+      if (mk) {
+        g.fillStyle = alpha(sevTone(th, mk.sev), hub.inspect?.evidence.includes(`ins:${ins.a}`) ? 1 : 0.55);
         g.fillRect(36, y - ROW / 2 + 1, 2, ROW - 2);
       }
       this.label(hx(ins.a), 44, y, alpha(th.text, 0.4), 8);
@@ -149,6 +151,7 @@ export class Listing extends AxCanvas {
         this.label(`; ${txt}`, 390, y, ins.ref?.startsWith("_") ? th.s2 : alpha(th.s3, 0.65), 8);
       }
       if (ins.l) this.label(`:${ins.l}`, this.w - 6, y, alpha(th.text, hoverLine === ins.l ? 0.9 : 0.3), 7.5, "right");
+      if (mk?.notes.length) noteTag(g, th, mk.notes.join(" "), this.w - 34, y, mk.sev, "right", lit);
     }
     const f = bin.d.functions.find((x) => x.name === bin.fn);
     let lane = 0;
@@ -347,9 +350,11 @@ export class CfgView extends AxCanvas {
       const ins = f.insns.filter((i) => i.a >= n.b.start && i.a < n.b.end);
       const sel = bin.ins >= n.b.start && bin.ins < n.b.end;
       const ev = ins.some((i) => hub.inspect?.evidence.includes(`ins:${i.a}`));
+      const marks = ins.map((i) => hub.mark(`ins:${i.a}`)).filter((m) => m != null);
+      const top = marks.sort((a, b) => (b.sev === "alert" ? 2 : b.sev === "warn" ? 1 : 0) - (a.sev === "alert" ? 2 : a.sev === "warn" ? 1 : 0))[0];
       g.fillStyle = alpha(th.panel, 0.95);
       g.fillRect(n.x - n.w / 2, n.y, n.w, n.h);
-      g.strokeStyle = sel ? th.accent : ev ? th.warn : alpha(th.line, 1);
+      g.strokeStyle = sel ? th.accent : ev && top ? sevTone(th, top.sev) : top ? alpha(sevTone(th, top.sev), 0.5) : alpha(th.line, 1);
       g.lineWidth = sel || ev ? 1.5 : 1;
       g.strokeRect(n.x - n.w / 2 + 0.5, n.y + 0.5, n.w - 1, n.h - 1);
       g.fillStyle = alpha(sel ? th.accent : th.band, sel ? 0.25 : 0.8);
@@ -371,6 +376,8 @@ export class CfgView extends AxCanvas {
         g.restore();
       });
       if (n.b.n > 8) this.label(`+${n.b.n - 8}`, n.x - n.w / 2 + 4, n.y + n.h - 5, alpha(th.text, 0.4), 7);
+      const tags = [...new Set(marks.flatMap((m) => m.notes))];
+      if (top && tags.length) noteTag(g, th, tags.slice(0, 2).join(" ") + (tags.length > 2 ? ` +${tags.length - 2}` : ""), n.x + n.w / 2, n.y - 6, top.sev, "right", ev);
     }
     g.restore();
     this.label(`${f.name}  ${f.blocks.length} BLOCKS · ${f.blocks.reduce((a, b) => a + b.succ.length, 0)} EDGES · ${back.size} BACK`, 4, 6, alpha(th.text, 0.5), 7.5);
@@ -461,9 +468,10 @@ export class HexView extends AxCanvas {
 
 /* analyst --------------------------------------------------------------------------------------------------- */
 
-const MAGIC: Record<number, string> = {
-  0x811c9dc5: "FNV-1a 32-bit offset basis", 0x01000193: "FNV-1a 32-bit prime", 0x7f4a7c15: "low half of the golden-ratio constant 0x9e3779b97f4a7c15",
-  0x01010101: "byte-broadcast multiplier", 0x9e3779b9: "golden-ratio constant (TEA, hash mixing)",
+const MAGIC: Record<number, [string, string]> = {
+  0x811c9dc5: ["FNV-1a 32-bit offset basis", "FNV OFFSET"], 0x01000193: ["FNV-1a 32-bit prime", "FNV PRIME"],
+  0x7f4a7c15: ["low half of golden-ratio 0x9e3779b97f4a7c15", "GOLDEN LO"], 0x01010101: ["byte-broadcast multiplier", "BYTE BCAST"],
+  0x9e3779b9: ["golden-ratio constant (TEA, hash mixing)", "GOLDEN"],
 };
 
 function imm32(f: Fn) {
@@ -485,19 +493,22 @@ function binJobs(): Job[] {
   const d = bin.d!;
   const jobs: Job[] = [];
   const F = (n: string) => d.functions.find((f) => f.name === n);
+  const off = (f: Fn, a: number) => `${f.name}+0x${(a - f.start).toString(16)}`;
 
   jobs.push({
-    id: "magic", label: "Constant recognition", reads: "mov/movk pairs › imm32 › known table", min: 1,
+    id: "magic", label: "constant recognition",
     run: function* () {
       const out: Finding[] = [];
       for (const [k, f] of d.functions.entries()) {
         for (const c of imm32(f)) {
-          const what = MAGIC[c.v];
-          if (!what) continue;
+          const m = MAGIC[c.v];
+          if (!m) continue;
+          const fnv = m[0].startsWith("FNV");
           out.push({
-            id: `magic:${c.a}`, job: "magic", severity: "info", confidence: 0.9, title: `${f.name} uses ${what.split(" ")[0]}`, metric: `0x${c.v.toString(16)}`,
-            detail: `${hx(c.a)} loads 0x${c.v.toString(16).padStart(8, "0")} into ${c.reg}, the ${what}. ${what.startsWith("FNV") ? `${f.name} is likely an FNV-1a hash.` : ""}`,
+            id: `magic:${c.a}`, job: "constant recognition", severity: "info", title: `${m[0].split(" ").slice(0, 2).join(" ")} constant`, metric: `0x${c.v.toString(16)}`, where: off(f, c.a),
+            facts: [["Value", `0x${c.v.toString(16).padStart(8, "0")} → ${c.reg}`], ["Known as", m[0]], ["Address", hx(c.a)]],
             evidence: [`ins:${c.a}`, `fn:${f.name}`], focus: `ins:${c.a}`,
+            notes: { [`ins:${c.a}`]: m[1], ...(fnv ? { [`fn:${f.name}`]: "FNV-1A" } : {}) },
           });
         }
         yield (k + 1) / d.functions.length;
@@ -507,7 +518,7 @@ function binJobs(): Job[] {
   });
 
   jobs.push({
-    id: "vm", label: "Dispatch loop detection", reads: "CFG › back edges › compare fan-out › data refs", min: 1.2,
+    id: "vm", label: "dispatch loop detection",
     run: function* () {
       const out: Finding[] = [];
       for (const [k, f] of d.functions.entries()) {
@@ -522,10 +533,24 @@ function binJobs(): Job[] {
         const data = f.insns.filter((i) => i.ref && /^_[A-Z]/.test(i.ref));
         if (new Set(vals).size >= 4 && backs.length && data.length) {
           const loads = f.insns.filter((i) => i.m === "ldrb");
+          const ops = [...new Set(vals)].sort((a, b) => a - b);
+          const opCmps = cmps.filter((i) => i.o.startsWith(reg + ","));
           out.push({
-            id: `vm:${f.name}`, job: "vm", severity: "warn", confidence: 0.8, title: `${f.name} is a bytecode interpreter`, metric: `${new Set(vals).size + 1} OPS`,
-            detail: `A loop reads bytes from ${data[0].ref} with ldrb and compares ${reg} against ${[...new Set(vals)].sort((a, b) => a - b).join(", ")}, with ${backs.length} back edges into the dispatch block. Each compare arm is an opcode handler. Decoding ${data[0].ref} gives the program the key check runs.`,
+            id: `vm:${f.name}`, job: "dispatch loop detection", severity: "warn", title: "Bytecode interpreter", metric: `${ops.length + 1} OPS`, where: f.name,
+            facts: [
+              ["Fetch", `ldrb from ${data[0].ref}`],
+              ["Opcode reg", `${reg} vs ${ops.join(", ")}`],
+              ["Back edges", `${backs.length} into the dispatch block`],
+              ["Program", data[0].ref!],
+            ],
             evidence: [`fn:${f.name}`, ...data.map((i) => `ins:${i.a}`), ...loads.slice(0, 2).map((i) => `ins:${i.a}`), ...backs.map((i) => `ins:${i.a}`)], focus: `ins:${loads[0]?.a ?? f.start}`,
+            notes: {
+              [`fn:${f.name}`]: "VM",
+              ...Object.fromEntries(data.map((i) => [`ins:${i.a}`, "BYTECODE"])),
+              ...Object.fromEntries(loads.slice(0, 2).map((i) => [`ins:${i.a}`, "FETCH"])),
+              ...Object.fromEntries(opCmps.map((i) => [`ins:${i.a}`, `OP ${Number(i.o.split("#")[1])}`])),
+              ...Object.fromEntries(backs.map((i) => [`ins:${i.a}`, "DISPATCH"])),
+            },
           });
         }
         yield (k + 1) / d.functions.length;
@@ -535,7 +560,7 @@ function binJobs(): Job[] {
   });
 
   jobs.push({
-    id: "format", label: "Input format inference", reads: "strlen › cmp imm › loop stride › char tests", min: 1,
+    id: "format", label: "input format inference",
     run: function* () {
       const out: Finding[] = [];
       const ck = F("_check_key");
@@ -545,9 +570,14 @@ function binJobs(): Job[] {
         const dash = ck.insns.find((i) => i.m === "cmp" && /#0x2d$/.test(i.o));
         if (len && dash)
           out.push({
-            id: "format:key", job: "format", severity: "info", confidence: 0.85, title: "Key is 19 chars with dashes", metric: "4×4",
-            detail: `_check_key compares strlen to 19 at ${hx(len.a)} and tests for '-' (0x2d) at ${hx(dash.a)}. With four calls to _parse_group, the expected format is XXXX-XXXX-XXXX-XXXX.`,
+            id: "format:key", job: "input format inference", severity: "info", title: "Key format XXXX-XXXX-XXXX-XXXX", metric: "19 CH", where: "_check_key",
+            facts: [
+              ["Length", `strlen == 19 at ${hx(len.a)}`],
+              ["Separator", `'-' (0x2d) at ${hx(dash.a)}`],
+              ["Groups", "4 calls to _parse_group"],
+            ],
             evidence: [`ins:${len.a}`, `ins:${dash.a}`, "fn:_parse_group"], focus: `ins:${len.a}`,
+            notes: { [`ins:${len.a}`]: "LEN 19", [`ins:${dash.a}`]: "'-'", "fn:_check_key": "KEY CHECK" },
           });
       }
       const pg = F("_parse_group");
@@ -556,9 +586,15 @@ function binJobs(): Job[] {
         const b36 = has(0x24), z = has(0x30) ?? has(0x2f), A = has(0x41) ?? has(0x37) ?? has(0x40);
         if (b36)
           out.push({
-            id: "format:b36", job: "format", severity: "info", confidence: 0.75, title: "Groups are base-36 numbers", metric: "×36",
-            detail: `_parse_group multiplies the accumulator by 36 (0x24)${z ? ` and offsets digits by '0'` : ""}${A ? " and letters by 'A'" : ""}, so each four-character group is a base-36 number from 0 to 1,679,615.`,
+            id: "format:b36", job: "input format inference", severity: "info", title: "Groups parse as base 36", metric: "×36", where: "_parse_group",
+            facts: [
+              ["Radix", "acc × 36 (0x24)"],
+              ["Digits", z ? "c − '0'" : "not found"],
+              ["Letters", A ? "c − 'A' + 10" : "not found"],
+              ["Range", "0 to 1,679,615 per group"],
+            ],
             evidence: [b36, z, A].filter(Boolean).map((i) => `ins:${i!.a}`), focus: `ins:${b36.a}`,
+            notes: { [`ins:${b36.a}`]: "×36", ...(z ? { [`ins:${z.a}`]: "'0'" } : {}), ...(A ? { [`ins:${A.a}`]: "'A'" } : {}), "fn:_parse_group": "BASE36" },
           });
       }
       return out;
@@ -566,7 +602,7 @@ function binJobs(): Job[] {
   });
 
   jobs.push({
-    id: "paths", label: "Exit path mapping", reads: "main › string xrefs › w0 before ret", min: 1,
+    id: "paths", label: "exit path mapping",
     run: function* () {
       const m = F("_main")!;
       const pairs: { s: string; code: number; a: number; s0: number }[] = [];
@@ -581,36 +617,42 @@ function binJobs(): Job[] {
       yield 0.6;
       if (!pairs.length) return [];
       return [{
-        id: "paths", job: "paths", severity: "info", confidence: 0.9, title: `${pairs.length} error exits in main`, metric: pairs.map((p) => p.code).join("/"),
-        detail: pairs.map((p) => `${p.code}: "${p.s}"`).join(" · ") + `. The exit codes follow check_key's return value: 1 for the format, 2 for the checksum, then the expiry year.`,
+        id: "paths", job: "exit path mapping", severity: "info", title: `${pairs.length} error exits`, metric: pairs.map((p) => p.code).join("/"), where: "_main",
+        facts: pairs.map((p) => [`exit ${p.code}`, `"${p.s}"`] as [string, string]),
         evidence: pairs.flatMap((p) => [`ins:${p.s0}`, `ins:${p.a}`]), focus: `ins:${pairs[0].s0}`,
+        notes: Object.fromEntries(pairs.map((p) => [`ins:${p.a}`, `EXIT ${p.code}`])),
       }];
     },
   });
 
   jobs.push({
-    id: "harden", label: "Hardening audit", reads: "imports › ___stack_chk_fail › callers", min: 0.7,
+    id: "harden", label: "hardening audit",
     run: function* () {
       const callers = d.xrefs.filter((x) => x.to === "___stack_chk_fail");
       yield 0.5;
       return [{
-        id: "harden", job: "harden", severity: "info", confidence: 0.7, title: `Stack canary in ${callers.length} function${callers.length === 1 ? "" : "s"}`, metric: `${callers.length}/${d.functions.length}`,
-        detail: `${callers.map((c) => c.fn).join(", ")} loads ___stack_chk_guard on entry and calls ___stack_chk_fail on mismatch. The default -fstack-protector adds the check only to functions with arrays on the stack, which here is the four-group key buffer.`,
+        id: "harden", job: "hardening audit", severity: "info", title: `Stack canary in ${callers.length} function${callers.length === 1 ? "" : "s"}`, metric: `${callers.length}/${d.functions.length}`, where: callers.map((c) => c.fn).join(" "),
+        facts: [
+          ["Functions", callers.map((c) => c.fn).join(", ")],
+          ["Check", "___stack_chk_guard on entry, ___stack_chk_fail on mismatch"],
+          ["Policy", "-fstack-protector, functions with stack arrays"],
+        ],
         evidence: callers.map((c) => `ins:${c.from}`).concat(callers.map((c) => `fn:${c.fn}`)),
+        notes: Object.fromEntries(callers.map((c) => [`ins:${c.from}`, "CANARY"])),
       }];
     },
   });
 
   jobs.push({
-    id: "unroll", label: "Compiler transforms", reads: "loops in source › blocks in CFG", min: 0.8,
+    id: "unroll", label: "compiler transforms",
     run: function* () {
       const flat = d.functions.filter((f) => f.blocks.length === 1 && f.insns.length > 20);
       yield 0.5;
       if (!flat.length) return [];
       return [{
-        id: "unroll", job: "unroll", severity: "info", confidence: 0.7, title: "Loops unrolled by -O2", metric: `${flat.length} FN`,
-        detail: `${flat.map((f) => `${f.name} (${f.insns.length} ins)`).join(", ")} contain loops in the source but compile to a single block, so the compiler fully unrolled them. Their trip counts are constant after inlining the call-site arguments.`,
-        evidence: flat.map((f) => `fn:${f.name}`),
+        id: "unroll", job: "compiler transforms", severity: "info", title: "Loops unrolled by -O2", metric: `${flat.length} FN`, where: flat.map((f) => f.name).join(" "),
+        facts: flat.map((f) => [f.name, `${f.insns.length} ins in 1 block, loop in source`] as [string, string]),
+        evidence: flat.map((f) => `fn:${f.name}`), notes: Object.fromEntries(flat.map((f) => [`fn:${f.name}`, "UNROLLED"])),
       }];
     },
   });
@@ -637,10 +679,10 @@ export function defineBinary() {
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
-export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalyst) {
+export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = bin.d!;
   stage.innerHTML = `
-  <ax-split id="re-main" dir="row" sizes="15,61,24">
+  <ax-split id="re-root" dir="row" sizes="17,83">
     <ax-split id="re-side" dir="col" sizes="45,35,20">
       <ax-panel code="B1" title="Functions" foldable><div class="re-list" id="re-fns"></div></ax-panel>
       <ax-panel code="B2" title="Strings" foldable><div class="re-list" id="re-strs"></div></ax-panel>
@@ -657,16 +699,20 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyst: AxAna
         </ax-panel>
       </ax-split>
       <ax-split id="re-bot" dir="row" sizes="50,50">
-        <ax-panel code="B6" title="Hex" foldable><re-hex class="fill"></re-hex></ax-panel>
+        <ax-panel code="B6" id="re-tabs"></ax-panel>
         <ax-panel code="B7" title="Source" sub="Debug info" foldable>
           <ax-lineage slot="head" chain="DWARF line table › target.c"></ax-lineage>
           <div class="re-src" id="re-src"></div>
         </ax-panel>
       </ax-split>
     </ax-split>
-    <ax-panel code="AN" title="Analyst" sub="Findings" id="re-an"></ax-panel>
   </ax-split>`;
-  (stage.querySelector("#re-an") as any).body.append(analyst);
+  const hex = document.createElement("re-hex");
+  hex.className = "fill";
+  panelTabs(stage.querySelector<HTMLElement>("#re-tabs")!, [
+    { key: "bookmarks", label: "Bookmarks", node: document.createElement("ax-issues"), count: true },
+    { key: "hex", label: "Hex", node: hex },
+  ]);
   ctx.innerHTML = "";
   for (const [k, v] of [["FILE", d.file], ["FORMAT", d.format], ["SIZE", `${fmt(d.size)} B`], ["BUILD", d.flags]]) {
     const w = el("span");
@@ -728,7 +774,15 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyst: AxAna
       r.classList.toggle("is-sel", ins?.l === l);
       r.classList.toggle("is-lit", hub.isLit(`line:${l}`) || hub.hover === `line:${l}`);
     }
-    for (const r of stage.querySelectorAll<HTMLElement>(".re-row")) r.classList.toggle("is-lit", hub.isLit(r.dataset.id!) || r.dataset.id === `fn:${bin.fn}`);
+    for (const r of stage.querySelectorAll<HTMLElement>(".re-row")) {
+      r.classList.toggle("is-lit", hub.isLit(r.dataset.id!) || r.dataset.id === `fn:${bin.fn}`);
+      const mk = hub.mark(r.dataset.id!);
+      if (mk) r.dataset.sev = mk.sev;
+      else delete r.dataset.sev;
+      const n = r.querySelector<HTMLElement>(".re-row__n")!;
+      if (mk?.notes.length) n.dataset.note = mk.notes.join(" ");
+      else delete n.dataset.note;
+    }
   };
   document.addEventListener("re-sel", () => {
     sync();
@@ -759,5 +813,5 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyst: AxAna
     return null;
   });
   select(d.entry);
-  analyst.submit(binJobs());
+  analyzer.submit(binJobs());
 }

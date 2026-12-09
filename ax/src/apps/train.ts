@@ -1,6 +1,6 @@
 import { AxCanvas, alpha, el, fmt, onData, setText, store, type Theme } from "../ax";
 import { hub, within, type Finding } from "./hub";
-import type { AxAnalyst, Job } from "./analyst";
+import { cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "./issues";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -171,6 +171,18 @@ export class TrainLoss extends AxCanvas {
       const x = this.x(e.step);
       this.hair(x, B.loss[0], x, B.lr[1], th.s3, 0.35, [1, 2]);
       this.label("CKPT", x + 3, B.loss[0] + 6, alpha(th.s3, 0.6), 7);
+    }
+
+    for (const f of hub.findings) {
+      if (!f.range || !f.tag || f.range[0] > cur) continue;
+      const tone = sevTone(th, f.severity);
+      const open = hub.inspect?.id === f.id;
+      const x0 = this.x(f.range[0]), x1 = Math.max(x0 + 2, this.x(Math.min(f.range[1], cur)));
+      g.fillStyle = alpha(tone, open ? 0.12 : 0.05);
+      g.fillRect(x0, B.loss[0], x1 - x0, B.lr[1] - B.loss[0]);
+      g.fillStyle = alpha(tone, open ? 1 : 0.75);
+      g.fillRect(x0, B.loss[0], x1 - x0, 2);
+      noteTag(g, th, f.tag, x0, B.loss[0] + 17, f.severity, "left", open);
     }
 
     if (run.fit && cur > 600) {
@@ -476,6 +488,18 @@ export class RankHeat extends AxCanvas {
         g.strokeRect(this.pad.l - 0.5, y0 + 0.5, W + 1, rh - 1);
       }
     }
+    for (const f of hub.findings) {
+      if (!f.range || f.range[0] > run.cursor) continue;
+      const open = hub.inspect?.id === f.id;
+      for (const id of f.evidence) {
+        if (!id.startsWith("rank:")) continue;
+        const y0 = this.pad.t + Number(id.slice(5)) * rh;
+        const x0 = this.x(f.range[0]), x1 = Math.max(x0 + 3, this.x(Math.min(f.range[1], run.cursor)));
+        g.strokeStyle = alpha(sevTone(th, f.severity), open ? 1 : 0.7);
+        g.lineWidth = open ? 1.5 : 1;
+        g.strokeRect(x0 - 0.5, y0 + 0.5, x1 - x0 + 1, rh - 1);
+      }
+    }
     for (let s = 0; s < d.meta.steps; s += 500) this.label(String(s), this.x(s), this.h - 5, alpha(th.text, 0.4), 7.5, "center");
     const cx = this.x(run.cursor);
     this.hair(cx, this.pad.t, cx, this.h - this.pad.b, th.accent, 0.9);
@@ -664,6 +688,8 @@ export class LayerHeat extends AxCanvas {
         g.strokeStyle = th.accent;
         g.strokeRect(this.pad.l - 0.5, y + 0.5, W + 1, rh - 1);
       }
+      const mk = hub.mark(`layer:${name}`);
+      if (mk?.notes.length) noteTag(g, th, mk.notes.join(" "), this.pad.l + nCols * cw - 3, y + rh / 2, mk.sev, "right", lit);
     });
     for (let s = 0; s < d.meta.steps; s += 500) {
       const c = m.steps.findIndex((x) => x >= s);
@@ -717,6 +743,8 @@ export class HeadEntropy extends AxCanvas {
           g.strokeStyle = th.text;
           g.strokeRect(x + 0.5, y + 0.5, c - 1, c - 1);
         }
+        const mk = hub.mark(`head:${l}:${h}`);
+        if (mk) cornerMark(g, th, x + 1, y + 1, c - 2, mk.sev, Math.min(6, c / 3));
         if (c > 18) this.label(ent[l][h].toFixed(1), x + c / 2, y + c / 2, sharp > 0.55 ? th.void : alpha(th.text, 0.6), 7, "center");
       }
     }
@@ -733,7 +761,7 @@ export function trainJobs(): Job[] {
   const jobs: Job[] = [];
 
   jobs.push({
-    id: "skew", label: "Rank skew scan", reads: `step log ×${W} › phase split › MAD z`, min: 1.1,
+    id: "skew", label: "rank skew",
     run: function* () {
       const out: Finding[] = [];
       const win = 50;
@@ -760,10 +788,14 @@ export function trainJobs(): Job[] {
         for (let i = 0; i < W; i++) if (i !== f.r) ids.push(`phase:${i}:ar`);
         for (let s = f.a; s < f.b; s += 100) ids.push(`rs:${f.r}:${s}`);
         out.push({
-          id: `skew:${f.r}:${f.a}`, job: "skew", severity: "alert", confidence: Math.min(0.97, 0.7 + n * 0.04),
-          title: `Rank ${f.r} data stall`, metric: `+${fmt(dm - om, 1)} ms`,
-          detail: `Steps ${f.a}–${f.b - 1}: rank ${f.r} spends ${fmt(dm, 1)} ms per step loading data against ${fmt(om, 2)} ms on the other ranks. They wait for it in all-reduce, ${fmt(wm, 1)} ms per step.`,
-          evidence: ids, focus: `rank:${f.r}`, range: [f.a, f.b - 1],
+          id: `skew:${f.r}:${f.a}`, job: "rank skew", severity: "alert",
+          title: `Rank ${f.r} data stall`, metric: `+${fmt(dm - om, 1)} ms`, where: `R${f.r} · S${f.a}–${f.b - 1}`,
+          facts: [
+            ["Data load", `${fmt(dm, 1)} ms/step, others ${fmt(om, 2)} ms`],
+            ["Peer wait", `${fmt(wm, 1)} ms/step in all-reduce`],
+            ["Steps", `${f.a}–${f.b - 1} (${f.b - f.a})`],
+          ],
+          evidence: ids, focus: `rank:${f.r}`, range: [f.a, f.b - 1], tag: `R${f.r} DATA STALL`, notes: { [`rank:${f.r}`]: "STALL" },
         });
       }
       return out;
@@ -771,7 +803,7 @@ export function trainJobs(): Job[] {
   });
 
   jobs.push({
-    id: "spike", label: "Loss spike detector", reads: `loss ×${W} › EWMA residual › robust z`, min: 0.9,
+    id: "spike", label: "loss spike",
     run: function* () {
       const out: Finding[] = [];
       for (let r = 0; r < W; r++) {
@@ -781,11 +813,16 @@ export function trainJobs(): Job[] {
           const resid = L[s] - ref;
           if (resid > 1.0) {
             const g = d.ranks[r].gnorm[s];
+            const peer = Math.max(...d.ranks.filter((_, i) => i !== r).map((k) => k.loss[s] - ref));
             out.push({
-              id: `spike:${r}:${s}`, job: "spike", severity: "warn", confidence: Math.min(0.95, 0.6 + resid / 6),
-              title: `Loss spike on rank ${r}`, metric: `${L[s].toFixed(2)}`,
-              detail: `Step ${s}: rank ${r} loss ${L[s].toFixed(3)} against a running mean of ${ref.toFixed(3)}. The other ranks stayed flat, which points at the batch rather than the model. Grad norm ${g.toFixed(1)} was clipped to 1.0, so the update stayed bounded.`,
-              evidence: [`step:${s}`, `gnorm:${s}`, `rank:${r}`, `rs:${r}:${s}`], focus: `step:${s}`,
+              id: `spike:${r}:${s}`, job: "loss spike", severity: "warn",
+              title: `Loss spike on rank ${r}`, metric: L[s].toFixed(2), where: `R${r} · S${s}`,
+              facts: [
+                ["Loss", `${L[s].toFixed(3)}, running mean ${ref.toFixed(3)}`],
+                ["Other ranks", `max ${peer >= 0 ? "+" : ""}${peer.toFixed(3)} from mean`],
+                ["Grad norm", `${g.toFixed(1)}, clipped to 1.0`],
+              ],
+              evidence: [`step:${s}`, `gnorm:${s}`, `rank:${r}`, `rs:${r}:${s}`], focus: `step:${s}`, range: [s, s], tag: `R${r} SPIKE`,
             });
           }
           if (s % 200 === 0) yield (r + s / cur) / W;
@@ -796,7 +833,7 @@ export function trainJobs(): Job[] {
   });
 
   jobs.push({
-    id: "clip", label: "Clip rate", reads: "grad norm › threshold 1.0 › window 100", min: 0.6,
+    id: "clip", label: "clip rate",
     run: function* () {
       const g = d.ranks[0].gnorm;
       const win = 100;
@@ -809,15 +846,19 @@ export function trainJobs(): Job[] {
       const total = g.slice(0, cur + 1).filter((v) => v > 1).length;
       if (cur < 300) return [];
       return [{
-        id: "clip", job: "clip", severity: "info", confidence: 0.9, title: "Clipping ends early", metric: `${fmt((total / (cur + 1)) * 100, 1)}%`,
-        detail: `${total} of ${cur + 1} steps exceeded the clip norm. ${last > 0 ? `Clipping was frequent until step ${last}; after that the gradient norm stays under 1.0.` : "Clipping never exceeded a quarter of a window."}`,
+        id: "clip", job: "clip rate", severity: "info", title: "Clipping ends early", metric: `${fmt((total / (cur + 1)) * 100, 1)}%`, where: last > 0 ? `S0–${last}` : "",
+        facts: [
+          ["Clipped", `${total} of ${cur + 1} steps`],
+          ["Frequent until", last > 0 ? `S${last} (>25% of 100-step window)` : "never"],
+          ["Threshold", "grad norm 1.0"],
+        ],
         evidence: [`gnorm:${Math.max(0, last - 50)}`, `step:${Math.max(0, last)}`],
       }];
     },
   });
 
   jobs.push({
-    id: "fit", label: "Loss forecast fit", reads: "loss mean › EWMA › power law a+b·s^-c", min: 1.2,
+    id: "fit", label: "loss forecast",
     run: function* () {
       if (cur < 400) return [];
       const from = d.meta.warmup + 50;
@@ -842,32 +883,42 @@ export function trainJobs(): Job[] {
       const proj = best.a + best.b * Math.pow(end, -best.c);
       const dbl = best.a + best.b * Math.pow(end * 2, -best.c);
       return [{
-        id: "fit", job: "fit", severity: "info", confidence: Math.max(0.4, Math.min(0.92, 1 - sd)), title: "Projected final loss", metric: proj.toFixed(3),
-        detail: `A power-law fit over steps ${from}–${cur} puts the loss at ${proj.toFixed(3)} by step ${end}, within ±${(sd * 2).toFixed(3)}. Doubling the run would reach about ${dbl.toFixed(3)}; the floor of the fit is ${best.a.toFixed(3)}.`,
+        id: "fit", job: "loss forecast", severity: "info", title: "Projected final loss", metric: proj.toFixed(3), where: `S${end}`,
+        facts: [
+          ["Projection", `${proj.toFixed(3)} ± ${(sd * 2).toFixed(3)}`],
+          ["At 2× steps", dbl.toFixed(3)],
+          ["Fit", `a + b·s^-c, c = ${best.c.toFixed(2)}, floor ${best.a.toFixed(3)}`],
+          ["Window", `S${from}–${cur}`],
+        ],
         evidence: ["forecast", `step:${cur}`],
       }];
     },
   });
 
   jobs.push({
-    id: "gap", label: "Generalization gap", reads: "eval events › val loss − train EWMA", min: 0.7,
+    id: "gap", label: "generalization gap",
     run: function* () {
       const evs = d.events.filter((e) => e.kind === "eval" && e.step <= cur && e.step > 0);
       yield 0.5;
       if (evs.length < 3) return [];
       const gaps = evs.map((e) => e.val! - run.ewma[e.step]);
-      const last = gaps[gaps.length - 1], first = gaps[Math.min(2, gaps.length - 1)];
-      const sev = last > 0.12 ? "warn" : "info";
+      const k0 = Math.min(2, evs.length - 1);
+      const last = gaps[gaps.length - 1], first = gaps[k0];
+      const sg = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(3)}`;
       return [{
-        id: "gap", job: "gap", severity: sev, confidence: 0.8, title: last > first + 0.03 ? "Validation gap widening" : "Validation tracks train", metric: `${last >= 0 ? "+" : ""}${last.toFixed(3)}`,
-        detail: `Validation loss sits ${last.toFixed(3)} ${last >= 0 ? "above" : "below"} the train mean at step ${evs[evs.length - 1].step}, from ${first.toFixed(3)} at step ${evs[Math.min(2, evs.length - 1)].step}. The corpus is ${fmt(d.meta.corpus_bytes / 1e6, 1)} MB of stdlib source, so ${(cur * d.meta.batch * d.meta.ctx * d.meta.world / d.meta.corpus_bytes).toFixed(1)} epochs have passed.`,
+        id: "gap", job: "generalization gap", severity: last > 0.12 ? "warn" : "info", title: last > first + 0.03 ? "Validation gap widening" : "Validation tracks train", metric: sg(last), where: `S${evs[evs.length - 1].step}`,
+        facts: [
+          ["Val − train", `${sg(first)} at S${evs[k0].step}, ${sg(last)} at S${evs[evs.length - 1].step}`],
+          ["Epochs", (cur * d.meta.batch * d.meta.ctx * d.meta.world / d.meta.corpus_bytes).toFixed(1)],
+          ["Corpus", `${fmt(d.meta.corpus_bytes / 1e6, 1)} MB stdlib source`],
+        ],
         evidence: evs.slice(-4).map((e) => `eval:${e.step}`),
       }];
     },
   });
 
   jobs.push({
-    id: "layers", label: "Update ratio audit", reads: "param groups › |Δw|/|w| › log10", min: 0.9,
+    id: "layers", label: "update ratio",
     run: function* () {
       const m = d.model;
       const idx = Math.max(0, m.steps.findIndex((s) => s > cur) - 1);
@@ -882,22 +933,23 @@ export function trainJobs(): Job[] {
       const med = median(ratios);
       const hi = ratios.map((v, i) => [v, i] as const).filter(([v]) => v > med * 2.2).sort((x, y) => y[0] - x[0]);
       const lo = ratios.map((v, i) => [v, i] as const).filter(([v]) => v < med / 2.2).sort((x, y) => x[0] - y[0]);
+      const names = (xs: (readonly [number, number])[]) => xs.map(([, i]) => m.groups[i].toUpperCase()).join(", ");
       if (hi.length) out.push({
-        id: "layers:hi", job: "layers", severity: "info", confidence: 0.75, title: `${hi.length} groups update fast`, metric: `${(hi[0][0] / med).toFixed(1)}×`,
-        detail: `Over the last ${(idx - a) * 10} steps, ${hi.map(([, i]) => m.groups[i].toUpperCase()).join(", ")} change ${(hi[0][0] / med).toFixed(1)}× faster than the median group (median |Δw|/|w| ${med.toExponential(1)}).`,
-        evidence: hi.map(([, i]) => `layer:${m.groups[i]}`),
+        id: "layers:hi", job: "update ratio", severity: "info", title: hi.length === 1 ? "1 group updates fast" : `${hi.length} groups update fast`, metric: `${(hi[0][0] / med).toFixed(1)}×`, where: m.groups[hi[0][1]].toUpperCase(),
+        facts: [["Groups", names(hi)], ["Median |Δw|/|w|", med.toExponential(1)], ["Window", `last ${(idx - a) * 10} steps`]],
+        evidence: hi.map(([, i]) => `layer:${m.groups[i]}`), notes: Object.fromEntries(hi.map(([, i]) => [`layer:${m.groups[i]}`, "FAST"])),
       });
       if (lo.length) out.push({
-        id: "layers:lo", job: "layers", severity: "info", confidence: 0.7, title: `${lo.length} groups nearly frozen`, metric: `${(med / lo[0][0]).toFixed(1)}×`,
-        detail: `${lo.map(([, i]) => m.groups[i].toUpperCase()).join(", ")} update ${(med / lo[0][0]).toFixed(1)}× slower than the median group.`,
-        evidence: lo.map(([, i]) => `layer:${m.groups[i]}`),
+        id: "layers:lo", job: "update ratio", severity: "info", title: lo.length === 1 ? `${m.groups[lo[0][1]].toUpperCase()} nearly frozen` : `${lo.length} groups nearly frozen`, metric: `${(med / lo[0][0]).toFixed(1)}×`, where: m.groups[lo[0][1]].toUpperCase(),
+        facts: [["Groups", names(lo)], ["Median |Δw|/|w|", med.toExponential(1)], ["Window", `last ${(idx - a) * 10} steps`]],
+        evidence: lo.map(([, i]) => `layer:${m.groups[i]}`), notes: Object.fromEntries(lo.map(([, i]) => [`layer:${m.groups[i]}`, "SLOW"])),
       });
       return out;
     },
   });
 
   jobs.push({
-    id: "heads", label: "Attention sharpness", reads: "probe batch › softmax entropy › per head", min: 0.8,
+    id: "heads", label: "attention sharpness",
     run: function* () {
       const m = d.model;
       const idx = Math.max(0, m.steps.findIndex((s) => s > cur) - 1);
@@ -909,15 +961,19 @@ export function trainJobs(): Job[] {
       const sharp = heads.slice(0, 4);
       if (cur < 200) return [];
       return [{
-        id: "heads", job: "heads", severity: "info", confidence: 0.7, title: "Sharpest attention heads", metric: `${sharp[0].v.toFixed(2)} nats`,
-        detail: `${sharp.map((x) => `L${x.l}H${x.h}`).join(", ")} attend over the fewest positions on the probe text, down ${sharp[0].dv.toFixed(2)} nats from step 10. Uniform attention over ${d.meta.ctx} positions would be ${Math.log(d.meta.ctx).toFixed(2)}.`,
-        evidence: sharp.map((x) => `head:${x.l}:${x.h}`),
+        id: "heads", job: "attention sharpness", severity: "info", title: "Sharpest attention heads", metric: `${sharp[0].v.toFixed(2)} nats`, where: `L${sharp[0].l}H${sharp[0].h}`,
+        facts: [
+          ["Heads", sharp.map((x) => `L${x.l}H${x.h} ${x.v.toFixed(2)}`).join(", ")],
+          ["Drop since S10", `${sharp[0].dv.toFixed(2)} nats`],
+          ["Uniform", `${Math.log(d.meta.ctx).toFixed(2)} nats over ${d.meta.ctx} positions`],
+        ],
+        evidence: sharp.map((x) => `head:${x.l}:${x.h}`), notes: Object.fromEntries(sharp.map((x) => [`head:${x.l}:${x.h}`, "SHARP"])),
       }];
     },
   });
 
   jobs.push({
-    id: "ckpt", label: "Checkpoint cost", reads: "ckpt events › barrier › step time", min: 0.6,
+    id: "ckpt", label: "checkpoint cost",
     run: function* () {
       const ck = d.events.filter((e) => e.kind === "ckpt" && e.step <= cur);
       yield 0.5;
@@ -925,8 +981,12 @@ export function trainJobs(): Job[] {
       const med = median(run.step.slice(0, cur + 1));
       const mean = ck.reduce((u, e) => u + e.dur, 0) / ck.length;
       return [{
-        id: "ckpt", job: "ckpt", severity: mean > med * 5 ? "warn" : "info", confidence: 0.85, title: "Checkpoints block all ranks", metric: `${fmt(mean * 1000, 0)} ms`,
-        detail: `${ck.length} checkpoint${ck.length > 1 ? "s" : ""} of ${fmt((ck[0].bytes ?? 0) / 1e6, 1)} MB took ${fmt(mean * 1000, 0)} ms each on rank 0, ${(mean / med).toFixed(1)}× a median step. All ranks wait at the barrier for that time.`,
+        id: "ckpt", job: "checkpoint cost", severity: mean > med * 5 ? "warn" : "info", title: "Checkpoints block all ranks", metric: `${fmt(mean * 1000, 0)} ms`, where: `${ck.length}× · R0`,
+        facts: [
+          ["Checkpoints", ck.map((e) => `S${e.step}`).join(" ")],
+          ["Size", `${fmt((ck[0].bytes ?? 0) / 1e6, 1)} MB`],
+          ["Duration", `${fmt(mean * 1000, 0)} ms, ${(mean / med).toFixed(1)}× median step`],
+        ],
         evidence: ck.map((e) => `step:${e.step}`),
       }];
     },
@@ -937,9 +997,8 @@ export function trainJobs(): Job[] {
 
 /* page -------------------------------------------------------------------------------------------------------- */
 
-export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalyst) {
+export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-  <ax-split id="tr-main" dir="row" sizes="76,24">
     <ax-split id="tr-left" dir="col" sizes="9,48,43">
       <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
       <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
@@ -966,16 +1025,16 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnal
             <tr-heads class="fill"></tr-heads>
           </ax-panel>
         </div>
-        <ax-panel code="T6" title="Eval" sub="Samples" foldable>
-          <div class="samples" id="tr-samples"></div>
-        </ax-panel>
+        <ax-panel code="T6" id="tr-side"></ax-panel>
       </ax-split>
-    </ax-split>
-    <ax-panel code="AN" title="Analyst" sub="Findings" id="tr-an-panel">
-      <span slot="meta" id="tr-an-meta"></span>
-    </ax-panel>
-  </ax-split>`;
-  stage.querySelector("#tr-an-panel")!.querySelector(".ax-panel__body")?.append(analyst);
+    </ax-split>`;
+  const side = stage.querySelector<HTMLElement>("#tr-side")!;
+  const samplesEl = el("div", "samples");
+  samplesEl.id = "tr-samples";
+  panelTabs(side, [
+    { key: "alerts", label: "Alerts", node: document.createElement("ax-issues"), count: true },
+    { key: "samples", label: "Eval samples", node: samplesEl },
+  ]);
 
   const d = run.d!;
   ctx.innerHTML = "";
@@ -1049,7 +1108,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnal
     const bucket = Math.floor(c / 250);
     if (bucket !== lastScan && (c % 250 > 5 || c === d.meta.steps - 1)) {
       lastScan = bucket;
-      analyst.submit(trainJobs());
+      analyzer.submit(trainJobs());
     }
     for (const n of stage.querySelectorAll("tr-loss, tr-ranks, tr-phases, tr-layers, tr-heads")) (n as AxCanvas).invalidate();
   };

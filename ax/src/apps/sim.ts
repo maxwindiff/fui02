@@ -1,7 +1,7 @@
 import { AxCanvas, AxView3D, alpha, el, fmt, setText, ticker, type Theme } from "../ax";
 import type { AxTable, Column } from "../ax";
-import { hub, within, type Finding } from "./hub";
-import type { AxAnalyst, Job } from "./analyst";
+import { hub, within } from "./hub";
+import { markRow, noteTag, panelTabs, type Analyzer, type Job } from "./issues";
 
 interface Box { i: number; x: number; y: number; yaw: number; h: number; m: number; mu: number; c: string }
 interface Ev { t: number; kind: string; phase?: string; box: number | null; z?: number }
@@ -170,6 +170,8 @@ export class SimScene extends AxView3D {
       this.P([p[0], p[1], p[2] + 0.05]);
       const out = e.outcome[b.i];
       this.label(`B${b.i} μ${b.mu.toFixed(2)} ${fmt(b.m * 1000)}g`, this.px + 6, this.py, hub.isLit(`box:${sim.ep}:${b.i}`) ? th.accent : alpha(rgb(e.geoms.find((x) => x.body === `box${b.i}`)!.rgba), 0.9), 7.5);
+      const mk = hub.mark(`box:${sim.ep}:${b.i}`);
+      if (mk?.notes.length) noteTag(this.g, th, mk.notes.join(" "), this.px + 6, this.py + 11, mk.sev, "left", hub.isLit(`box:${sim.ep}:${b.i}`));
       void out;
     });
     this.hud(th, `EP ${String(e.seed).padStart(2, "0")} · T ${fr.t.toFixed(2)}s · ${fr.phase.toUpperCase()}${fr.box != null ? ` B${fr.box}` : ""}`);
@@ -444,24 +446,29 @@ function simJobs(): Job[] {
   const eps = sim.eps;
   const jobs: Job[] = [];
   const boxesWith = (kind: string) => eps.flatMap((e, ei) => e.events.map((ev, k) => ({ ev, k, ei, e })).filter((x) => x.ev.kind === kind).map((x) => ({ ...x, b: x.e.boxes[x.ev.box!] })));
+  const epName = (i: number) => `EP ${String(eps[i].seed).padStart(2, "0")}`;
 
   jobs.push({
-    id: "outcome", label: "Outcome census", reads: `${eps.length} episodes › box in bin at end`, min: 0.8,
+    id: "outcome", label: "outcome census",
     run: function* () {
       let ok = 0, tot = 0;
       for (const e of eps) for (const o of e.outcome) (tot++, o.in_bin && ok++);
       yield 0.5;
       const fails = eps.map((e, i) => [i, e.outcome.filter((o) => !o.in_bin).length] as const).filter(([, n]) => n);
       return [{
-        id: "outcome", job: "outcome", severity: ok / tot < 0.8 ? "warn" : "info", confidence: 0.99, title: `${ok} of ${tot} boxes placed`, metric: `${Math.round((ok / tot) * 100)}%`,
-        detail: `${fails.length} of ${eps.length} episodes leave a box behind: seeds ${fails.map(([i]) => eps[i].seed).join(", ")}. The causes split between unreachable targets and slipped grasps.`,
+        id: "outcome", job: "outcome census", severity: ok / tot < 0.8 ? "warn" : "info", title: `${ok} of ${tot} boxes placed`, metric: `${Math.round((ok / tot) * 100)}%`, where: `${eps.length} episodes`,
+        facts: [
+          ["Short", fails.map(([i, n]) => `${epName(i)} −${n}`).join(", ")],
+          ["Unreachable", String(boxesWith("unreachable").length)],
+          ["Slipped", String(boxesWith("slip").length)],
+        ],
         evidence: fails.map(([i]) => `ep:${i}`),
       }];
     },
   });
 
   jobs.push({
-    id: "reach", label: "Reach audit", reads: "box xy › radius from base › IK limit", min: 0.9,
+    id: "reach", label: "reach audit",
     run: function* () {
       const un = boxesWith("unreachable");
       yield 0.6;
@@ -469,15 +476,20 @@ function simJobs(): Job[] {
       const rs = un.map((u) => Math.hypot(u.b.x, u.b.y));
       const okR = eps.flatMap((e) => e.boxes.filter((b) => !e.events.some((v) => v.kind === "unreachable" && v.box === b.i)).map((b) => Math.hypot(b.x, b.y)));
       return [{
-        id: "reach", job: "reach", severity: "warn", confidence: 0.95, title: `${un.length} boxes outside reach`, metric: `>${Math.min(...rs).toFixed(3)} m`,
-        detail: `The planner skipped ${un.length} boxes at ${rs.map((r) => r.toFixed(3)).join(", ")} m from the base. The farthest box it reached sat at ${Math.max(...okR).toFixed(3)} m, and the inverse kinematics has no solution past about ${REACH} m at table height. Spawning inside that radius, or adding a reposition step, removes these failures.`,
+        id: "reach", job: "reach audit", severity: "warn", title: `${un.length} boxes outside reach`, metric: `>${Math.min(...rs).toFixed(3)} m`, where: [...new Set(un.map((u) => epName(u.ei)))].join(" "),
+        facts: [
+          ["Skipped at", `${rs.map((r) => r.toFixed(3)).join(", ")} m`],
+          ["Farthest reached", `${Math.max(...okR).toFixed(3)} m`],
+          ["IK limit", `~${REACH} m at table height`],
+        ],
         evidence: ["reach", ...un.map((u) => `ep:${u.ei}`), ...un.map((u) => `box:${u.ei}:${u.b.i}`)],
+        notes: Object.fromEntries([...un.map((u) => [`ep:${u.ei}`, "REACH"]), ...un.map((u) => [`box:${u.ei}:${u.b.i}`, "OUT OF REACH"])]),
       }];
     },
   });
 
   jobs.push({
-    id: "slip", label: "Slip attribution", reads: "grasp_ok vs slip › μ, mass, size, yaw › effect size", min: 1.3,
+    id: "slip", label: "slip attribution",
     run: function* () {
       const slip = boxesWith("slip").map((x) => x.b), held = boxesWith("grasp_ok").map((x) => x.b);
       yield 0.5;
@@ -495,15 +507,21 @@ function simJobs(): Job[] {
       const top = eff[0];
       const sl = boxesWith("slip");
       return [{
-        id: "slip", job: "slip", severity: "alert", confidence: Math.min(0.85, 0.4 + Math.abs(top.d) / 5), title: `Slips track ${top.n}`, metric: `d = ${top.d.toFixed(1)}`,
-        detail: `${slip.length} of ${slip.length + held.length} grasps slipped during lift. Slipped boxes average ${top.a.m.toFixed(2)}${top.u} ${top.n} against ${top.b.m.toFixed(2)}${top.u} for held ones; ${eff[1].n} is next (d = ${eff[1].d.toFixed(1)}). With ${slip.length} slips this is a lead, not a conclusion.`,
+        id: "slip", job: "slip attribution", severity: "alert", title: `Slips track ${top.n}`, metric: `d = ${top.d.toFixed(1)}`, where: [...new Set(sl.map((x) => epName(x.ei)))].join(" "),
+        facts: [
+          ["Slipped", `${slip.length} of ${slip.length + held.length} grasps, during lift`],
+          [top.n, `${top.a.m.toFixed(2)}${top.u} slipped, ${top.b.m.toFixed(2)}${top.u} held`],
+          ["Next factor", `${eff[1].n}, d = ${eff[1].d.toFixed(1)}`],
+          ["Sample", `n = ${slip.length}, too few to separate factors`],
+        ],
         evidence: sl.flatMap((x) => [`ep:${x.ei}`, `box:${x.ei}:${x.b.i}`, `ev:${x.ei}:${x.k}`]),
+        notes: Object.fromEntries(sl.flatMap((x) => [[`ep:${x.ei}`, "SLIP"], [`box:${x.ei}:${x.b.i}`, "SLIPPED"]])),
       }];
     },
   });
 
   jobs.push({
-    id: "sat", label: "Torque saturation", reads: "actuator force › |τ| ≥ 119 › by joint and phase", min: 1,
+    id: "sat", label: "torque saturation",
     run: function* () {
       const cnt = new Map<string, number>();
       let first: string | null = null;
@@ -520,15 +538,15 @@ function simJobs(): Job[] {
       if (!top.length) return [];
       const ms = (n: number) => `${fmt(n * 20)} ms`;
       return [{
-        id: "sat", job: "sat", severity: "warn", confidence: 0.85, title: "Shoulder hits its torque limit", metric: ms(top[0][1]),
-        detail: `Across all episodes the actuators sit at ±${TAU_MAX} N·m for ${top.map(([k, n]) => `${k.toLowerCase()} ${ms(n)}`).join(", ")}. Saturation during the fast transfer leaves the minimum-jerk profile under-tracked, which shows as the red error band in the joint plot.`,
+        id: "sat", job: "torque saturation", severity: "warn", title: `${top[0][0].split(" ")[0]} hits its torque limit`, metric: ms(top[0][1]), where: "all episodes",
+        facts: [...top.map(([k, n]) => [k, `${ms(n)} at ±${TAU_MAX} N·m`] as [string, string])],
         evidence: first ? [first] : [],
       }];
     },
   });
 
   jobs.push({
-    id: "grip", label: "Grip margin", reads: "finger contact fz › μ·2F vs m·g", min: 1,
+    id: "grip", label: "grip margin",
     run: function* () {
       const rows: { ei: number; b: Box; F: number; margin: number }[] = [];
       for (const [ei, e] of eps.entries()) {
@@ -544,9 +562,13 @@ function simJobs(): Job[] {
       const low = rows.slice(0, 3);
       if (!low.length) return [];
       return [{
-        id: "grip", job: "grip", severity: low[0].margin < 2 ? "warn" : "info", confidence: 0.7, title: "Lowest grip margins", metric: `${low[0].margin.toFixed(1)}×`,
-        detail: `During lift the finger contacts press with ${low.map((r) => `${r.F.toFixed(1)} N`).join(", ")} on the three weakest holds. With friction capped by the finger pads, that holds ${low.map((r) => `${r.margin.toFixed(1)}×`).join(", ")} the box weight. Holds under 2× are the ones to watch when acceleration is added.`,
+        id: "grip", job: "grip margin", severity: low[0].margin < 2 ? "warn" : "info", title: "Lowest grip margins", metric: `${low[0].margin.toFixed(1)}×`, where: [...new Set(low.map((r) => epName(r.ei)))].join(" "),
+        facts: [
+          ...low.map((r) => [`${epName(r.ei)} B${r.b.i}`, `${r.F.toFixed(1)} N, μ ${r.b.mu.toFixed(2)}, ${r.margin.toFixed(1)}× weight`] as [string, string]),
+          ["Margin", "μ·2F / m·g during lift"],
+        ],
         evidence: low.flatMap((r) => [`ep:${r.ei}`, `box:${r.ei}:${r.b.i}`]),
+        notes: Object.fromEntries(low.flatMap((r) => [[`ep:${r.ei}`, "GRIP"], [`box:${r.ei}:${r.b.i}`, `GRIP ${r.margin.toFixed(1)}×`]])),
       }];
     },
   });
@@ -594,9 +616,8 @@ export function defineSim() {
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
-export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalyst) {
+export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-  <ax-split id="sm-main" dir="row" sizes="76,24">
     <ax-split id="sm-left" dir="col" sizes="66,34">
       <ax-split id="sm-top" dir="row" sizes="62,38">
         <ax-panel code="S1" title="Scene" sub="Replay">
@@ -609,18 +630,20 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalys
           <sm-joints class="fill"></sm-joints>
         </ax-panel>
       </ax-split>
-      <ax-split id="sm-bot" dir="row" sizes="58,42">
+      <ax-split id="sm-bot2" dir="row" sizes="55,45">
         <ax-panel code="S3" title="Timeline" sub="Phases + contacts" foldable>
           <sm-time class="fill"></sm-time>
         </ax-panel>
-        <ax-panel code="S4" title="Episodes" foldable stacked>
-          <ax-table id="sm-eps" class="fill"></ax-table>
-        </ax-panel>
+        <ax-panel code="S4" id="sm-side" stacked></ax-panel>
       </ax-split>
-    </ax-split>
-    <ax-panel code="AN" title="Analyst" sub="Findings" id="sm-an"></ax-panel>
-  </ax-split>`;
-  (stage.querySelector("#sm-an") as any).body.append(analyst);
+    </ax-split>`;
+  const epsTable = document.createElement("ax-table");
+  epsTable.id = "sm-eps";
+  epsTable.className = "fill";
+  panelTabs(stage.querySelector<HTMLElement>("#sm-side")!, [
+    { key: "episodes", label: "Episodes", node: epsTable },
+    { key: "issues", label: "Issues", node: document.createElement("ax-issues"), count: true },
+  ], "issues");
   const tot = sim.eps.reduce((a, e) => a + e.outcome.length, 0), ok = sim.eps.reduce((a, e) => a + e.outcome.filter((o) => o.in_bin).length, 0);
   ctx.innerHTML = "";
   for (const [k, v] of [["CELL", "5-DOF arm · parallel gripper"], ["EPISODES", String(sim.eps.length)], ["PLACED", `${ok}/${tot}`], ["ENGINE", `MuJoCo ${sim.mujoco}`]]) {
@@ -702,16 +725,12 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalys
     const p = { x: b.left + 4, y: b.top + b.height / 2 };
     return within(table, p) ? p : null;
   });
-  hub.addEventListener("change", () => {
-    for (const [k, trEl] of Array.from(table.querySelectorAll("tbody tr")).entries()) {
-      const r = ((table as any).view as typeof rows)[k];
-      (trEl as HTMLElement).classList.toggle("is-lit", !!r && (hub.isLit(`ep:${r.i}`) || r.i === sim.ep));
-    }
-  });
-  hub.addEventListener("finding", (ev) => {
-    const f = (ev as CustomEvent<Finding>).detail;
-    void f;
-  });
+  table.decorate = (r, trEl) => {
+    const i = (r as (typeof rows)[number]).i;
+    trEl.classList.toggle("is-lit", hub.isLit(`ep:${i}`) || i === sim.ep);
+    markRow(trEl, `ep:${i}`);
+  };
+  hub.addEventListener("change", () => table.redecorate());
   const first = sim.eps.findIndex((e) => e.events.some((v) => v.kind === "slip"));
   sim.ep = Math.max(0, first);
   sim.f = 0;
@@ -719,7 +738,7 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyst: AxAnalys
   paintTr();
   refresh();
   queueMicrotask(() => hub.select([]));
-  analyst.submit(simJobs());
+  analyzer.submit(simJobs());
   const stop = ticker.add(() => {});
   return () => stop();
 }

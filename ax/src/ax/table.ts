@@ -36,6 +36,8 @@ export class AxTable extends AxElement {
   private thead!: HTMLTableSectionElement;
   private trs = new Map<Row, HTMLTableRowElement>();
   private stop: (() => void) | null = null;
+  /** Called for each rendered row, so an app can add classes or attributes that survive sorting and filtering. */
+  decorate: ((row: Row, tr: HTMLTableRowElement) => void) | null = null;
 
   protected init() {
     const t = el("table", "ax-tbl");
@@ -66,6 +68,10 @@ export class AxTable extends AxElement {
 
   get rows() {
     return this.data;
+  }
+
+  redecorate() {
+    if (this.decorate) for (const [r, tr] of this.trs) this.decorate(r, tr);
   }
 
   get visible() {
@@ -121,6 +127,7 @@ export class AxTable extends AxElement {
       const tr = document.createElement("tr");
       for (const c of this.cols) tr.append(this.cell(c, r[c.key]));
       if (r === this.sel) tr.classList.add("is-sel");
+      this.decorate?.(r, tr);
       this.trs.set(r, tr);
       frag.append(tr);
     }
