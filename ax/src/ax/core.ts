@@ -17,7 +17,7 @@ export interface Palette {
 
 export const PALETTES: Record<string, Palette> = {
   p1: { label: "P1", void: "#060a12", panel: "#0b1322", band: "#13243d", line: "#1d3150", text: "#dbe6f3", accent: "#4fd6ec", s1: "#4fd6ec", s2: "#e3ec7a", s3: "#f2f6fb", s4: "#ff9a4a", ok: "#9be86a", warn: "#ffb547", alert: "#ff4d62" },
-  p2: { label: "P2", void: "#08070f", panel: "#100e1c", band: "#2a1a3c", line: "#2c2442", text: "#e6e0f2", accent: "#c08bff", s1: "#7fc8ff", s2: "#c08bff", s3: "#ffd27a", s4: "#ff7aa8", ok: "#7ef0b8", warn: "#ffc35c", alert: "#ff4f6a" },
+  p2: { label: "P2", void: "#f0ebe5", panel: "#fcf6ee", band: "#e2dbd5", line: "#cfc7ba", text: "#3a3630", accent: "#575349", s1: "#575349", s2: "#4f7bd6", s3: "#c3901c", s4: "#dd7436", ok: "#10a76f", warn: "#cf8a10", alert: "#e5485e" },
   p3: { label: "P3", void: "#161411", panel: "#1e1c18", band: "#2c2924", line: "#3e3a33", text: "#ede7df", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
   p4: { label: "P4", void: "#050b0b", panel: "#0a1515", band: "#0f2a2a", line: "#173535", text: "#d6efea", accent: "#3fe0b8", s1: "#3fe0b8", s2: "#8ab6ff", s3: "#f0f4f2", s4: "#ffcf5a", ok: "#3fe0b8", warn: "#ffcf5a", alert: "#ff5a6e" },
   p5: { label: "P5", void: "#0b0c0f", panel: "#13151a", band: "#1f232b", line: "#2a2f39", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8f9bb0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
@@ -150,7 +150,9 @@ class Store extends EventTarget {
       "--ax-gap": `${Math.round(10 * s.scale)}px`,
       "--ax-pad-y": `${Math.round((s.density === "cozy" ? 10 : s.density === "compact" ? 8 : 6) * s.scale)}px`,
       "--ax-t3": `calc(${s.density === "dense" ? 9.5 : 10}px * var(--ax-scale))`,
-      "--ax-glow": String(s.glow),
+      "--ax-glow": String(isLight(p.void) ? 0 : s.glow),
+      "color-scheme": isLight(p.void) ? "light" : "dark",
+      "--ax-vig": isLight(p.void) ? "rgb(70 60 45 / 0.07)" : "rgb(0 0 0 / 0.55)",
       "--ax-glass": String(s.glass),
       "--ax-rules": String(s.rules),
       "--ax-speed": String(Math.max(0.1, s.speed)),
@@ -172,9 +174,16 @@ export interface Theme extends Palette {
   rules: number;
   font: string;
   mono: string;
+  /** True when the background is light, so additive glow and dark-assuming effects switch off. */
+  light: boolean;
 }
 
 let themeCache: Theme | null = null;
+
+function isLight(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255) > 128;
+}
 
 /** Resolved palette plus the settings that canvas drawing needs, cached until the next settings change. */
 export function theme(): Theme {
@@ -187,6 +196,7 @@ export function theme(): Theme {
     rules: s.rules,
     font: FONTS[s.font].stack,
     mono: MONOS[s.mono].stack,
+    light: isLight(PALETTES[s.palette].void),
   };
   return themeCache;
 }
@@ -555,7 +565,7 @@ export abstract class AxCanvas extends AxElement {
     g.lineJoin = "round";
     g.lineCap = "round";
     g.strokeStyle = color;
-    if (th.glow > 0.02) {
+    if (th.glow > 0.02 && !th.light) {
       g.globalCompositeOperation = "lighter";
       g.globalAlpha = a * 0.22 * th.glow;
       g.lineWidth = width * 4;
