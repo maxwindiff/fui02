@@ -148,6 +148,8 @@ class Store extends EventTarget {
       "--ax-m": MONOS[s.mono].stack,
       "--ax-scale": String(s.scale),
       "--ax-row": `${Math.round(row * s.scale)}px`,
+      "--ax-pad-x": `${Math.round((s.density === "cozy" ? 14 : s.density === "compact" ? 12 : 10) * s.scale)}px`,
+      "--ax-pad-y": `${Math.round((s.density === "cozy" ? 10 : s.density === "compact" ? 8 : 6) * s.scale)}px`,
       "--ax-t3": `calc(${s.density === "dense" ? 9.5 : 10}px * var(--ax-scale))`,
       "--ax-glow": String(s.glow),
       "--ax-glass": String(s.glass),
