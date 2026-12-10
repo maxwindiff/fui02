@@ -291,7 +291,9 @@ export class AxTimeline extends AxCanvas {
       const L = this.lanes();
       return { k: Math.min(1, Math.max(0, (e.clientX - b.left - L.x) / L.w)), y: e.clientY - b.top };
     };
+    this.cv.style.touchAction = "none";
     this.cv.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
       const { k, y } = at(e);
       if (y < 16) this.head = k;
       else {
@@ -302,7 +304,10 @@ export class AxTimeline extends AxCanvas {
       this.invalidate();
     });
     this.cv.addEventListener("pointermove", (e) => {
-      if (drag == null) return;
+      if (drag == null) {
+        if (!e.buttons) this.cv.style.cursor = at(e).y < 16 ? "pointer" : "crosshair";
+        return;
+      }
       const { k } = at(e);
       this.sel = [Math.min(drag, k), Math.max(drag, k)];
       this.invalidate();

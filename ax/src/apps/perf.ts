@@ -179,11 +179,15 @@ export class TraceView extends AxCanvas {
         this.invalidate();
       }
     }, { passive: false });
+    this.cv.style.touchAction = "none";
     this.cv.addEventListener("pointerdown", (e) => {
       this.focus({ preventScroll: true });
+      if (e.button !== 0) return;
       this.drag = { x: e.clientX, v: [...perf.view] as [number, number], moved: false };
       this.cv.setPointerCapture(e.pointerId);
     });
+    // a cancelled press ends the pan without the click a release would make
+    this.cv.addEventListener("pointercancel", () => (this.drag = null));
     this.cv.addEventListener("pointermove", (e) => {
       if (this.drag) {
         const dx = e.clientX - this.drag.x;

@@ -182,6 +182,7 @@ abstract class Track extends AxElement {
       return this.clamp(this.min + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (this.max - this.min));
     };
     this.track.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       this.focus({ preventScroll: true });
       on = true;

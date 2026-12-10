@@ -699,7 +699,9 @@ export class AxScatter extends AxCanvas {
       const P = this.area();
       return [Math.min(1, Math.max(0, (e.clientX - r.left - P.x) / P.w)), Math.min(1, Math.max(0, 1 - (e.clientY - r.top - P.y) / P.h))];
     };
+    this.cv.style.touchAction = "none";
     this.cv.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       start = at(e);
       this.box = null;

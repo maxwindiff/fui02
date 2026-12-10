@@ -123,7 +123,9 @@ export function rangeDrag(node: HTMLElement, o: RangeDragOptions) {
   node.addEventListener("pointermove", (e) => {
     if (!e.buttons) node.style.cursor = o.cursors[modeAt(o.at(e))];
   });
+  node.style.touchAction = "none";
   node.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
     if (o.prevent) e.preventDefault();
     const x0 = o.at(e);
     const mode = o.start?.(modeAt(x0), x0) || modeAt(x0);

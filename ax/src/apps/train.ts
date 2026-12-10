@@ -1371,11 +1371,12 @@ function transport(d: TrainData) {
     api.onSeek(s);
   };
   scrub.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
     scrub.setPointerCapture(e.pointerId);
     seek(e);
     const mv = (ev: PointerEvent) => seek(ev);
     scrub.addEventListener("pointermove", mv);
-    scrub.addEventListener("pointerup", () => scrub.removeEventListener("pointermove", mv), { once: true });
+    scrub.addEventListener("lostpointercapture", () => scrub.removeEventListener("pointermove", mv), { once: true });
   });
   return api;
 }

@@ -148,6 +148,7 @@ ax-panel[zoomed] > .ax-panel__head > .ax-panel__zoom::before { width: 5px; heigh
 .ax-panel__head {
   display: flex;
   align-items: center;
+  user-select: none;
   gap: 8px;
   flex: none;
   height: calc(15px * var(--ax-scale));

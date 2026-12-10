@@ -725,13 +725,14 @@ export class SimTime extends AxCanvas {
       sim.playing = false;
       refresh();
     };
+    this.cv.style.touchAction = "none";
     this.cv.addEventListener("pointerdown", (e) => {
-      if (e.offsetX < this.L) return;
+      if (e.button !== 0 || e.offsetX < this.L) return;
       this.cv.setPointerCapture(e.pointerId);
       go(e);
       const mv = (ev: PointerEvent) => go(ev);
       this.cv.addEventListener("pointermove", mv);
-      this.cv.addEventListener("pointerup", () => this.cv.removeEventListener("pointermove", mv), { once: true });
+      this.cv.addEventListener("lostpointercapture", () => this.cv.removeEventListener("pointermove", mv), { once: true });
     });
   }
 

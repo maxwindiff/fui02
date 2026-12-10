@@ -43,6 +43,7 @@ export class AxSplit extends AxElement {
   private gutter(i: number) {
     const g = el("div", "split__gutter");
     g.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       capture(g, e.pointerId);
       g.classList.add("is-drag");
@@ -63,12 +64,14 @@ export class AxSplit extends AxElement {
         g.classList.remove("is-drag");
         g.removeEventListener("pointermove", move);
         g.removeEventListener("pointerup", up);
+        g.removeEventListener("lostpointercapture", up);
         try {
           localStorage.setItem(this.key, JSON.stringify(this.grow));
         } catch {}
       };
       g.addEventListener("pointermove", move);
       g.addEventListener("pointerup", up);
+      g.addEventListener("lostpointercapture", up);
     });
     g.addEventListener("dblclick", () => {
       const given = this.str("sizes").split(",").map(Number);

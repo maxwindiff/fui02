@@ -218,11 +218,14 @@ export class CfgView extends AxCanvas {
       this.pan.k = nk;
       this.invalidate();
     }, { passive: false });
+    this.cv.style.touchAction = "none";
     this.cv.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
       this.glide++;
       this.drag = { x: e.clientX, y: e.clientY, px: this.pan.x, py: this.pan.y };
       this.cv.setPointerCapture(e.pointerId);
     });
+    this.cv.addEventListener("pointercancel", () => (this.drag = null));
     this.cv.addEventListener("pointermove", (e) => {
       if (!this.drag) return;
       this.pan.x = this.drag.px + e.clientX - this.drag.x;
