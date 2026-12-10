@@ -648,11 +648,12 @@ export class SimScene extends AxView3D {
    */
   private material(th: Theme) {
     const e = E(), fr = F(), dt = D().dt, n = e.frames.length;
-    const dots = new Path2D(), cores = new Path2D();
-    const dot = (x: number, y: number, z: number, s: number) => {
+    // falling spill dots draw white with a warn core, since warn alone disappears over the dig face's orange returns
+    const dots = new Path2D(), cores = new Path2D(), air = new Path2D(), airCores = new Path2D();
+    const dot = (x: number, y: number, z: number, s: number, falling = false) => {
       this.P(x, y, z);
-      dots.rect(this.px - s / 2, this.py - s / 2, s, s);
-      cores.rect(this.px - 0.5, this.py - 0.5, 1, 1);
+      (falling ? air : dots).rect(this.px - s / 2, this.py - s / 2, s, s);
+      (falling ? airCores : cores).rect(this.px - 0.5, this.py - 0.5, 1, 1);
     };
     for (const ev of e.events) {
       const a0 = fr.t - ev.t;
@@ -670,7 +671,7 @@ export class SimScene extends AxView3D {
         // the landing time solves z0 + vz a - 4.9 a^2 = ground
         const land = (vz + Math.sqrt(vz * vz + 19.6 * Math.max(0, z0 - gz))) / 9.8;
         a = Math.min(a, land);
-        dot(p0[0] + (v[0] + jx) * a, p0[1] + (v[1] + jy) * a, Math.max(gz, z0 + vz * a - 4.9 * a * a), a >= land ? 2 : 2.6);
+        dot(p0[0] + (v[0] + jx) * a, p0[1] + (v[1] + jy) * a, Math.max(gz, z0 + vz * a - 4.9 * a * a), a >= land ? 2 : 2.6, a < land);
       }
     }
     if (fr.phase === "dump") {
@@ -690,6 +691,9 @@ export class SimScene extends AxView3D {
       this.g.fill(dots);
       this.g.fillStyle = alpha(th.text, 0.9);
       this.g.fill(cores);
+      this.g.fill(air);
+      this.g.fillStyle = th.warn;
+      this.g.fill(airCores);
     });
   }
 
@@ -1082,12 +1086,16 @@ function windows(f: Finding | null): [number, number][] {
 
 /**
  * How far the ink of the pinned finding has drawn over the time axis, from 0 to 1. During a lock-on the ink waits for
- * the replay and then follows the playhead through it, and it covers the whole axis once the replay holds or stops.
- * A finding without a lock-on sweeps over in INK ms.
+ * the camera, grows with the playhead's flight so that it reaches the replay's first frame as the playhead lands, then
+ * follows the playhead through the replay. It covers the whole axis once the replay holds or stops. A finding without
+ * a lock-on sweeps over in INK ms.
  */
 function sweep(now: number) {
-  if (lock && lock.id === ink.id && lock.ep === sim.ep) return lock.stage < 2 ? 0 : lock.stage === 2 ? sim.pos / (E().frames.length - 1) : 1;
-  return eased(now, ink.t0, INK);
+  if (!lock || lock.id !== ink.id || lock.ep !== sim.ep) return eased(now, ink.t0, INK);
+  const n = E().frames.length - 1;
+  if (lock.stage === 0) return 0;
+  if (lock.stage === 1) return (lock.f0 / n) * (flight.on ? eased(now, flight.t0, flight.ms) : 1);
+  return lock.stage === 2 ? sim.pos / n : 1;
 }
 
 /** Time at a fractional frame, for a playhead between frames. */
