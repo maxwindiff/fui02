@@ -16,6 +16,8 @@ export const ip = { d: null as InterpData | null, p: 0, head: [9, 6] as [number,
 const P = () => ip.d!.prompts[ip.p];
 const show = (s: string) => s.replace(/\n/g, "↵").replace(/ /g, "·");
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
+/** A token for the hover card, where a token of spaces alone shows them as open boxes. */
+const cardTok = (s: string) => (s.trim() ? show(s) : show(s).replace(/·/g, "␣"));
 
 /** A token as DOM, with the dots standing in for spaces dimmed. */
 function tokNode(tag: "span" | "b", cls: string, s: string) {
@@ -177,8 +179,8 @@ function tokCard(t: number, l: number, x: number, y: number, follow = false) {
   const th = theme();
   const top = p.lens[l][t];
   const c: Card = {
-    tone: th.s1, chip: `L${l}`, right: `TOK ${t}`, title: show(p.tokens[t]), share: top[0][1],
-    rows: top.map(([s, v]) => [s.trim() ? show(s) : show(s).replace(/·/g, "␣"), pct(v)]),
+    tone: th.s1, chip: `L${l}`, right: `TOK ${t}`, title: cardTok(p.tokens[t]), share: top[0][1],
+    rows: top.map(([s, v]) => [cardTok(s), pct(v)]),
   };
   showCard(tip.who, c, x, y);
   const box = document.querySelector<HTMLElement>(".ax-card.is-on");
@@ -770,9 +772,9 @@ export class PatternView extends AxCanvas {
     if (lf >= 1) this.labs = A;
 
     // the outgoing name fades out over the first 80 ms and the new one in over the next 120 ms
-    const tf = prog(now, this.t0, 200), tu = (now - this.t0) / dur();
-    if (tf < 1 && tu < 80) this.label(this.was, 0, 8, th.accent, 11, "left", 1 - tu / 80, false, 700);
-    this.label(`L${l}H${h}`, 0, 8, th.accent, 11, "left", tf < 1 ? clamp((tu - 80) / 120) : 1, false, 700);
+    const out = prog(now, this.t0, 80);
+    if (out < 1) this.label(this.was, 0, 8, th.accent, 11, "left", 1 - out, false, 700);
+    this.label(`L${l}H${h}`, 0, 8, th.accent, 11, "left", prog(now, this.t0 + 80 * dur(), 120), false, 700);
     const e = prog(now, this.nums.t0, Math.min(280, 300 / dur()));
     const [ind, prv, dla, ab] = this.nums.from.map((v, i) => v + (this.nums.to[i] - v) * e);
     const sg = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
@@ -856,7 +858,7 @@ export class PatternView extends AxCanvas {
       const a = Math.min(k === 0 ? 0.5 : 1, i === 0 ? 0.65 : 0.25 + 0.4 * Math.sqrt(v));
       g.strokeStyle = alpha(th.s1, a * fade);
       g.lineWidth = 0.75 + Math.sqrt(v) * 1.25;
-      const lx = x0 + (i - 1) * 3;
+      const lx = x0 + (i - 1) * Math.max(1, Math.min(3, c * 0.22));
       const x1 = mid(k), y1 = top + (k + 0.5) * c;
       const up = y0 - y1, run = lx - x1;
       let tip = { x: lx, y: y0 };
