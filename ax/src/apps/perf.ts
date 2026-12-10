@@ -1,7 +1,7 @@
-import { AxCanvas, alpha, el, fmt, type Theme } from "../ax";
+import { AxCanvas, alpha, capture, el, fmt, type Theme } from "../ax";
 import type { AxTable, Column, Row } from "../ax";
 import { hub, within, type Finding, type Severity } from "./hub";
-import { markRow, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "./issues";
+import { cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job } from "./issues";
 
 /* data ------------------------------------------------------------------------------------------------------- */
 
@@ -449,8 +449,7 @@ export class TraceView extends AxCanvas {
         }
         const mk = hub.mark(id);
         if (mk) {
-          g.fillStyle = sevTone(th, mk.sev);
-          g.fillRect(x0, y + row.h - 2.5, Math.max(1, x1 - x0 - 0.5), 1.5);
+          cornerMark(g, th, x0, y + 1, Math.max(5, x1 - x0 - 1), mk.sev);
           if (mk.notes.length) tags.push({ text: mk.notes.join(" "), sev: mk.sev, x0, x1, y, h: row.h, open: inspect.has(id) });
         }
         if (x1 - x0 > 34 && row.h >= LANE) {
@@ -695,22 +694,70 @@ function drawCard(g: CanvasRenderingContext2D, th: Theme, c: Card, hx: number, h
 
 export class TraceOverview extends AxCanvas {
   private dens: Float32Array[] = [];
+  private brush: [number, number] | null = null;
   onView: (v: [number, number]) => void = () => {};
+
+  private get n() {
+    return Math.max(1, this.w - LEFT - 4);
+  }
+
+  private tAt(x: number) {
+    const [lo, hi] = perf.span;
+    return lo + ((x - LEFT) / this.n) * (hi - lo);
+  }
+
+  private xOf(t: number) {
+    const [lo, hi] = perf.span;
+    return LEFT + ((t - lo) / (hi - lo)) * this.n;
+  }
+
+  /**
+   * A drag inside the window moves it, a drag on either edge resizes it, and a drag elsewhere brushes a new range.
+   * A click outside the window centers it there.
+   */
+  private modeAt(x: number) {
+    const a = this.xOf(perf.view[0]), b = this.xOf(perf.view[1]);
+    if (Math.abs(x - a) < 5) return "l";
+    if (Math.abs(x - b) < 5) return "r";
+    return x > a && x < b ? "move" : "new";
+  }
 
   protected setup() {
     hub.addEventListener("change", () => this.invalidate());
-    const set = (e: PointerEvent) => {
-      const [lo, hi] = perf.span;
-      const t = lo + ((e.offsetX - LEFT) / (this.w - LEFT - 4)) * (hi - lo);
-      const w = perf.view[1] - perf.view[0];
-      this.onView([t - w / 2, t + w / 2]);
-    };
+    const CURSOR = { l: "ew-resize", r: "ew-resize", move: "grab", new: "crosshair" };
+    this.cv.addEventListener("pointermove", (e) => {
+      if (!e.buttons) this.cv.style.cursor = CURSOR[this.modeAt(e.offsetX)];
+    });
     this.cv.addEventListener("pointerdown", (e) => {
-      this.cv.setPointerCapture(e.pointerId);
-      set(e);
-      const mv = (ev: PointerEvent) => set(ev);
+      capture(this.cv, e.pointerId);
+      const mode = this.modeAt(e.offsetX);
+      const x0 = e.offsetX, v0 = [...perf.view] as [number, number];
+      const minW = (perf.span[1] - perf.span[0]) * 0.002;
+      if (mode === "move") this.cv.style.cursor = "grabbing";
+      const mv = (ev: PointerEvent) => {
+        const x = ev.offsetX, dt = this.tAt(x) - this.tAt(x0);
+        if (mode === "move") this.onView([v0[0] + dt, v0[1] + dt]);
+        else if (mode === "l") this.onView([Math.min(this.tAt(x), v0[1] - minW), v0[1]]);
+        else if (mode === "r") this.onView([v0[0], Math.max(this.tAt(x), v0[0] + minW)]);
+        else {
+          this.brush = [Math.min(x0, x), Math.max(x0, x)];
+          this.invalidate();
+        }
+      };
       this.cv.addEventListener("pointermove", mv);
-      this.cv.addEventListener("pointerup", () => this.cv.removeEventListener("pointermove", mv), { once: true });
+      this.cv.addEventListener("pointerup", (ev) => {
+        this.cv.removeEventListener("pointermove", mv);
+        this.cv.style.cursor = CURSOR[this.modeAt(ev.offsetX)];
+        if (mode !== "new") return;
+        const b = this.brush;
+        this.brush = null;
+        if (b && b[1] - b[0] >= 3) this.onView([this.tAt(b[0]), this.tAt(b[1])]);
+        else {
+          const t = this.tAt(ev.offsetX), w = v0[1] - v0[0];
+          this.onView([t - w / 2, t + w / 2]);
+        }
+        this.invalidate();
+      }, { once: true });
     });
   }
 
@@ -742,33 +789,49 @@ export class TraceOverview extends AxCanvas {
     const t = perf.t;
     if (!t || !this.dens.length) return;
     const g = this.g;
-    const n = this.w - LEFT - 4;
-    const rh = (this.h - 4) / t.ranks.length;
+    const n = this.n;
+    const rh = (this.h - 6) / t.ranks.length;
     const tones = [th.s4, th.s1, th.accent, th.s2, th.s3];
+    // the minimap is a recessed well with scanline bars, so it reads as an instrument above the tracks, not as one
+    g.fillStyle = alpha(th.void, 0.55);
+    g.fillRect(LEFT - 2, 0, n + 4, this.h - 3);
     this.dens.forEach((d, r) => {
-      const y = 2 + r * rh;
-      this.label(`R${r}`, 4, y + rh / 2, alpha(th.text, 0.6), 7.5);
+      const y = 1 + r * rh;
+      this.label(`R${r}`, 4, y + rh / 2, alpha(th.text, 0.5), 7.5);
       for (let x = 0; x < n; x++) {
         let c = -1;
         for (let k = 0; k < 5; k++) if (d[x * 6 + k]) c = k;
-        if (d[x * 6 + 5] === 2) {
-          g.fillStyle = alpha(th.alert, 0.5);
-          g.fillRect(LEFT + x, y + 1, 1, rh - 2);
-        } else if (c >= 0) {
-          g.fillStyle = alpha(tones[c], 0.55);
-          g.fillRect(LEFT + x, y + 1, 1, rh - 2);
-        } else if (d[x * 6 + 5]) {
-          g.fillStyle = alpha(th.text, 0.15);
-          g.fillRect(LEFT + x, y + 1, 1, rh - 2);
-        }
+        if (d[x * 6 + 5] === 2) g.fillStyle = alpha(th.alert, 0.5);
+        else if (c >= 0) g.fillStyle = alpha(tones[c], 0.55);
+        else if (d[x * 6 + 5]) g.fillStyle = alpha(th.text, 0.15);
+        else continue;
+        g.fillRect(LEFT + x, y + 1, 1, rh - 2);
       }
     });
-    const [lo, hi] = perf.span;
-    const a = LEFT + ((perf.view[0] - lo) / (hi - lo)) * n, b = LEFT + ((perf.view[1] - lo) / (hi - lo)) * n;
-    g.fillStyle = alpha(th.accent, 0.08);
-    g.fillRect(a, 0, Math.max(2, b - a), this.h);
+    g.fillStyle = alpha(th.void, 0.45);
+    for (let y = 2; y < this.h - 4; y += 2) g.fillRect(LEFT, y, n, 1);
+
+    const a = this.xOf(perf.view[0]), b = Math.max(a + 2, this.xOf(perf.view[1]));
+    g.fillStyle = alpha(th.void, 0.35);
+    g.fillRect(LEFT, 0, Math.max(0, a - LEFT), this.h - 3);
+    g.fillRect(b, 0, Math.max(0, LEFT + n - b), this.h - 3);
     g.strokeStyle = th.accent;
-    g.strokeRect(a + 0.5, 0.5, Math.max(2, b - a - 1), this.h - 1);
+    g.lineWidth = 1;
+    g.strokeRect(Math.round(a) + 0.5, 0.5, Math.round(b - a) - 1, this.h - 4);
+    g.fillStyle = th.accent;
+    for (const x of [a, b - 2]) g.fillRect(Math.round(x), (this.h - 3) / 2 - 4, 2, 8);
+
+    if (this.brush) {
+      const [x0, x1] = this.brush;
+      g.fillStyle = alpha(th.accent, 0.14);
+      g.fillRect(x0, 0, x1 - x0, this.h - 3);
+      g.setLineDash([2, 2]);
+      g.strokeStyle = alpha(th.accent, 0.8);
+      g.strokeRect(Math.round(x0) + 0.5, 0.5, Math.round(x1 - x0), this.h - 4);
+      g.setLineDash([]);
+      this.label(fmtTime(this.tAt(x1) - this.tAt(x0)), x1 + 4, (this.h - 3) / 2, th.accent, 7.5);
+    }
+    this.hair(0, this.h - 1, this.w, this.h - 1, th.line, 0.9);
   }
 }
 
@@ -1202,17 +1265,23 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
     showDetail();
     if (perf.sel) sideTabs.select("slice");
   });
+  let roofView: { before: [number, number]; framed: [number, number] } | null = null;
   roof.addEventListener("pick", (e) => {
     const id = (e as CustomEvent<string | null>).detail;
     if (!id) {
       perf.sel = null;
+      // the view goes back to where it was before the roofline framed a slice, unless it has moved since
+      if (roofView && perf.view[0] === roofView.framed[0] && perf.view[1] === roofView.framed[1]) view.setView(roofView.before);
+      roofView = null;
       view.invalidate();
       showDetail();
       return;
     }
     const [r, ti, i] = id.slice(6).split(":").map(Number);
+    const before = roofView?.before ?? ([...perf.view] as [number, number]);
     perf.sel = { r, t: ti, i };
     view.frameSlice(perf.sel);
+    roofView = { before, framed: [...perf.view] as [number, number] };
     showDetail();
     sideTabs.select("slice");
   });
