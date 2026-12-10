@@ -219,20 +219,21 @@ Views in an app share records by id, such as `rank:3`, `slice:1:0:812` or `head:
 
 1. Between panels, a leader leaves the source panel by the edge facing the target, runs along the gutter, and turns into the target. A target below or above takes the gutter under or over the source first, since layouts split into rows of panels. Within a panel, a leader leaves sideways and bends at 45 degrees.
 2. The stretches of a leader that cross a panel draw at 40% strength through an SVG mask, so lines over plots and small text stay quiet. Gutter stretches draw at full strength.
-3. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 0.22 s, with a short white pulse at its head.
-4. Four corner brackets close on the target with an overshoot, then hold still. They keep inside their panel and the viewport.
+3. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 90 ms, with a short white pulse at its head.
+4. Four corner brackets close on the target by scaling in over 120 ms, then hold still. They keep inside their panel and the viewport.
 
 An anchor can also give the radius `r` of the mark at its point, and the brackets then clear the mark by 3px. An anchor for a table row gives the row's width `w` and height `h` instead. The brackets then sit in the row's corners, and leaders meet the row's edge on the side facing the other end.
 
 The hub plays each gesture as a ripple, so a selection reaches the views one after another instead of all at once. On a select, an opened finding or a hover, it stamps the time and the point of the gesture and asks every anchor where the records are. Then it times a lock for each point:
 
 - Points in the panel the gesture came from lock at once.
-- On a select or hover, the other points lock in order of distance from the gesture, 70 ms apart for a select and 45 ms for a hover.
-- On an opened finding, the evidence locks in list order, 120 ms apart, so its leaders draw one after another.
+- On a select, the other points lock in order of distance from the gesture, 30 ms apart.
+- On an opened finding, the evidence locks in list order, at most 40 ms apart and within 120 ms in all, so its leaders draw one after another.
+- On a hover, every point locks at once, so the locks keep up with a sweep across records.
 
 The steps scale with the dialect. `hub.lock` and `hub.hovered` hold the current ripples. A change that code makes, without a click, key or pointer move in the last 600 ms, gets no ripple and lands at once, and so does every change under reduced motion.
 
-`AxLinks` draws from the ripple. Each leader traces so that it reaches its target as the target's lock lands. A select's leaders fade once they have landed, and its brackets stay on the selected records. Hovered records get soft dashed leaders, and an opened finding keeps its leaders. Lines and brackets that go away fade out over 150 ms. While a select or finding ripple runs, panels that hold none of its records dim to 70% and come back once the last lock has landed.
+`AxLinks` draws from the ripple. Each leader traces so that it reaches its target as the target's lock lands. A select's leaders fade once they have landed, and its brackets stay on the selected records. Hovered records get soft dashed leaders, and an opened finding keeps its leaders. A finding previewed on hover gets its leaders and brackets at once, without the trace. The lines of a hover or a preview go at once when the pointer moves on, so the next one replaces them without a wait. Other lines and brackets that go away fade out over 150 ms.
 
 A canvas view can mark the moment a ripple reaches it. `hub.reached(node)` gives the time the first lock lands inside the node's box, and `since(at, ms)` on `AxCanvas` turns it into a one-shot progress from 0 to 1 and keeps the canvas drawing until the mark ends. Unlike `tween()`, it runs with updates off, since it answers a gesture. The heat map and strip outline their lit rows this way, and the line plot draws its ghost trace on.
 
@@ -300,7 +301,7 @@ With reduced motion, data still updates, and all of this motion stops:
 - alert loops, rolling digits, segment fills and canvas tweens
 - text decodes, table row moves, and log and findings entrances
 - finding diagram draw-ins
-- linked-view ripples, panel dimming and hover chains
+- linked-view ripples and hover chains
 - the slow turn of the 3D views
 
 Contrast ratios of each ink on the panel ground, against the WCAG thresholds of 4.5 for body text and 3 for large text and marks:

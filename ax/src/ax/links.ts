@@ -1,9 +1,11 @@
 import { AxElement, DIALECTS, onData, storeOf, svg } from "./core";
-import { hub, panelAt, type Hit, type Ripple } from "./hub";
+import { hub, panelAt, TRACE, type Hit, type Ripple } from "./hub";
 
 type P = { x: number; y: number; r?: number; w?: number; h?: number };
 type Box = { left: number; top: number; right: number; bottom: number };
 /** `faint` gives the time a persistent leader fades in, after the ripple's own leader has faded. */
+/** How long a select's leader shows from the start of its trace until it has faded, in ms at the snap dialect. */
+const WAVE = 300;
 type Lead = { at: number; soft?: boolean; wave?: boolean; pulse?: boolean; faint?: number };
 
 /**
@@ -12,10 +14,10 @@ type Lead = { at: number; soft?: boolean; wave?: boolean; pulse?: boolean; faint
  * and a hovered record gets lines joining the places other views show it.
  *
  * Each gesture plays as a ripple that the hub times: brackets close one view after another, each leader traces
- * toward its bracket with a bright pulse at its head, and the leaders of a select fade once they have landed.
- * Panels that hold none of the records dim until the ripple is over. Lines and brackets that go away fade out over
- * 150 ms. The overlay draws only while something is lit and leaves the DOM alone while nothing moves, so it costs
- * nothing at rest.
+ * toward its bracket with a bright pulse at its head, and the leaders of a select fade once they have landed. The
+ * lines of a hover or a previewed finding appear at once and go at once, so a sweep replaces them without a wait.
+ * Other lines and brackets that go away fade out over 150 ms. The overlay draws only while something is lit and
+ * leaves the DOM alone while nothing moves, so it costs nothing at rest.
  *
  * Leaders between panels leave the source panel by the edge facing the target and run along the gutter beside it.
  * The stretches that cross a panel draw at 40% strength through a mask, so lines over plots and text stay quiet.
@@ -35,18 +37,14 @@ export class AxLinks extends AxElement {
   private shown = new Map<string, SVGGElement>();
   private dying = new Map<string, { g: SVGGElement; t: number }>();
   private sig = "";
-  private dimFor: Ripple | null = null;
-  private dimmed = new Set<Element>();
-  private dimTimer = 0;
+  /** The groups drawn last for a hover or a preview, which go without fading out. */
+  private quick = new Set<string>();
   private outTimer = 0;
 
   protected init() {
     this.root = svg("svg", { class: "links__svg" });
     this.append(this.root);
-    this.listen(hub, "change", () => {
-      if (hub.lock !== this.dimFor) this.dim(hub.lock);
-      this.draw();
-    });
+    this.listen(hub, "change", () => this.draw());
     this.listen(document, "ax-layout", () => hub.active && this.draw());
   }
 
@@ -66,17 +64,17 @@ export class AxLinks extends AxElement {
 
   protected disconnected() {
     this.stopData?.();
-    this.undim();
   }
 
   draw() {
     const now = performance.now();
     const dur = DIALECTS[storeOf(this).s.dialect].dur;
     const groups = new Map<string, { sig: string; nodes: () => SVGElement[] }>();
+    const quick = new Set<string>();
     const alive = new Map<string, number>();
     // a record without a ripple behind it locks when it first appears, or at once when code changed the selection
     const timeOf = (key: string, hit: Hit | undefined, still = false) => {
-      const t = hit?.at ?? this.born.get(key) ?? (still ? now - 1e4 : now + 220 * dur);
+      const t = hit?.at ?? this.born.get(key) ?? (still ? now - 1e4 : now + TRACE * dur);
       if (!hit) alive.set(key, t);
       return t;
     };
@@ -120,9 +118,10 @@ export class AxLinks extends AxElement {
             if (seen.has(k)) return;
             seen.add(k);
             const key = `${f.id}|${id}|${i}`;
-            const at = timeOf(key, hitOf(r, id, i));
+            const at = timeOf(key, hitOf(r, id, i), hub.previewing);
             const ft = fit(t);
-            put(key, () => this.leader(route(s, ft), ft, f.severity, { at, pulse: true }, now), s, t);
+            put(key, () => this.leader(route(s, ft), ft, f.severity, { at, pulse: !hub.previewing }, now), s, t);
+            if (hub.previewing) quick.add(key);
           });
         n = seen.size;
         put(`${f.id}|src`, () => [svg("circle", { cx: s.x, cy: s.y, r: 2.5, class: "links__src" })], s);
@@ -145,7 +144,7 @@ export class AxLinks extends AxElement {
           const key = `sel|${id}|${i}`;
           const at = timeOf(key, hit, true);
           // the leaders of a select fade once they land, and the brackets stay
-          const fade = at + 900 * dur;
+          const fade = at + (WAVE - TRACE) * dur;
           const lead = hit && !hit.src && r?.from && now < fade ? r.from : null;
           const ft = fit(t);
           if (lead) put(key, () => this.leader(route(lead, ft), ft, "info", { at, wave: true, pulse: true }, now), lead, t);
@@ -164,6 +163,7 @@ export class AxLinks extends AxElement {
           const at = timeOf(key, hit);
           const ft = fit(t);
           put(key, () => this.leader(route(from, ft), ft, "info", { at, soft: true }, now), from, t);
+          quick.add(key);
         });
         n = Math.max(1, pts.length - 1);
       }
@@ -176,12 +176,13 @@ export class AxLinks extends AxElement {
     const mask = panes.map((b) => `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)},${Math.round(b.height)}`).join(" ");
     for (const [k, t] of this.dying) if (now - t.t > 160) this.dying.delete(k);
     for (const [k, g] of this.shown)
-      if (!groups.has(k) && !this.dying.has(k)) {
+      if (!groups.has(k) && !this.dying.has(k) && !this.quick.has(k)) {
         g.classList.add("is-out");
         this.dying.set(k, { g, t: now });
       }
     for (const k of groups.keys()) this.dying.delete(k);
     this.born = alive;
+    this.quick = quick;
     const sig = `${lk};${mask};${[...groups].map(([k, g]) => `${k}@${g.sig}`).join(";")};${[...this.dying.keys()].join(";")}`;
     if (sig === this.sig) return;
     this.sig = sig;
@@ -204,8 +205,8 @@ export class AxLinks extends AxElement {
   }
 
   /**
-   * Four corner brackets that close on `t` with an overshoot at time `at`, and a dot at its center. They clear the
-   * mark's radius by 3px, so they frame the view's own highlight.
+   * Four corner brackets that close on `t` at time `at`, and a dot at its center. They clear the mark's radius by 3px,
+   * so they frame the view's own highlight.
    */
   private bracket(t: P, sev: string, at: number, now: number): SVGElement[] {
     // a row gets corners just inside its own box, so the locks on neighbouring rows stay apart
@@ -260,36 +261,5 @@ export class AxLinks extends AxElement {
       n.setAttribute("mask", "url(#ax-links-mask)");
     }
     return [...nodes, ...this.bracket(t, sev, o.at, now)];
-  }
-
-  /**
-   * Dims the panels that hold none of the ripple's records until its last lock has landed. A hover ripple leaves
-   * the panels as they are.
-   */
-  private dim(r: Ripple | null) {
-    if (r?.kind === "hover") return;
-    this.dimFor = r;
-    this.undim();
-    const next = new Set<Element>();
-    if (r) {
-      const keep = [r.panel, ...r.hits.map((h) => h.panel)].filter((p): p is Element => !!p);
-      const scope = this.closest("ax-screen") ?? document;
-      for (const p of scope.querySelectorAll("ax-panel")) {
-        if (!p.getClientRects().length || keep.some((k) => p.contains(k))) continue;
-        const up = p.parentElement?.closest("ax-panel");
-        if (up && next.has(up)) continue;
-        next.add(p);
-      }
-      const dur = DIALECTS[storeOf(this).s.dialect].dur;
-      if (next.size) this.dimTimer = window.setTimeout(() => this.undim(), r.end - performance.now() + 420 * dur);
-    }
-    for (const p of next) p.classList.add("is-dim");
-    this.dimmed = next;
-  }
-
-  private undim() {
-    clearTimeout(this.dimTimer);
-    for (const p of this.dimmed) p.classList.remove("is-dim");
-    this.dimmed.clear();
   }
 }

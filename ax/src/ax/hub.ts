@@ -69,6 +69,9 @@ export interface Hit {
   panel: Element | null;
 }
 
+/** How long a leader traces before its lock lands, in ms at the snap dialect. */
+export const TRACE = 90;
+
 /**
  * A ripple: the timeline of one gesture across the views. `lock` ripples come from a select or an opened finding,
  * and `hover` ripples from a hovered record.
@@ -140,7 +143,7 @@ class Hub extends EventTarget {
 
   /**
    * Opens a finding, or closes it with null. A `preview`, as on hovering a finding, lights the evidence and draws its
-   * leaders at once, without the tour, the panel dimming or the `focus` event that moves views to the evidence.
+   * leaders at once, without the tour or the `focus` event that moves views to the evidence.
    */
   open(f: Finding | null, preview = false) {
     if (f === this.inspect && preview === this.previewing) return;
@@ -259,8 +262,9 @@ class Hub extends EventTarget {
 
   /**
    * Times a ripple across the anchors of `ids`, or returns null when no recent gesture caused the change or motion is
-   * reduced. An opened finding locks its evidence in list order, 120 ms apart. A select or hover locks the records
-   * in order of distance from the gesture: the source panel at once, then one view after another.
+   * reduced. An opened finding locks its evidence in list order, at most 40 ms apart and within 120 ms. A select locks
+   * the records in order of distance from the gesture: the source panel at once, then one view after another, 30 ms
+   * apart. A hover locks everything at once, so the locks keep up with a sweep across records.
    */
   private ripple(kind: Ripple["kind"], ids: string[]): Ripple | null {
     const t0 = performance.now();
@@ -277,16 +281,14 @@ class Hub extends EventTarget {
       });
     if (hits.length > 48) hits.length = 48;
     const dist = (h: Hit) => (from ? Math.hypot(h.x - from.x, h.y - from.y) : 0);
-    // a leader traces for 220 ms before its lock lands
-    const trace = 220 * dur;
+    const trace = TRACE * dur;
     if (kind === "open") {
-      const step = Math.min(120, 1400 / Math.max(1, hits.length - 1)) * dur;
+      const step = Math.min(40, 120 / Math.max(1, hits.length - 1)) * dur;
       hits.forEach((h, i) => (h.at = t0 + trace + i * step));
-    } else {
-      const step = (kind === "hover" ? 45 : 70) * dur;
+    } else if (kind === "select") {
       hits.sort((a, b) => Number(b.src) - Number(a.src) || dist(a) - dist(b));
       let i = 0;
-      for (const h of hits) h.at = h.src ? t0 : t0 + trace + i++ * step;
+      for (const h of hits) h.at = h.src ? t0 : t0 + trace + i++ * 30 * dur;
     }
     const src = hits.filter((h) => h.src).sort((a, b) => dist(a) - dist(b))[0];
     const end = hits.reduce((m, h) => Math.max(m, h.at), t0);

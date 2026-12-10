@@ -1,6 +1,6 @@
 import { AxCanvas, AxElement, DIALECTS, alpha, ease, el, onData, reducedMotion, setText, storeOf, theme, type Listener, type ListenOpts, type Theme } from "./core";
 import { unfold } from "./layout";
-import { hub, SEV_RANK, type Finding, type Severity } from "./hub";
+import { hub, SEV_RANK, TRACE, type Finding, type Severity } from "./hub";
 
 export function sevTone(th: Theme, s: Severity) {
   return s === "alert" ? th.alert : s === "warn" ? th.warn : th.accent;
@@ -256,7 +256,7 @@ export class AxIssues extends AxElement {
         } else parts.push(facts);
         if (this.opened === f.id) {
           // the facts type in as the first leader's lock lands
-          const wait = reducedMotion.matches ? 0 : 220 * DIALECTS[storeOf(this).s.dialect].dur;
+          const wait = reducedMotion.matches ? 0 : TRACE * DIALECTS[storeOf(this).s.dialect].dur;
           facts.hidden = wait > 0;
           setTimeout(() => {
             facts.hidden = false;
