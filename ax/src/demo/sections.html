@@ -160,13 +160,13 @@
     </div>
   </ax-panel>
   <ax-panel class="d-sc" code="P2" title="Feature" sub="Space" tone="s4">
-    <ax-scatter sample points="900" seed="8"></ax-scatter>
+    <ax-scatter sample points="900" seed="8" live></ax-scatter>
   </ax-panel>
   <ax-panel class="d-bars" code="P3" title="Latency" sub="Distribution" tone="s2">
     <ax-bars sample bins="28" seed="21" tone="s1" live></ax-bars>
   </ax-panel>
   <ax-panel class="d-tl" code="P4" title="Temporal event" sub="Sequencing" tone="s4" flush>
-    <ax-timeline sample live></ax-timeline>
+    <ax-timeline sample live period="0.1" step="2"></ax-timeline>
   </ax-panel>
   <ax-panel class="d-heat" code="P5" title="Site" sub="Load">
     <ax-heat sample rows="7" cols="24" seed="9" labels="A-07,B-12,C-03,D-41,E-09,F-22,G-05" live period="1.2"></ax-heat>

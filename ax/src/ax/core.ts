@@ -119,6 +119,33 @@ export const DIALECTS: Record<string, { dur: number; ease: string }> = {
   glide: { dur: 1.7, ease: "cubic-bezier(0.22, 1, 0.36, 1)" },
 };
 
+/** Cubic bezier easing through (x1, y1) and (x2, y2), solved for t by Newton steps, as in CSS `cubic-bezier()`. */
+function bezier(x1: number, y1: number, x2: number, y2: number) {
+  const f = (a: number, b: number, t: number) => ((1 - 3 * b + 3 * a) * t + (3 * b - 6 * a)) * t * t + 3 * a * t;
+  const df = (a: number, b: number, t: number) => 3 * (1 - 3 * b + 3 * a) * t * t + 2 * (3 * b - 6 * a) * t + 3 * a;
+  return (x: number) => {
+    let t = x;
+    for (let i = 0; i < 6; i++) {
+      const d = df(x1, x2, t);
+      if (Math.abs(d) < 1e-6) break;
+      t -= (f(x1, x2, t) - x) / d;
+    }
+    return f(y1, y2, Math.min(1, Math.max(0, t)));
+  };
+}
+
+/** Script forms of the dialect easings, for motion drawn on canvas or written from script. */
+const EASES: Record<string, (t: number) => number> = {
+  snap: bezier(0.16, 1, 0.3, 1),
+  stepped: (t) => Math.floor(t * 5) / 5,
+  glide: bezier(0.22, 1, 0.36, 1),
+};
+
+/** Eases linear progress `t` from 0 to 1 in the dialect of `s`. */
+export function ease(t: number, s: Settings = store.s) {
+  return t >= 1 ? 1 : t <= 0 ? 0 : EASES[s.dialect](t);
+}
+
 const STORAGE_KEY = "ax.settings.v1";
 
 export interface StoreOptions {
@@ -704,6 +731,9 @@ export abstract class AxCanvas extends AxElement {
   private stop: (() => void) | null = null;
   private said = "";
   private layers = new Map<string, { cv: HTMLCanvasElement; g: CanvasRenderingContext2D; key: string; th: Theme | null }>();
+  private tweens = new Map<string, { t0: number; ms: number }>();
+  /** The time of the frame being drawn, in ms on the `performance.now()` clock. */
+  protected now = 0;
 
   static all = new Set<AxCanvas>();
 
@@ -798,6 +828,7 @@ export abstract class AxCanvas extends AxElement {
   private frame = () => {
     if (!this.dirty || !this.visible || this.w < 2) return;
     this.dirty = false;
+    this.now = performance.now();
     const { g } = this;
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.cv.width, this.cv.height);
@@ -809,6 +840,10 @@ export abstract class AxCanvas extends AxElement {
       this.draw(th);
     } finally {
       drawing = null;
+    }
+    for (const [k, t] of this.tweens) {
+      if (this.now - t.t0 >= t.ms) this.tweens.delete(k);
+      else this.dirty = true;
     }
     const said = this.getAttribute("aria-label") ?? this.describe();
     if (said !== this.said) this.cv.setAttribute("aria-label", (this.said = said));
@@ -861,6 +896,30 @@ export abstract class AxCanvas extends AxElement {
     this.g.setTransform(1, 0, 0, 1, 0, 0);
     this.g.drawImage(L.cv, 0, 0);
     this.g.restore();
+  }
+
+  /**
+   * Starts the transition `key`, `ms` long at the snap dialect and scaled by the dialect's duration, and redraws the
+   * canvas on every frame until it ends. A restart begins a new clock, so the caller keeps the state it drew last as
+   * the new starting point. Reduced motion, updates off and an offscreen canvas skip the transition, so `progress()`
+   * reads 1 at once.
+   */
+  protected tween(key: string, ms: number) {
+    const s = this.store.s;
+    this.invalidate();
+    if (reducedMotion.matches || s.updates === "off" || !this.visible) this.tweens.delete(key);
+    else this.tweens.set(key, { t0: performance.now(), ms: ms * DIALECTS[s.dialect].dur });
+  }
+
+  /** Linear progress of the transition `key` from 0 to 1, or 1 when it is not running. */
+  protected progress(key: string): number {
+    const t = this.tweens.get(key);
+    return t ? Math.min(1, Math.max(0, (this.now - t.t0) / t.ms)) : 1;
+  }
+
+  /** Progress of the transition `key` through the dialect's easing. */
+  protected eased(key: string): number {
+    return ease(this.progress(key), this.store.s);
   }
 
   /** The settings this canvas draws from, found on connect. */

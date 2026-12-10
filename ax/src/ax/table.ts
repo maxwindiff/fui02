@@ -1,5 +1,5 @@
-import { AxElement, el, every, fmt, signed, type Listener, type ListenOpts, keys } from "./core";
-import { tail } from "./motion";
+import { AxElement, DIALECTS, el, every, fmt, reducedMotion, setText, signed, storeOf, type Listener, type ListenOpts, keys } from "./core";
+import { countTo, decode, tail } from "./motion";
 
 export type ColType = "id" | "text" | "num" | "delta" | "seg" | "spark" | "status";
 
@@ -13,11 +13,22 @@ export interface Column {
   /** For seg columns: the share of the range where cells turn warn and alert. */
   warn?: number;
   alert?: number;
+  /** For num columns: a faint bar behind each value, as long as the value's share of the column's range. */
+  bar?: boolean;
   /** For sample tables: how far a num column may move per update, as a share of its value. */
   jitter?: number;
 }
 
 export type Row = Record<string, unknown>;
+
+/** Groups rows under subheads by the value of `key`. Each subhead shows the group's name and row count, and `stat`. */
+export interface Grouping {
+  key: string;
+  /** What the rows are called in the count, such as "series". */
+  noun?: string;
+  /** One summary of a num column per group: its label, the column key, and how to combine the values. */
+  stat?: { label: string; key: string; of: "median" | "mean" | "sum" | "max" };
+}
 
 const STATUS: Record<string, string> = { ok: "ok", warn: "warn", alert: "alert", idle: "text", info: "s1" };
 
@@ -29,9 +40,9 @@ export interface AxTable {
 }
 
 /**
- * A dense data grid. Set `columns` and `rows`; click a header to sort and a row to select it. With `sample` and
- * `live`, a random visible row changes its `jitter` columns every few hundred milliseconds and the changed cells
- * flash once.
+ * A dense data grid. Set `columns` and `rows`; click a header to sort and a row to select it. Sorting and filtering
+ * move the visible rows to their new places. With `sample` and `live`, a random visible row changes its `jitter`
+ * columns every few hundred milliseconds, and now and then a row changes status.
  */
 export class AxTable extends AxElement {
   private cols: Column[] = [];
@@ -41,9 +52,16 @@ export class AxTable extends AxElement {
   private asc = false;
   private sel: Row | null = null;
   private pred: ((r: Row) => boolean) | null = null;
+  private grouping: Grouping | null = null;
   private tbody!: HTMLTableSectionElement;
   private thead!: HTMLTableSectionElement;
   private trs = new Map<Row, HTMLTableRowElement>();
+  private rowOf = new WeakMap<HTMLTableRowElement, Row>();
+  private groups = new Map<string, { tr: HTMLTableRowElement; stat: HTMLElement | null; rows: Row[] }>();
+  /** The low and high value of each bar column over all rows, found when the body renders. */
+  private ranges = new Map<string, [number, number]>();
+  /** When each row last changed status, so a row that flaps gets only the pip blink. */
+  private flaps = new WeakMap<Row, number>();
   private stop: (() => void) | null = null;
   /** Called for each rendered row, so an app can add classes or attributes that survive sorting and filtering. */
   decorate: ((row: Row, tr: HTMLTableRowElement) => void) | null = null;
@@ -55,7 +73,7 @@ export class AxTable extends AxElement {
     this.append(t);
     this.tbody.addEventListener("click", (e) => {
       const tr = (e.target as Element).closest("tr");
-      const row = tr && this.view[tr.sectionRowIndex];
+      const row = tr && this.rowOf.get(tr);
       if (row) this.select(row);
     });
     // up and down move the selection through the visible rows
@@ -88,6 +106,16 @@ export class AxTable extends AxElement {
     return this.data;
   }
 
+  /** Groups the rows under subheads, or lists them flat with null. */
+  set groupBy(g: Grouping | null) {
+    this.grouping = g;
+    this.renderBody();
+  }
+
+  get groupBy() {
+    return this.grouping;
+  }
+
   redecorate() {
     if (this.decorate) for (const [r, tr] of this.trs) this.decorate(r, tr);
   }
@@ -98,7 +126,7 @@ export class AxTable extends AxElement {
 
   filter(pred: ((r: Row) => boolean) | null) {
     this.pred = pred;
-    this.renderBody();
+    this.flip(() => this.renderBody());
   }
 
   select(row: Row | null) {
@@ -113,7 +141,7 @@ export class AxTable extends AxElement {
     this.sortKey = key;
     this.asc = asc;
     this.renderHead();
-    this.renderBody();
+    this.flip(() => this.renderBody());
   }
 
   private renderHead() {
@@ -137,40 +165,168 @@ export class AxTable extends AxElement {
       const dir = this.asc ? 1 : -1;
       v.sort((a, b) => cmp(a[k], b[k]) * dir);
     }
+    this.ranges.clear();
+    for (const c of this.cols) {
+      if (!c.bar) continue;
+      let lo = Infinity, hi = -Infinity;
+      for (const r of this.data) if (typeof r[c.key] === "number") (lo = Math.min(lo, r[c.key] as number)), (hi = Math.max(hi, r[c.key] as number));
+      this.ranges.set(c.key, [lo, hi]);
+    }
+    const G = this.grouping;
+    const blocks: [string | null, Row[]][] = [];
+    if (G) {
+      const by = new Map<string, Row[]>();
+      for (const r of v) {
+        const k = String(r[G.key] ?? "");
+        if (!by.has(k)) by.set(k, []);
+        by.get(k)!.push(r);
+      }
+      const dir = this.sortKey === G.key && !this.asc ? -1 : 1;
+      for (const k of [...by.keys()].sort((a, b) => a.localeCompare(b) * dir)) blocks.push([k, by.get(k)!]);
+      v = blocks.flatMap((b) => b[1]);
+    } else blocks.push([null, v]);
     this.view = v;
     this.tbody.innerHTML = "";
     this.trs.clear();
+    this.groups.clear();
     const frag = document.createDocumentFragment();
-    for (const r of v) {
-      const tr = document.createElement("tr");
-      for (const c of this.cols) tr.append(this.cell(c, r[c.key]));
-      if (r === this.sel) tr.classList.add("is-sel");
-      this.decorate?.(r, tr);
-      this.trs.set(r, tr);
-      frag.append(tr);
+    for (const [name, rows] of blocks) {
+      if (name != null) frag.append(this.subhead(name, rows));
+      for (const r of rows) {
+        const tr = document.createElement("tr");
+        for (const c of this.cols) tr.append(this.cell(c, r[c.key]));
+        if (r === this.sel) tr.classList.add("is-sel");
+        this.decorate?.(r, tr);
+        this.trs.set(r, tr);
+        this.rowOf.set(tr, r);
+        frag.append(tr);
+      }
     }
     this.tbody.append(frag);
   }
 
+  private subhead(name: string, rows: Row[]) {
+    const G = this.grouping!;
+    const tr = el("tr", "ax-tbl__group");
+    const td = el("td");
+    td.colSpan = this.cols.length;
+    const box = el("span", "ax-tbl__gh");
+    box.append(el("b", "", name), el("span", "", `${rows.length} ${(G.noun ?? "rows").toUpperCase()}`));
+    let stat: HTMLElement | null = null;
+    if (G.stat) {
+      const k = el("span", "ax-tbl__gs", `${G.stat.label} `);
+      stat = el("em");
+      const col = this.cols.find((c) => c.key === G.stat!.key);
+      countTo(stat, this.summary(rows), (x) => fmt(x, col?.decimals ?? 0));
+      k.append(stat);
+      if (col?.unit) k.append(el("span", "u", col.unit));
+      box.append(k);
+    }
+    td.append(box);
+    tr.append(td);
+    this.groups.set(name, { tr, stat, rows });
+    return tr;
+  }
+
+  private summary(rows: Row[]) {
+    const st = this.grouping?.stat;
+    if (!st) return 0;
+    const xs = rows.map((r) => r[st.key]).filter((x): x is number => typeof x === "number");
+    if (!xs.length) return 0;
+    if (st.of === "sum" || st.of === "mean") return xs.reduce((a, b) => a + b, 0) / (st.of === "mean" ? xs.length : 1);
+    if (st.of === "max") return Math.max(...xs);
+    xs.sort((a, b) => a - b);
+    return xs.length % 2 ? xs[xs.length >> 1] : (xs[xs.length / 2 - 1] + xs[xs.length / 2]) / 2;
+  }
+
+  /**
+   * Runs `change`, a rebuild of the body, and moves each row that stays in view from its old place to its new one.
+   * Rows that come into view fade in. Only rows inside the scroll box are measured, before and after.
+   */
+  private flip(change: () => void) {
+    if (reducedMotion.matches || !this.isConnected || !this.trs.size) return change();
+    const box = this.getBoundingClientRect();
+    const seen = (r: DOMRect) => r.bottom > box.top && r.top < box.bottom;
+    const before = new Map<unknown, number>();
+    const keyed = () => [...this.trs, ...[...this.groups].map(([k, g]) => [`group:${k}`, g.tr] as const)];
+    for (const [k, tr] of keyed()) {
+      const r = tr.getBoundingClientRect();
+      if (seen(r)) before.set(k, r.top);
+    }
+    change();
+    const d = DIALECTS[storeOf(this).s.dialect];
+    const ms = 300 * d.dur;
+    let fresh = 0;
+    for (const [k, tr] of keyed()) {
+      const r = tr.getBoundingClientRect();
+      if (!seen(r)) continue;
+      const old = before.get(k);
+      if (old == null) tr.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: ms * 0.6, delay: Math.min(fresh++, 12) * 12, easing: d.ease, fill: "backwards" });
+      else if (Math.abs(old - r.top) > 0.5) {
+        // rows that travel past several others dim mid-flight, so the text of crossing rows does not stack up
+        const dy = old - r.top, far = Math.abs(dy) > r.height * 2;
+        tr.animate([{ transform: `translateY(${dy}px)` }, { opacity: far ? 0.3 : 1, offset: 0.4 }, { transform: "none" }], { duration: ms, easing: d.ease });
+      }
+    }
+  }
+
   private cell(c: Column, v: unknown): HTMLTableCellElement {
     const td = document.createElement("td");
-    fill(td, c, v);
+    fill(td, c, v, this.ranges.get(c.key));
     return td;
   }
 
-  /** Sets one value and flashes the cell green or red by the direction of change. */
+  /**
+   * Sets one value. A number counts or ticks its changed digits and flashes its cell by the direction of change. A
+   * delta shows its direction's color only while that flash lasts. A meter lights its new cells from the old level,
+   * and a status change blinks the pip, grows a rail down the row's left edge in the new status color and decodes
+   * the code.
+   */
   update(row: Row, key: string, value: unknown) {
     const prev = row[key];
     row[key] = value;
     const tr = this.trs.get(row);
     const ci = this.cols.findIndex((c) => c.key === key);
+    const G = this.grouping;
+    if (G?.stat?.key === key) {
+      const g = this.groups.get(String(row[G.key] ?? ""));
+      const col = this.cols[ci];
+      if (g?.stat) countTo(g.stat, this.summary(g.rows), (x) => fmt(x, col?.decimals ?? 0));
+    }
     if (!tr || ci < 0) return;
+    const c = this.cols[ci];
     const td = tr.cells[ci];
-    fill(td, this.cols[ci], value);
-    if (typeof value === "number" && typeof prev === "number" && value !== prev && this.cols[ci].type !== "delta") {
+    if (c.type === "status" && prev !== value) this.status(row, tr, td, String(value));
+    else fill(td, c, value, this.ranges.get(c.key));
+    if (typeof value === "number" && typeof prev === "number" && value !== prev && c.type !== "seg") {
       td.dataset.tick = value > prev ? "up" : "down";
       tail(td, 9);
     }
+  }
+
+  private status(row: Row, tr: HTMLTableRowElement, td: HTMLTableCellElement, v: string) {
+    const wrap = td.querySelector<HTMLElement>(".ax-cell-status");
+    const pip = wrap?.querySelector("ax-pip");
+    const code = wrap?.lastElementChild as HTMLElement | null;
+    if (!wrap || !pip || !code) return fill(td, { key: "", label: "", type: "status" }, v);
+    const [s, text] = v.split(":");
+    const tone = STATUS[s] || "text";
+    wrap.setAttribute("tone", tone);
+    if (s === "idle") pip.setAttribute("state", "off");
+    else pip.removeAttribute("state");
+    const now = performance.now();
+    const flap = now - (this.flaps.get(row) ?? -Infinity) < 1000;
+    this.flaps.set(row, now);
+    pip.classList.remove("is-flash");
+    void (pip as HTMLElement).offsetWidth;
+    pip.classList.add("is-flash");
+    if (flap) return setText(code, (text || s).toUpperCase());
+    tr.style.setProperty("--rail", `var(--ax-${tone === "text" ? "t45" : tone})`);
+    tr.classList.remove("is-rail");
+    void tr.offsetWidth;
+    tr.classList.add("is-rail");
+    tail(tr, 20);
+    decode(code, (text || s).toUpperCase());
   }
 
   protected connected() {
@@ -178,6 +334,7 @@ export class AxTable extends AxElement {
     this.stop = every(this.num("period", 0.35), () => {
       if (!this.view.length) return;
       const row = this.view[(Math.random() * Math.min(this.view.length, 40)) | 0];
+      const sc = this.cols.find((d) => d.type === "status")?.key;
       for (const c of this.cols) {
         if (!c.jitter) continue;
         const v = row[c.key];
@@ -186,6 +343,14 @@ export class AxTable extends AxElement {
           this.update(row, c.key, nv);
           const dk = this.cols.find((d) => d.type === "delta")?.key;
           if (dk && c.type === "num") this.update(row, dk, ((nv - v) / (v || 1)) * 100 + ((row[dk] as number) || 0) * 0.6);
+          // a meter crossing its alert share raises the row's status, and falling back clears it
+          if (sc && c.type === "seg" && c.alert != null) {
+            const st = String(row[sc]);
+            const code = () => String(10 + ((Math.random() * 89) | 0));
+            if (nv >= c.alert && !st.startsWith("alert")) this.update(row, sc, `alert:H${code()}`);
+            else if (nv < c.alert - 0.04 && st.startsWith("alert")) this.update(row, sc, "ok:OK");
+            else if (Math.random() < 0.04 && !st.startsWith("alert")) this.update(row, sc, st.startsWith("warn") ? "ok:OK" : `warn:W${code()}`);
+          }
         } else if (Array.isArray(v) && c.type === "spark") {
           const s = [...(v as number[]).slice(1), Math.max(0, Math.min(1, (v as number[])[v.length - 1] + (Math.random() - 0.5) * 0.25))];
           this.update(row, c.key, s);
@@ -209,28 +374,37 @@ function cmp(a: unknown, b: unknown) {
   return String(a).localeCompare(String(b));
 }
 
-function fill(td: HTMLTableCellElement, c: Column, v: unknown) {
+/** Writes `v` into `td`. A cell that already shows a value of the same type changes in place, so it can animate. */
+function fill(td: HTMLTableCellElement, c: Column, v: unknown, range?: [number, number]) {
   const t = c.type || "text";
-  td.className = `is-${t}${isNum(c) ? " is-num" : ""}`;
+  const cls = `is-${t}${isNum(c) ? " is-num" : ""}`;
+  const same = td.dataset.type === t;
+  td.dataset.type = t;
   if (t === "num") {
-    td.textContent = fmt(v as number, c.decimals ?? 0);
-    if (c.unit) td.append(el("span", "u", c.unit));
+    const n = v as number;
+    let val = td.firstElementChild as HTMLElement | null;
+    if (!same || !val) {
+      td.className = cls;
+      td.replaceChildren((val = el("span", "v")));
+      if (c.unit) td.append(el("span", "u", c.unit));
+    }
+    countTo(val, n, (x) => fmt(x, c.decimals ?? 0));
+    if (c.bar && range) {
+      td.classList.add("has-bar");
+      td.style.setProperty("--bar", String(Math.max(0.02, Math.min(1, (n - range[0]) / (range[1] - range[0] || 1))).toFixed(3)));
+    }
   } else if (t === "delta") {
     const n = v as number;
-    td.textContent = `${Math.abs(n) < 0.05 ? "–" : n > 0 ? "▲" : "▼"} ${signed(n, c.decimals ?? 1)}`;
-    td.classList.add(Math.abs(n) < 0.05 ? "is-flat" : n > 0 ? "is-up" : "is-down");
+    td.className = `${cls} ${Math.abs(n) < 0.05 ? "is-flat" : n > 0 ? "is-up" : "is-down"}`;
+    setText(td, `${Math.abs(n) < 0.05 ? "–" : n > 0 ? "▲" : "▼"} ${signed(n, c.decimals ?? 1)}`);
   } else if (t === "seg") {
-    const n = 10;
-    const lit = Math.round((v as number) * n);
-    const box = el("span", "ax-cell-seg");
-    for (let i = 0; i < n; i++) {
-      const k = (i + 0.5) / n;
-      box.append(el("i", i < lit ? (k >= (c.alert ?? 2) ? "alert" : k >= (c.warn ?? 2) ? "warn" : "on") : ""));
-    }
-    td.replaceChildren(box);
+    td.className = cls;
+    seg(td, c, v as number, same);
   } else if (t === "spark") {
+    td.className = cls;
     td.replaceChildren(sparkSvg(v as number[]));
   } else if (t === "status") {
+    td.className = cls;
     const [s, code] = String(v).split(":");
     const wrap = el("span", "ax-cell-status");
     wrap.setAttribute("tone", STATUS[s] || "text");
@@ -240,8 +414,33 @@ function fill(td: HTMLTableCellElement, c: Column, v: unknown) {
     wrap.style.color = "var(--ax-tone)";
     td.replaceChildren(wrap);
   } else {
+    td.className = cls;
     td.textContent = String(v ?? "");
   }
+}
+
+/** A ten-cell meter. On a change, the newly lit cells light one after another from the old level, as `ax-seg` does. */
+function seg(td: HTMLTableCellElement, c: Column, v: number, same: boolean) {
+  const n = 10;
+  const lit = Math.round(v * n);
+  let box = td.firstElementChild as HTMLElement | null;
+  if (!same || !box) {
+    box = el("span", "ax-cell-seg");
+    for (let i = 0; i < n; i++) box.append(el("i"));
+    td.replaceChildren(box);
+  }
+  const prev = box.dataset.lit == null ? lit : Number(box.dataset.lit);
+  if (box.dataset.lit === String(lit)) return;
+  box.dataset.lit = String(lit);
+  Array.from(box.children as HTMLCollectionOf<HTMLElement>).forEach((cell, i) => {
+    const k = (i + 0.5) / n;
+    let cl = i < lit ? (k >= (c.alert ?? 2) ? "alert" : k >= (c.warn ?? 2) ? "warn" : "on") : "";
+    if (i < lit && i >= prev) {
+      cl += " in";
+      cell.style.animationDelay = `${(i - prev) * 28}ms`;
+    }
+    cell.className = cl;
+  });
 }
 
 function sparkSvg(s: number[]) {

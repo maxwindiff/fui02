@@ -230,7 +230,7 @@ export interface TimelineTrack {
  * Multi-track timeline: a header column per track, an event lane per track, a timecode ruler, a selected range and
  * a playhead. Drag across the lanes to select a range; click the ruler to move the playhead. Set `tracks`, and
  * `range` for the seconds the lanes span. `sample` draws five tracks from `seed`, and `live` then advances the
- * playhead.
+ * playhead by `step` samples every `period` seconds.
  */
 export class AxTimeline extends AxCanvas {
   private list: TimelineTrack[] = [];
@@ -348,8 +348,9 @@ export class AxTimeline extends AxCanvas {
   protected connected() {
     super.connected();
     if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
+    const step = this.num("step", 1);
     this.stop2 = every(this.num("period", 0.12), () => {
-      this.head = (this.head + 1 / this.n) % 1;
+      this.head = (this.head + step / this.n) % 1;
       this.invalidate();
     });
   }

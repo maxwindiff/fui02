@@ -1,4 +1,4 @@
-import { ambientLoop, el, onData, reducedMotion, setText, store, storeOf, type Store } from "./core";
+import { DIALECTS, ambientLoop, ease, el, onData, reducedMotion, setText, store, storeOf, ticker, type Store } from "./core";
 
 /*
  * Update motion runs on the shared data clock where it can. A decay tail is a `data-age` attribute that counts
@@ -54,6 +54,107 @@ export function setNum(node: HTMLElement, s: string) {
   if (run) frag.append(run);
   node.replaceChildren(frag);
   if (mode === "tail") for (const d of fresh) tail(d, 4);
+}
+
+/*
+ * Text motion runs from one ticker subscription, which ends when the last job is done. Each job writes its node at
+ * most every 40 ms and reports when it has written its final text.
+ */
+const jobs = new Map<HTMLElement, { step: (now: number) => boolean; end: () => void }>();
+let stopJobs: (() => void) | null = null;
+let lastRun = 0;
+
+/** Ends the text motion running on `node`, writing its final text. */
+function settle(node: HTMLElement) {
+  const j = jobs.get(node);
+  if (!j) return;
+  jobs.delete(node);
+  j.end();
+}
+
+function run(node: HTMLElement, step: (now: number) => boolean, end: () => void) {
+  jobs.set(node, { step, end });
+  stopJobs ??= ticker.add((_dt, now) => {
+    if (now - lastRun < 36) return;
+    lastRun = now;
+    for (const [n, j] of jobs) if (!n.isConnected || j.step(now)) (jobs.delete(n), j.end());
+    if (!jobs.size) stopJobs = (stopJobs?.(), null);
+  });
+}
+
+/** Whether text motion should run on `node` at all. */
+function moving(node: HTMLElement) {
+  return !reducedMotion.matches && storeOf(node).s.updates !== "off" && node.isConnected;
+}
+
+const GLYPHS = ["0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"];
+
+/**
+ * Writes `text` into `node` by resolving it from the left through random glyphs, each drawn from the alphabet of the
+ * character it replaces: digits through digits, capitals through capitals. Other characters stay as they are. The
+ * node holds the width of the final text, and the decode takes six steps of 40 ms, scaled by the dialect.
+ */
+export function decode(node: HTMLElement, text: string) {
+  settle(node);
+  if (!moving(node) || node.textContent === text) return setText(node, text);
+  node.textContent = text;
+  const w = node.getBoundingClientRect().width;
+  const st = node.style;
+  const held = [st.display, st.width, st.whiteSpace];
+  if (getComputedStyle(node).display === "inline") st.display = "inline-block";
+  st.width = `${w}px`;
+  st.whiteSpace = "nowrap";
+  const s = storeOf(node).s;
+  const ms = 240 * DIALECTS[s.dialect].dur;
+  const t0 = performance.now();
+  const pick = (c: string) => {
+    const a = GLYPHS.find((g) => g.includes(c));
+    return a ? a[(Math.random() * a.length) | 0] : c;
+  };
+  const write = (k: number) => {
+    const lock = Math.round(text.length * k);
+    node.textContent = text.slice(0, lock) + Array.from(text.slice(lock), pick).join("");
+  };
+  write(0);
+  run(
+    node,
+    (now) => {
+      const k = Math.min(1, (now - t0) / ms);
+      write(Math.floor(k * 6) / 6);
+      return k >= 1;
+    },
+    () => {
+      node.textContent = text;
+      [st.display, st.width, st.whiteSpace] = held;
+    },
+  );
+}
+
+const counted = new WeakMap<HTMLElement, number>();
+
+/**
+ * Writes the number `value` into `node` through `format`. A jump of more than 5% counts up or down to the new value
+ * over 400 ms, scaled by the dialect, since a digit tail cannot show how far it went. Smaller changes go through
+ * `setNum()` and get the digit tail.
+ */
+export function countTo(node: HTMLElement, value: number, format: (v: number) => string = String) {
+  const from = counted.get(node);
+  counted.set(node, value);
+  settle(node);
+  const big = from != null && Math.abs(value - from) > Math.max(Math.abs(from), Math.abs(value)) * 0.05;
+  if (!big || !moving(node)) return setNum(node, format(value));
+  const s = storeOf(node).s;
+  const ms = 400 * DIALECTS[s.dialect].dur;
+  const t0 = performance.now();
+  run(
+    node,
+    (now) => {
+      const k = Math.min(1, (now - t0) / ms);
+      if (k < 1) setText(node, format(from + (value - from) * ease(k, s)));
+      return k >= 1;
+    },
+    () => setNum(node, format(value)),
+  );
 }
 
 const ALERT = `.ax-matrix__cell[data-s="4"], .ax-seg__cell.is-alert, .ax-log__row[tone="alert"] .ax-log__lv, .ax-issues__glyph.is-alert, ax-pip[tone="alert"], ax-tag[tone="alert"]`;
