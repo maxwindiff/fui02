@@ -188,7 +188,7 @@ Two more helpers in `motion.ts` write text:
 - `countTo(node, value, format)` counts a number to its new value over 400 ms when it jumps by more than 5%, since a digit tail cannot show a jump that large. Smaller changes go through `setNum()`.
 - `decode(node, text, scramble?)` resolves a short value or code from the left through random glyphs, each drawn from the alphabet of the character it replaces, in six 40 ms steps. Only the characters in `scramble` change, so a status code can keep its letter. The node holds the width of the final text meanwhile.
 
-Both run from one ticker subscription, which ends with the last job, and both write the final text at once under reduced motion or with updates off. A table status change uses `decode()` together with a pip blink and a status-colored rail down the row's left edge, which fades out on the data clock. Sorting and filtering a table move the rows in view from their old places with FLIP transforms, and a row that passes others fades out on leaving and back in on arriving, so crossing text never stacks.
+Both run from one ticker subscription, which ends with the last job, and both write the final text at once under reduced motion or with updates off. A table status change uses `decode()` together with a pip blink and a status-colored rail down the row's left edge, which fades out on the data clock. Sorting and filtering a table move the rows in view from their old places with FLIP transforms, and a row that passes others dims to a ghost on leaving and comes back up on arriving, so crossing text never stacks at full strength.
 
 Replays advance their position every frame, including fractions of a step, so plots grow and rescale continuously. Readouts follow on the data clock.
 

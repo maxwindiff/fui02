@@ -140,7 +140,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 **`ax-heat`** is a matrix of 0-1 values.
 
 - `data` (property): `{ cells, rows? }`, with `cells` as rows of values and `rows` as row names
-- `push(column)` (method): rolls in a column and drops the oldest. The field slides left by a column, and the new column lands bright and steps down to its values in three steps.
+- `push(column)` (method): rolls in a column and drops the oldest. The field slides left by a column, and the new column lands lifted, with a hairline on its left edge, and steps down to its values in three steps.
 - `tone`, and `labels` for row names when the data has none
 - With `sample`, `rows` x `cols` waves come from `seed`, and `live` rolls in a column every `period` seconds.
 
