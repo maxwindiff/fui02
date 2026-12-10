@@ -4,6 +4,8 @@ Sources: `library/themes/dark.md` (tile [3] most of all), plus `references/layou
 
 AX is a dark FUI toolkit for data analysis applications. Its text runs small (8 to 11px) and its pages are dense with tables, plots and numbers. A second goal is to test whether the `fui-*` skills generalize beyond the vector-CRT theme they first produced.
 
+The sections up to Components are the brief as it stood before AX was built. The last section records where AX has moved away from it since, and why.
+
 ## What the analysis context changes
 
 - **Readability:** small text has to stay readable for minutes, not seconds. Small type therefore carries no glow, no text-shadow and no chromatic fringing. Glow is kept for plotted lines and status pips, and even there it is optional.
@@ -69,3 +71,32 @@ AX is a dark FUI toolkit for data analysis applications. Its text runs small (8 
 - log: event stream
 - dense: number tiles, ring gauges, numeral dumps, multi-track timeline
 - 3D: terrain point cloud, globe, exploded schematic, transformer architecture
+
+## Current state (ba70b8b, 2026-12-09)
+
+AX grew from a gallery into a toolkit with five workbench apps (Train, Perf, Interp, RE and Sim) and a four-tab component gallery. It builds as a library, and `ax/README.md` and `ax/COMPONENTS.md` document it. Along the way, the author tried parts of the brief on real screens and dropped or changed several of them.
+
+### Changed after trying the brief's version
+
+- **No focal plot.** The overview topology with a focal plot over 55% of the frame gave way to workbench screens, where panels carry equal weight. The author ruled out a hero panel, since AX is meant as a usable framework and not a film prop.
+- **White is the primary ink.** P1 is now graphite, with white text, white and grey-blue series, cyan as the third series and orange as the warm one. The other palettes:
+  - P2 is a print palette in blue ink on paper, with halftone fills.
+  - P3 is warm stone with a pale yellow accent.
+  - P4 is a light warm paper.
+  - P5 is navy and cyan, closest to the brief's p1.
+- **No background grid, little glow.** A stronger background grid and more glow both made small text harder to read. The grid setting is gone. Glow defaults to 0.35, applies only to plotted lines, lit cells and pips, and switches off on light palettes.
+- **Type.** Barlow Semi Condensed at a 1.1x scale replaced Chakra Petch as the default UI font. Chakra Petch, IBM Plex Sans and Inter remain choices in the dev panel. JetBrains Mono stays the default for numbers.
+- **No boot sequence.** AX had ignite and wipe boots, a title scramble and a plot reveal. Commit 0139112 removed them, so pages appear at once. Motion comes from live data, hover and the lock-on of linked views.
+- **Tables** default to zebra stripes at half the original tint.
+- **Changed values** flash in their delta color, then fade in steps on the 10 Hz data clock.
+
+### Added beyond the brief
+
+- Linked views: the `hub`, `ax-issues` and `ax-links` connect a finding to its evidence in every view, with leader lines between them.
+- A shared scale module, keyboard control for the interactive views, and accessible names on canvases.
+- A 3D excavator scene in Sim, with dev-panel switches for each scene layer.
+
+### Not yet done
+
+- The `rail` and `bare` panel forms exist, but the apps use the `band` form almost everywhere.
+- Critiques of these screens, scored against both this brief and the Hollywood references, are in `docs/critiques/`. `synthesis-2ec5fd6.md` lists the author's constraints, and `ember-1.1-ba70b8b.md` is the latest critique.
