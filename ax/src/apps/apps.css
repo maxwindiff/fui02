@@ -130,26 +130,27 @@ pf-trace { outline: none; }
 .ip-tok__t { font: 500 var(--ax-t3) var(--ax-m); color: var(--ax-text); white-space: pre; }
 .ip-sp { font-style: normal; opacity: 0.3; }
 .ip-tok__p { font: 500 calc(7px * var(--ax-scale)) var(--ax-m); color: var(--ax-t45); }
-.ip-tok.is-lit { box-shadow: inset 0 0 0 1px var(--ax-accent); }
 .ip-out { display: flex; flex-basis: 100%; align-items: baseline; gap: 8px; margin-top: 3px; padding-left: 3px; }
 .ip-out__k { font: 600 var(--ax-t5) var(--ax-f); letter-spacing: 0.14em; color: var(--ax-t45); }
 .ip-out__c { font: 500 var(--ax-t4) var(--ax-m); color: var(--ax-t45); }
 .ip-out__c b { color: var(--ax-t70); font-weight: 500; }
 .ip-out__c.is-ans b { color: var(--ax-ok); }
 .ip-out__c.is-foil b { color: var(--ax-s4); }
-.ip-tok.is-hot { background: color-mix(in srgb, var(--ax-text) 14%, transparent); box-shadow: inset 0 0 0 1px var(--ax-accent), inset 0 -2px 0 var(--ax-accent); }
-.ip-tok.is-hot .ip-tok__p { color: var(--ax-text); }
+.ip-tok.is-hot, .ip-tok.is-lit { background: color-mix(in srgb, var(--ax-text) 14%, transparent); box-shadow: inset 0 0 0 1px var(--ax-accent), inset 0 -2px 0 var(--ax-accent); }
+.ip-tok.is-hot .ip-tok__p, .ip-tok.is-lit .ip-tok__p { color: var(--ax-text); }
 /* a prompt switch types the chips in from the left; the step and scale come from script */
 .ip-toks.is-typing > * { animation: ax-type calc(0.12s * var(--ip-k, 1)) steps(4, end) calc(var(--i, 0) * var(--ip-step, 24ms) * var(--ip-k, 1)) backwards; }
-/* the token hover chain: the leader traces after 80 ms and the card wipes in at 200 ms */
+/* the token hover chain: the leader traces after 80 ms and the card fades in at 200 ms */
 .ip-lead { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 29; }
-.ip-lead path { fill: none; stroke: var(--ax-text); stroke-width: 1; stroke-dasharray: 1; opacity: 0.7; }
+.ip-lead path { fill: none; stroke: var(--ax-text); stroke-width: 1; stroke-dasharray: 1; opacity: 0.55; }
 .ip-lead circle { fill: var(--ax-text); }
 .ip-lead.is-in path { animation: ip-lead calc(0.12s * var(--ax-mdur)) linear calc(0.08s * var(--ax-mdur)) backwards; }
-.ax-card.ip-card.is-in { animation: ax-type calc(0.16s * var(--ax-mdur)) steps(6, end) calc(0.2s * var(--ax-mdur)) backwards; }
+.ax-card.ip-card.is-in { animation: ip-card calc(0.12s * var(--ax-mdur)) linear calc(0.2s * var(--ax-mdur)) backwards; }
+.ax-segment__chip.ip-hit { animation: ax-hit 0.16s steps(2); }
 @keyframes ip-lead { from { stroke-dashoffset: 1; } }
+@keyframes ip-card { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .ip-toks.is-typing > *, .ip-lead.is-in path, .ax-card.ip-card.is-in { animation: none; }
+  .ip-toks.is-typing > *, .ip-lead.is-in path, .ax-card.ip-card.is-in, .ax-segment__chip.ip-hit { animation: none; }
 }
 
 /* binary -------------------------------------------------------------- */
