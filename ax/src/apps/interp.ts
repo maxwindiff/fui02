@@ -178,7 +178,7 @@ function tokCard(t: number, l: number, x: number, y: number, follow = false) {
   const top = p.lens[l][t];
   const c: Card = {
     tone: th.s1, chip: `L${l}`, right: `TOK ${t}`, title: show(p.tokens[t]), share: top[0][1],
-    rows: top.map(([s, v]) => [show(s), pct(v)]),
+    rows: top.map(([s, v]) => [s.trim() ? show(s) : show(s).replace(/·/g, "␣"), pct(v)]),
   };
   showCard(tip.who, c, x, y);
   const box = document.querySelector<HTMLElement>(".ax-card.is-on");
@@ -189,15 +189,15 @@ function tokCard(t: number, l: number, x: number, y: number, follow = false) {
     tip.lead = svg("svg", { class: "ip-lead" });
     host.append(tip.lead);
   }
-  // the leader runs 12px out at 45 degrees, then flat into the card's header band, on whichever side has room
+  // the leader runs 18px out at 45 degrees, then flat into the card's header band, on whichever side has room
   // inside the logit lens panel, so the card stays clear of the panels beside it
   const hr = host.getBoundingClientRect();
   const br = document.querySelector("ip-lens")?.closest("ax-panel")?.getBoundingClientRect();
   const w = box.offsetWidth, h = box.offsetHeight;
-  const sx = x + 30 + w > Math.min(innerWidth, br?.right ?? innerWidth) - 4 ? -1 : 1;
+  const sx = x + 42 + w > Math.min(innerWidth, br?.right ?? innerWidth) - 4 ? -1 : 1;
   const sy = y + 20 + h > innerHeight - 4 ? -1 : 1;
-  const ex = x + sx * 12, ey = y + sy * 12;
-  const left = sx > 0 ? ex + 14 : ex - 14 - w;
+  const ex = x + sx * 18, ey = y + sy * 18;
+  const left = sx > 0 ? ex + 20 : ex - 20 - w;
   const topY = sy > 0 ? ey - 7 : ey - h + 7;
   box.style.left = `${left - hr.left}px`;
   box.style.top = `${topY - hr.top}px`;
@@ -418,7 +418,7 @@ export class LensGrid extends AxCanvas {
         const isAns = t === T - 1 && tok === ans;
         const isNext = t < T - 1 && tok === p.tokens[t + 1];
         const tone = isAns && pr > 0.3 ? th.ok : isNext ? th.s1 : th.s2;
-        g.fillStyle = alpha(tone, (0.03 + Math.sqrt(pr) * (isAns || isNext ? 0.75 : 0.28)) * (0.3 + 0.7 * on));
+        g.fillStyle = alpha(tone, (0.03 + Math.sqrt(pr) * (isAns || isNext ? 0.75 : 0.28)) * (0.3 + 0.7 * on) * (text ? 1 : 0.5));
         g.fillRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
         if (this.cell?.[0] === l && this.cell[1] === t) {
           g.strokeStyle = th.text;
@@ -452,17 +452,18 @@ export class LensGrid extends AxCanvas {
     const yc = top + (cy + 1) * ch;
     this.hair(4, yc, left + T * cw, yc, th.text, ip.layer < L - 1 ? 0.55 : 0.3);
 
-    this.rankRail(th, top, ch, L, T, cy, ms);
+    // in MLP mode the rail draws as it does past the cursor, dim and without numbers
+    this.rankRail(th, top, ch, L, T, mlp ? -1 : cy, ms);
 
     const f1 = first1();
     if (seq && f1 >= 0 && !mlp) {
       const tl = rankAt(f1, T);
       if (ms >= tl && ms < tl + LOCK) {
-        const s = 1 + 0.6 * (1 - out3(clamp((ms - tl) / 200)));
+        const s = 4 + 6 * (1 - out3(clamp((ms - tl) / 200)));
         g.globalAlpha = ms < tl + 400 ? 1 : 1 - (ms - tl - 400) / (LOCK - 400);
         g.strokeStyle = th.ok;
         g.lineWidth = 1.5;
-        brackets(g, left + (T - 0.5) * cw, top + (f1 + 0.5) * ch, (cw + 8) * s, (ch + 8) * s, 7);
+        brackets(g, left + (T - 0.5) * cw, top + (f1 + 0.5) * ch, cw + 2 * s, ch + 2 * s, 7);
         g.globalAlpha = 1;
         g.lineWidth = 1;
       }
@@ -486,7 +487,7 @@ export class LensGrid extends AxCanvas {
       const x = x0 + j * sw;
       if (ch > 14 && text) {
         this.label(`N${n}`, x + 4, y + ch * 0.32, alpha(th.text, 0.5), 7);
-        this.label(a.toFixed(2), x + sw - 5, y + ch * 0.32, alpha(th.text, j ? 0.7 : 0.95), 7, "right");
+        this.label(a.toFixed(2), x + sw - 5, y + ch * 0.32, alpha(th.text, j ? 0.45 : 0.95), 7, "right");
       }
       const cells = Math.max(1, Math.floor((sw - 8) / 4));
       const n1 = Math.round((a / max) * cells * grow);
@@ -508,14 +509,18 @@ export class LensGrid extends AxCanvas {
     // the first position carries a norm many times the rest, so it stays out of the scale and draws hatched
     const flat = R.flatMap((row) => row.slice(1));
     const lo = Math.log(Math.min(...flat)), hi = Math.log(Math.max(...flat));
-    const hatch = hatchPattern(g, alpha(th.s2, 0.9), this.dpr);
+    const hatch = hatchPattern(g, th.s2, this.dpr);
     for (let r = 0; r < R.length; r++) {
       const k = 0.3 + 0.7 * clamp(cy - r + 2);
       for (let t = 0; t < T; t++) {
         if (ms < colStart(t, T) + r * ROW) continue;
         const u = (Math.log(R[r][t]) - lo) / (hi - lo || 1);
-        g.fillStyle = u > 1 ? hatch : alpha(th.s2, (0.04 + 0.8 * clamp(u)) * k);
+        g.fillStyle = alpha(th.s2, (u > 1 ? 0.3 : 0.04 + 0.8 * clamp(u)) * k);
         g.fillRect(left + t * cw + 0.5, rTop + r * rh, cw - 1, rh - 1);
+        if (u > 1) {
+          g.fillStyle = hatch;
+          g.fillRect(left + t * cw + 0.5, rTop + r * rh, cw - 1, rh - 1);
+        }
       }
     }
     for (let t = 0; t < T; t++)
@@ -658,6 +663,7 @@ export class HeadThumbs extends AxCanvas {
 /* large pattern for the selected head ------------------------------------------------------------------------ */
 
 const MORPH = 450;
+const cellNum = (v: number) => (v >= 0.995 ? "1.0" : v.toFixed(2).slice(1));
 
 /**
  * The attention pattern of the selected head. Picking another head morphs every cell from where it stands to the new
@@ -763,9 +769,10 @@ export class PatternView extends AxCanvas {
     const lf = settled ? prog(now, this.t0 + MORPH * dur(), 140) : 0;
     if (lf >= 1) this.labs = A;
 
-    const tf = prog(now, this.t0, 200);
-    if (tf < 1) this.label(this.was, 0, 8, th.accent, 11, "left", 1 - tf, false, 700);
-    this.label(`L${l}H${h}`, 0, 8, th.accent, 11, "left", tf, false, 700);
+    // the outgoing name fades out over the first 80 ms and the new one in over the next 120 ms
+    const tf = prog(now, this.t0, 200), tu = (now - this.t0) / dur();
+    if (tf < 1 && tu < 80) this.label(this.was, 0, 8, th.accent, 11, "left", 1 - tu / 80, false, 700);
+    this.label(`L${l}H${h}`, 0, 8, th.accent, 11, "left", tf < 1 ? clamp((tu - 80) / 120) : 1, false, 700);
     const e = prog(now, this.nums.t0, Math.min(280, 300 / dur()));
     const [ind, prv, dla, ab] = this.nums.from.map((v, i) => v + (this.nums.to[i] - v) * e);
     const sg = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
@@ -804,18 +811,16 @@ export class PatternView extends AxCanvas {
         g.fillStyle = alpha(th.s1, a);
         g.fillRect(x + 0.5, y + 0.5, c - 1, c - 1);
         if (c <= 13) continue;
-        const ink = a > 0.7 ? th.void : th.text;
+        const ink = a > 0.55 ? th.void : th.text;
         const old = this.labs?.[q][k] ?? 0, nu = A[q][k];
         const min = c > 16 ? 0.1 : 0.3;
-        if (this.labs !== A && old > min) this.label(old.toFixed(2).slice(1), x + c / 2, y + c / 2, ink, 6.5, "center", 1 - lf);
-        if (nu > min && (this.labs === A || lf > 0)) this.label(nu.toFixed(2).slice(1), x + c / 2, y + c / 2, ink, 6.5, "center", this.labs === A ? 1 : lf);
+        if (this.labs !== A && old > min) this.label(cellNum(old), x + c / 2, y + c / 2, ink, 6.5, "center", 1 - lf);
+        if (nu > min && (this.labs === A || lf > 0)) this.label(cellNum(nu), x + c / 2, y + c / 2, ink, 6.5, "center", this.labs === A ? 1 : lf);
       }
     if (ip.pin >= 0 && ip.pin < rows) this.arcs(th, ip.pin, now);
     if (ip.pin >= 0 && ip.pin < rows) {
-      g.strokeStyle = th.accent;
-      g.lineWidth = 1.5;
-      g.strokeRect(left + 0.75, top + ip.pin * c + 0.75, (ip.pin + 1) * c - 1.5, c - 1.5);
-      g.lineWidth = 1;
+      g.strokeStyle = alpha(th.accent, 0.55);
+      g.strokeRect(left + 0.5, top + ip.pin * c + 0.5, (ip.pin + 1) * c - 1, c - 1);
     }
     if (ip.query >= 0 && ip.query !== ip.pin) {
       g.strokeStyle = alpha(th.accent, 0.7);
@@ -841,23 +846,26 @@ export class PatternView extends AxCanvas {
     ks.sort((a, b) => b[1] - a[1]);
     const top4 = ks.slice(0, 4);
     const x0 = mid(q), y0 = top + (q + 0.5) * c;
-    // weakest first, so the strongest draws on top where leaders share the column
+    // each leader climbs in its own lane of the query's column, so the shared run reads as separate traces
     for (let i = top4.length - 1; i >= 0; i--) {
       const [k, v] = top4[i];
       const e = prog(now, this.pinT0 + i * 40 * dur(), 300);
       if (e <= 0) continue;
       const fade = clamp((v - 0.05) / 0.07);
-      g.strokeStyle = alpha(th.s1, (i === 0 ? 0.65 : 0.25 + 0.4 * Math.sqrt(v)) * fade);
+      // the leader to the first token spans the whole width, so it stays quieter
+      const a = Math.min(k === 0 ? 0.5 : 1, i === 0 ? 0.65 : 0.25 + 0.4 * Math.sqrt(v));
+      g.strokeStyle = alpha(th.s1, a * fade);
       g.lineWidth = 0.75 + Math.sqrt(v) * 1.25;
+      const lx = x0 + (i - 1) * 3;
       const x1 = mid(k), y1 = top + (k + 0.5) * c;
-      const up = y0 - y1, run = x0 - x1;
-      let tip = { x: x0, y: y0 };
+      const up = y0 - y1, run = lx - x1;
+      let tip = { x: lx, y: y0 };
       if (k < q) {
         const d = e * (up + run);
         g.beginPath();
-        g.moveTo(x0, y0);
-        tip = d <= up ? { x: x0, y: y0 - d } : { x: x0 - (d - up), y: y1 };
-        if (d > up) g.lineTo(x0, y1);
+        g.moveTo(lx, y0);
+        tip = d <= up ? { x: lx, y: y0 - d } : { x: lx - (d - up), y: y1 };
+        if (d > up) g.lineTo(lx, y1);
         g.lineTo(tip.x, tip.y);
         g.stroke();
       }
@@ -867,8 +875,7 @@ export class PatternView extends AxCanvas {
         g.fillRect(tip.x - 1.5, tip.y - 1.5, 3, 3);
       } else {
         g.strokeStyle = alpha(th.s1, 0.9 * fade);
-        const s = c * 0.5 + 2;
-        brackets(g, x1, y1, s * 2, s * 2, 3);
+        brackets(g, x1, y1, c - 2, c - 2, 3);
       }
     }
   }
