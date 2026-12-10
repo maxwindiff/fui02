@@ -98,11 +98,12 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
   - `status`: `tone:TEXT`, such as `warn:W12`
 - `rows` (property): an array of records keyed by column.
 - `groupBy` (property): a `Grouping` or null. With `{ key, noun?, stat? }`, rows fall into groups by the value of `key`, in name order, under subheads with the group's name and row count. `stat` adds one summary of a num column, as `{ label, key, of }` with `of` one of `median`, `mean`, `sum` or `max`.
+- Sorted by a column other than the group key, groups follow the order of their first rows.
 - `sortBy(key, asc?)`, `filter(pred | null)`, `select(row | null)`, `update(row, key, value)` (methods). Sorting and filtering move the rows in view to their new places. `update` changes the cell in place:
   - a number goes through `countTo()`, so changed digits get a tail or a large jump counts, and the cell flashes by the direction of change
-  - a delta keeps neutral ink and shows its direction's color only while that flash lasts
+  - a delta keeps neutral ink and shows its arrow and its direction's color only while that flash lasts
   - a seg meter lights its new cells one after another from the old level
-  - a status change blinks the pip, grows a rail in the new status color down the row's left edge and decodes the code. A row that changes status twice within a second gets only the blink.
+  - a status change blinks the pip, grows a rail in the new status color down the row's left edge and decodes the code's digits. A row that changes status twice within a second gets only the blink.
 - `visible` (property): the number of rows after the filter.
 - `decorate` (property): a function called for each rendered row, for classes that survive sorting and filtering. `redecorate()` runs it again.
 - A click on a header sorts by that column. A click on a row, or the up and down keys, select a row.
@@ -132,7 +133,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 
 **`ax-bars`** is a histogram of 0-1 bin heights drawn as stacks of segments.
 
-- `data` (property): the heights. A new array of the same length moves each bin to its new height, and a growing bin lights its new segments white at the leading edge.
+- `data` (property): the heights. A new array of the same length moves each bin to its new height, a growing bin lights its new segments white at the leading edge, and the orange peak marker slides to the new highest bin.
 - `tone`, `measure` (the hover label), `step` and `every` (bin numbering), `prefix` (bin names in place of ranges)
 - With `sample`, `bins` bins of a two-peak distribution come from `seed`, and `live` makes the peaks wander and trade mass.
 
@@ -147,7 +148,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 
 - `data` (property): `{ points, clusters? }`. Each point is `{ x, y, c }`, with `c` indexing the cluster names.
 - Fires `brush` with `{ n, total }`, the points inside the brush and the total.
-- With `sample`, `points` points in three clusters come from `seed`. With `live` too, each point circles its place by a pixel or two, and every two seconds a point eases out from its cluster's centroid while another falls back into it.
+- With `sample`, `points` points in three clusters come from `seed`. With `live` too, a point eases out from its cluster's centroid every 1.5 seconds, marked with a bracket and a short trace, while another falls back into its centroid.
 
 **`ax-strip`** shows rows of per-sample intensity with a playhead.
 

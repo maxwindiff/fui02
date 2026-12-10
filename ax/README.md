@@ -181,14 +181,14 @@ The dialect setting (snap, stepped, glide) sets `--ax-mdur` and `--ax-mease`, th
 - roll: the digit drops into place with a short CSS animation.
 - off: the digit changes in place.
 
-Segment bars and table seg cells light new cells one after another at 28ms per cell, white first, then settle to their tone (`ax-seg-in`). Changed matrix cells get an outline, stepped down through the same `data-age` mechanism. A table cell changed through `update()` gets a green or red tint that fades over nine data ticks, through the same `data-age` mechanism, so a streaming table repaints at the data rate instead of on every display frame. A delta cell shows its direction's color only during that tint.
+Segment bars and table seg cells light new cells one after another at 28ms per cell, white first, then settle to their tone (`ax-seg-in`). Changed matrix cells get an outline, stepped down through the same `data-age` mechanism. A table cell changed through `update()` gets a green or red tint that fades over nine data ticks, through the same `data-age` mechanism, so a streaming table repaints at the data rate instead of on every display frame. A delta cell shows its arrow and its direction's color only during that tint.
 
 Two more helpers in `motion.ts` write text:
 
 - `countTo(node, value, format)` counts a number to its new value over 400 ms when it jumps by more than 5%, since a digit tail cannot show a jump that large. Smaller changes go through `setNum()`.
-- `decode(node, text)` resolves a short value or code from the left through random glyphs, each drawn from the alphabet of the character it replaces, in six 40 ms steps. The node holds the width of the final text meanwhile.
+- `decode(node, text, scramble?)` resolves a short value or code from the left through random glyphs, each drawn from the alphabet of the character it replaces, in six 40 ms steps. Only the characters in `scramble` change, so a status code can keep its letter. The node holds the width of the final text meanwhile.
 
-Both run from one ticker subscription, which ends with the last job, and both write the final text at once under reduced motion or with updates off. A table status change uses `decode()` together with a pip blink and a status-colored rail down the row's left edge, which fades out on the data clock. Sorting and filtering a table move the rows in view from their old places with FLIP transforms, and rows that cross several others dim mid-flight.
+Both run from one ticker subscription, which ends with the last job, and both write the final text at once under reduced motion or with updates off. A table status change uses `decode()` together with a pip blink and a status-colored rail down the row's left edge, which fades out on the data clock. Sorting and filtering a table move the rows in view from their old places with FLIP transforms, and a row that passes others fades out on leaving and back in on arriving, so crossing text never stacks.
 
 Replays advance their position every frame, including fractions of a step, so plots grow and rescale continuously. Readouts follow on the data clock.
 
