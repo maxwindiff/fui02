@@ -854,7 +854,7 @@ export class SimJoints extends AxCanvas {
   }
 
   private geom() {
-    return { L: 34, W: this.w - 34 - 4, rh: this.h / 4 };
+    return { L: 34, W: this.w - 34 - 4, rh: (this.h - 12) / 4 };
   }
 
   protected draw(th: Theme) {
@@ -864,6 +864,18 @@ export class SimJoints extends AxCanvas {
     const { L, W, rh } = this.geom();
     const n = e.frames.length;
     const X = (i: number) => L + (i / (n - 1)) * W;
+    // time ticks at the first 1, 2 or 5 step giving at least 60px between them, ruled through all four joints
+    const t0 = e.frames[0].t, t1 = e.frames[n - 1].t;
+    const span = Math.max(1e-6, t1 - t0);
+    const step = [1, 2, 5, 10, 20, 30, 60, 120].find((k) => (k / span) * W >= 60) ?? 300;
+    const B = 4 * rh;
+    for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
+      const x = L + ((t - t0) / span) * W;
+      this.hair(x, 0, x, B, alpha(th.text, 0.08), 1);
+      this.hair(x, B, x, B + 3, alpha(th.text, 0.4), 1);
+      this.label(`${t}s`, x, B + 8, alpha(th.text, 0.5), 7, "center");
+    }
+    this.hair(L, B, L + W, B, alpha(th.text, 0.3), 1);
     for (let j = 0; j < 4; j++) {
       const y0 = j * rh;
       const qh = rh * 0.52, py0 = y0 + qh + 3, ph = rh - qh - 8;
@@ -902,7 +914,7 @@ export class SimJoints extends AxCanvas {
       this.label(j === 0 ? `τ ${lim} kN·m` : `${lim} bar`, L + W - 2, PY(lim) - 5, alpha(th.alert, 0.7), 6.5, "right");
     }
     const x = X(sim.f);
-    this.hair(x, 0, x, this.h, th.accent, 1);
+    this.hair(x, 0, x, B, th.accent, 1);
     const f = F();
     for (let j = 0; j < 4; j++) {
       const v = j === 0 ? `${Math.round(Math.abs(f.tau[0]))} kN·m` : `${Math.round(f.bar[j - 1])} bar`;
