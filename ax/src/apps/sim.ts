@@ -104,7 +104,10 @@ interface Lock { id: string; ep: number; f0: number; f1: number; aim: "rock" | "
 let lock: Lock | null = null;
 const CAM = 600, PLAY_AT = 380, HOLD = 150;
 
-/** The finding whose evidence the joints and timeline re-ink, and when its ink began to draw over. */
+/**
+ * The pinned finding, whose evidence the joints and timeline re-ink, and when the ink starts to draw over. With a
+ * lock-on the ink waits for the playhead to land.
+ */
 const ink = { id: "", t0: -1e9 };
 const INK = 700;
 
@@ -122,6 +125,8 @@ function advance(now: number) {
   flight.on = false;
   seek(flight.to);
   if (lock?.stage === 1) {
+    ink.t0 = now;
+    animate(INK + 100);
     lock.stage = store.s.live ? 2 : 3;
     lock.go = now + HOLD * dur();
     sim.playing = lock.stage === 2;
@@ -342,10 +347,12 @@ export class SimScene extends AxView3D {
   /** A camera flight: yaw, pitch and zoom easing from `from` to `to`. */
   private fly: { from: number[]; to: number[]; t0: number } | null = null;
 
+  static YAW = 1.15;
+
   protected setup3d() {
     for (const t of ["pointerdown", "wheel"]) this.cv.addEventListener(t, () => (this.fly = null));
     this.spin = 0;
-    this.yaw = 1.15;
+    this.yaw = SimScene.YAW;
     this.pitch = 0.5;
     this.dist = 4.5;
     this.zoom = 1.05;
@@ -370,24 +377,45 @@ export class SimScene extends AxView3D {
     this.camera(0.9);
   }
 
+  /** The view-plane position of a world point, with the base at `base`, as the camera's yaw sees it. */
+  static plane(w: V, base: number[]) {
+    return [(w[0] - base[0] - 3) / 11, -(w[1] - 3) / 11];
+  }
+
   /**
-   * Eases the camera so that the world point `w` faces the viewer a little to the side of the swing axis, closer in
-   * and lower. The yaw turns the short way round. Reduced motion lands on the final camera at once.
+   * Eases the camera to `yaw`, a lower pitch and `zoom`, and slides the view so the world point `w` sits near the
+   * middle. The yaw turns the short way round. Reduced motion lands on the final camera at once.
    */
-  flyTo(w: V, base: number[]) {
-    const X = (w[0] - base[0] - 3) / 11, Z = -(w[1] - 3) / 11;
-    const want = Math.atan2(-X, Z) + 0.5;
-    const yaw = this.yaw + Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw));
-    const to = [yaw, 0.42, Math.max(this.zoom, 1.25)];
+  flyTo(w: V, base: number[], want: number, zoom: number) {
+    const from = [this.yaw, this.pitch, this.zoom, this.offX, this.offY];
+    const to = [this.yaw + Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw)), 0.42, zoom, 0, 0];
+    // a trial projection at the final camera finds the slide that brings the point most of the way to the middle
+    [this.yaw, this.pitch, this.zoom, this.offX, this.offY] = to;
+    this.cam();
+    this.pr((w[0] - base[0] - 3) / 11, (w[2] - 1.2) / 11, -(w[1] - 3) / 11);
+    to[3] = (this.w / 2 - this.px) * 0.7;
+    to[4] = (this.h * 0.55 - this.py) * 0.7;
     if (reducedMotion.matches) {
-      [this.yaw, this.pitch, this.zoom] = to;
+      [this.yaw, this.pitch, this.zoom, this.offX, this.offY] = to;
       this.fly = null;
-    } else this.fly = { from: [this.yaw, this.pitch, this.zoom], to, t0: performance.now() };
+    } else {
+      [this.yaw, this.pitch, this.zoom, this.offX, this.offY] = from;
+      this.fly = { from, to, t0: performance.now() };
+    }
     this.invalidate();
   }
 
   stopFlight() {
     this.fly = null;
+  }
+
+  /** Eases the view slide of a lock-on back out, keeping the angle and zoom. */
+  release() {
+    if (!this.offX && !this.offY) return (this.fly = null);
+    const to = [this.yaw, this.pitch, this.zoom, 0, 0];
+    if (reducedMotion.matches) [this.offX, this.offY] = [0, 0];
+    this.fly = reducedMotion.matches ? null : { from: [this.yaw, this.pitch, this.zoom, this.offX, this.offY], to, t0: performance.now() };
+    this.invalidate();
   }
 
   private P(x: number, y: number, z: number) {
@@ -484,7 +512,7 @@ export class SimScene extends AxView3D {
     if (this.fly) {
       const { from, to, t0 } = this.fly;
       const k = eased(this.now, t0, CAM);
-      [this.yaw, this.pitch, this.zoom] = from.map((v, i) => v + (to[i] - v) * k);
+      [this.yaw, this.pitch, this.zoom, this.offX, this.offY] = from.map((v, i) => v + (to[i] - v) * k);
       if (k >= 1) this.fly = null;
     }
     this.cam();
@@ -505,8 +533,8 @@ export class SimScene extends AxView3D {
         this.labels.push({ x: this.px, y: this.py, name: pt.label.name, sub: pt.label.sub?.() ?? "", layer: pt.layer });
       }
     }
+    const hot = S.sceneCore ? this.relief() : new Map<string, number>();
     if (S.sceneCore) {
-      const hot = this.relief();
       const lay = (j: string): Layer => (hot.has(j) ? "hot" : "hyd");
       for (const y of [-0.55, 0.55]) this.hyd(this.world("upper", [1.55, y, 1.65]), this.world("boom", [2.7, y, 0.1]), 0.16, lay("boom"));
       this.hyd(this.world("boom", [3.5, 0, 1.75]), this.world("stick", [-0.95, 0, 0.62]), 0.17, lay("stick"));
@@ -547,6 +575,22 @@ export class SimScene extends AxView3D {
       });
     }
     this.material(th);
+    // a hot cylinder gets corner brackets that close on its middle over the first 0.3 s of the flash
+    for (const [j, a] of hot) {
+      const [p, q] = j === "boom" ? [this.world("upper", [1.55, 0, 1.65]), this.world("boom", [2.7, 0, 0.1])] : j === "stick" ? [this.world("boom", [3.5, 0, 1.75]), this.world("stick", [-0.95, 0, 0.62])] : [this.world("stick", [0.4, 0, 0.5]), this.world("stick", [3.05, 0, 0.62])];
+      this.P((p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2);
+      const r = 7 + 12 * (1 - Math.min(1, a / 0.3)), c = 4;
+      g.strokeStyle = th.alert;
+      g.lineWidth = 1.25;
+      g.beginPath();
+      for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        g.moveTo(this.px + sx * r, this.py + sy * (r - c));
+        g.lineTo(this.px + sx * r, this.py + sy * r);
+        g.lineTo(this.px + sx * (r - c), this.py + sy * r);
+      }
+      g.stroke();
+      g.lineWidth = 1;
+    }
     if (S.sceneTrail) this.trail(th);
     this.reticle(th);
     // tip bracket
@@ -580,12 +624,15 @@ export class SimScene extends AxView3D {
     g.lineWidth = 1;
   }
 
-  /** The joints whose cylinders flash for a pressure relief: on 0.25 s, off 0.15 s, on 0.4 s of replay time. */
+  /**
+   * The joints whose cylinders flash for a pressure relief, with how far into the flash each one is. The flash runs on
+   * 0.3 s, off 0.15 s and on 0.5 s of replay time, and holds on throughout with reduced motion.
+   */
   private relief() {
-    const t = F().t, hot = new Set<string>();
+    const t = F().t, hot = new Map<string, number>();
     for (const ev of E().events) {
       const a = t - ev.t;
-      if (ev.kind === "relief" && ev.joint && a >= 0 && a < 0.8 && (a < 0.25 || a >= 0.4)) hot.add(ev.joint);
+      if (ev.kind === "relief" && ev.joint && a >= 0 && a < 0.95 && (a < 0.3 || a >= 0.45 || reducedMotion.matches)) hot.set(ev.joint, a);
     }
     return hot;
   }
@@ -603,10 +650,11 @@ export class SimScene extends AxView3D {
    */
   private material(th: Theme) {
     const e = E(), fr = F(), dt = D().dt, n = e.frames.length;
-    const dots = new Path2D();
+    const dots = new Path2D(), cores = new Path2D();
     const dot = (x: number, y: number, z: number, s: number) => {
       this.P(x, y, z);
       dots.rect(this.px - s / 2, this.py - s / 2, s, s);
+      cores.rect(this.px - 0.5, this.py - 0.5, 1, 1);
     };
     for (const ev of e.events) {
       const a0 = fr.t - ev.t;
@@ -624,24 +672,26 @@ export class SimScene extends AxView3D {
         // the landing time solves z0 + vz a - 4.9 a^2 = ground
         const land = (vz + Math.sqrt(vz * vz + 19.6 * Math.max(0, z0 - gz))) / 9.8;
         a = Math.min(a, land);
-        dot(p0[0] + (v[0] + jx) * a, p0[1] + (v[1] + jy) * a, Math.max(gz, z0 + vz * a - 4.9 * a * a), a >= land ? 1.4 : 1.8);
+        dot(p0[0] + (v[0] + jx) * a, p0[1] + (v[1] + jy) * a, Math.max(gz, z0 + vz * a - 4.9 * a * a), a >= land ? 2 : 2.6);
       }
     }
     if (fr.phase === "dump") {
       const dm = e.dumps.find((x) => x.pass === fr.pass);
       const a = dm ? fr.t - dm.t : -1;
       if (dm && a > -0.6 && a < 0.9) {
-        const tip = fr.tip, bed = D().truck.top - 0.6, m = Math.round(4 + dm.v * 3);
+        const tip = fr.tip, bed = D().truck.top + 0.2, m = Math.round(4 + dm.v * 3);
         for (let j = 0; j < m; j++) {
           const s = (fr.t * 1.7 + j / m) % 1;
           const hs = Math.imul(j + 3, 2654435761) >>> 0;
-          dot(tip[0] + ((hs & 255) / 255 - 0.5) * 0.9, tip[1] + (((hs >> 8) & 255) / 255 - 0.5) * 0.9, tip[2] - 0.3 - (tip[2] - 0.3 - bed) * s * s, 1.6);
+          dot(tip[0] + ((hs & 255) / 255 - 0.5) * 0.9, tip[1] + (((hs >> 8) & 255) / 255 - 0.5) * 0.9, tip[2] - 0.3 - (tip[2] - 0.3 - bed) * s * s, 2.4);
         }
       }
     }
     solid(this.g, () => {
-      this.g.fillStyle = alpha(th.warn, 0.9);
+      this.g.fillStyle = alpha(th.warn, 0.95);
       this.g.fill(dots);
+      this.g.fillStyle = alpha(th.text, 0.9);
+      this.g.fill(cores);
     });
   }
 
@@ -687,7 +737,7 @@ export class SimScene extends AxView3D {
     }
     g.stroke();
     g.lineWidth = 1;
-    if (k >= 1) this.label(f.job.toUpperCase(), x0, y0 - 7, sevTone(th, f.severity), 6.5, "left", 0.85, true, 600);
+    if (lock.stage === 3) this.label(f.id.toUpperCase(), x0, y0 - 7, sevTone(th, f.severity), 7, "left", 0.9, true, 600);
   }
 
   private bracket(x: number, y: number, c: string, code: string) {
@@ -909,6 +959,8 @@ export class SimScene extends AxView3D {
     const g = this.g;
     const k = store.s.scale;
     const gap = 20 * k;
+    // a lock-on leaves the reticle as the one annotation at full strength
+    const d = lock?.ep === sim.ep ? 0.45 : 1;
     const sides = [[], this.labels];
     const col = [0, Math.min(this.w - 90, Math.max(...this.labels.map((l) => l.x)) + 50)];
     sides.forEach((ls, si) => {
@@ -923,13 +975,13 @@ export class SimScene extends AxView3D {
         const ty = ys[i];
         const tx = col[si];
         const c = l.layer === "shell" ? th.text : l.layer === "glass" || l.layer === "sensor" ? th.s3 : l.layer === "load" ? th.warn : th.s4;
-        g.strokeStyle = alpha(c, 0.45);
+        g.strokeStyle = alpha(c, 0.45 * d);
         g.beginPath();
         g.moveTo(l.x, l.y);
         g.lineTo(tx, ty + 4);
         g.lineTo(tx + (si ? 70 : -70) * k, ty + 4);
         g.stroke();
-        g.fillStyle = alpha(c, 0.9);
+        g.fillStyle = alpha(c, 0.9 * d);
         g.beginPath();
         g.moveTo(l.x, l.y - 2.5);
         g.lineTo(l.x + 2.5, l.y);
@@ -938,8 +990,8 @@ export class SimScene extends AxView3D {
         g.closePath();
         g.fill();
         const ax = si ? tx + 1 : tx - 1;
-        this.label(l.name, ax, ty - 2, th.text, 7.5, si ? "left" : "right", 0.62, false, 600);
-        if (l.sub) this.label(l.sub, ax, ty + 9, c, 6.5, si ? "left" : "right", 0.55);
+        this.label(l.name, ax, ty - 2, th.text, 7.5, si ? "left" : "right", 0.62 * d, false, 600);
+        if (l.sub) this.label(l.sub, ax, ty + 9, c, 6.5, si ? "left" : "right", 0.55 * d);
       });
     });
   }
@@ -996,7 +1048,7 @@ function spans(ep: number) {
  * off payload the dumps and for a late truck the wait before it.
  */
 function windows(f: Finding | null): [number, number][] {
-  if (!f) return [];
+  if (!f || f.id !== ink.id) return [];
   const ep = sim.ep, e = E(), out: [number, number][] = [];
   for (const id of f.evidence) {
     const m = /^pass:(\d+):(\d+)$/.exec(id);
@@ -1007,16 +1059,12 @@ function windows(f: Finding | null): [number, number][] {
   const phase = (ph: string) => spans(ep).filter((s) => s.phase === ph).map((s) => [s.t0, s.t1] as [number, number]);
   if (f.id === "wait" && f.evidence.includes(`ep:${ep}`)) return [[0, e.arrive]];
   if (f.id === "spot" && f.evidence.includes(`truck:${ep}`)) return phase("swing");
-  if (f.id === "payload" && f.evidence.includes(`ep:${ep}`)) return phase("dump");
+  if (f.id === "payload" && f.evidence.includes(`ep:${ep}`)) return e.passes.map((p) => [p.t0, p.t0 + p.cycle]);
   return out;
 }
 
-/** How far the ink of an opened finding has drawn over the time axis, from 0 to 1. A hovered finding inks at once. */
-function sweep(now: number, f: Finding) {
-  if (f.id !== ink.id) return 1;
-  const u = lin(now, ink.t0, INK);
-  return store.s.dialect === "stepped" ? Math.floor(u * 12) / 12 : 1 - (1 - u) ** 2;
-}
+/** How far the ink of the pinned finding has drawn over the time axis, from 0 to 1. */
+const sweep = (now: number) => (ink.t0 === Infinity ? 0 : eased(now, ink.t0, INK));
 
 /** Time at a fractional frame, for a playhead between frames. */
 function tAt(pos: number) {
@@ -1054,18 +1102,22 @@ export class SimTime extends AxCanvas {
       }
       return p && within(this, p) ? p : null;
     });
-    // a press flies the playhead to the pointer, and a drag keeps it close behind
-    const go = (e: PointerEvent, ms?: number) => {
-      const t = ((e.offsetX - this.L) / (this.w - this.L - 6)) * this.dur();
+    // a press flies the playhead to the pointer, and a drag then moves it with the pointer
+    const go = (e: PointerEvent, drag = false) => {
+      const f = (((e.offsetX - this.L) / (this.w - this.L - 6)) * this.dur()) / D().dt;
       sim.playing = false;
-      flyTo(t / D().dt, ms);
+      if (!drag) return flyTo(f);
+      flight.on = false;
+      flight.t0 = -1e9;
+      seek(f);
+      refresh();
     };
     this.cv.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || e.offsetX < this.L) return;
       this.cv.setPointerCapture(e.pointerId);
       endReplay();
       go(e);
-      const mv = (ev: PointerEvent) => go(ev, 90);
+      const mv = (ev: PointerEvent) => go(ev, true);
       this.cv.addEventListener("pointermove", mv);
       this.cv.addEventListener("lostpointercapture", () => this.cv.removeEventListener("pointermove", mv), { once: true });
     });
@@ -1094,9 +1146,9 @@ export class SimTime extends AxCanvas {
     const f = hub.inspect, win = windows(f);
     // everything but the playhead depends only on the episode, the hub and the size, so it stays in layers
     const key = `${sim.ep}:${this.hubRev}`;
-    this.layer("tracks", `${key}:${win.length > 0}`, () => this.tracks(th, win.length ? 0.4 : 1));
+    this.layer("tracks", `${key}:${win.length > 0}`, () => this.tracks(th, win.length ? 0.65 : 1));
     if (f && win.length) {
-      const k = sweep(this.now, f), xr = this.x(this.dur() * k), g = this.g;
+      const k = sweep(this.now), xr = this.x(this.dur() * k), g = this.g;
       g.save();
       g.beginPath();
       g.rect(0, 0, xr, this.h);
@@ -1256,20 +1308,20 @@ export class SimJoints extends AxCanvas {
 
   protected draw(th: Theme) {
     if (!sim.trucks.length) return;
-    const f = hub.inspect, win = windows(f);
+    const f = hub.inspect, win = f?.id === "wait" ? [] : windows(f);
     const { L, W, rh } = this.geom();
     const n = E().frames.length;
     const X = (pos: number) => L + (pos / (n - 1)) * W;
     // the traces depend only on the episode, the hub and the size, so they stay in layers under the playhead
     const key = `${sim.ep}:${this.hubRev}`;
-    this.layer("traces", `${key}:${win.length > 0}`, () => this.traces(th, win.length ? 0.38 : 1));
+    this.layer("traces", `${key}:${win.length > 0}`, () => this.traces(th, win.length ? 0.65 : 1));
     if (f && win.length) {
-      const k = sweep(this.now, f), xr = L + W * k, g = this.g;
+      const k = sweep(this.now), xr = L + W * k, g = this.g;
       g.save();
       g.beginPath();
       g.rect(0, 0, xr, this.h);
       g.clip();
-      this.layer("ink", key, () => this.ink(th, win, f));
+      this.layer("ink", key, () => this.ink(th, win));
       g.restore();
       if (k < 1) for (const [t0, t1] of win) if (xr >= X(frameAt(t0)) && xr <= X(frameAt(t1))) this.hair(xr, 0, xr, 4 * rh, th.text, 0.9);
     }
@@ -1353,7 +1405,7 @@ export class SimJoints extends AxCanvas {
    * Each joint inside a finding's windows: the actual angle in white over its command, the gap between them hatched,
    * and the pressure at full strength. A severity rule marks each window on the time axis.
    */
-  private ink(th: Theme, win: [number, number][], f: Finding) {
+  private ink(th: Theme, win: [number, number][]) {
     const g = this.g, e = E();
     const { L, W, rh } = this.geom();
     const n = e.frames.length, B = 4 * rh;
@@ -1362,7 +1414,7 @@ export class SimJoints extends AxCanvas {
     const hatch = hatchPattern(g, th.text, this.dpr);
     for (const [t0, t1] of win) {
       const i0 = frameAt(t0), i1 = frameAt(t1);
-      g.fillStyle = sevTone(th, f.severity);
+      g.fillStyle = th.text;
       g.fillRect(X(i0), B - 1, Math.max(1, X(i1) - X(i0)), 2);
       this.hair(X(i0), 0, X(i0), B, alpha(th.text, 0.22), 1);
       this.hair(X(i1), 0, X(i1), B, alpha(th.text, 0.22), 1);
@@ -1376,8 +1428,10 @@ export class SimJoints extends AxCanvas {
         }
         for (let i = i1; i >= i0; i--) gap.lineTo(X(i), Y(e.frames[i].cmd[j]));
         gap.closePath();
+        g.globalAlpha = 0.5;
         g.fillStyle = hatch;
         g.fill(gap);
+        g.globalAlpha = 1;
         g.setLineDash([2, 2]);
         this.line(cp, alpha(th.text, 0.75), 1, 0.9);
         g.setLineDash([]);
@@ -1573,7 +1627,7 @@ function painter(fn: (g: CanvasRenderingContext2D, big: boolean, k: number, th: 
   };
 }
 
-function txt(g: CanvasRenderingContext2D, th: Theme, s: string, x: number, y: number, c: string, px = 6.5, align: CanvasTextAlign = "left", weight = 500) {
+function txt(g: CanvasRenderingContext2D, th: Theme, s: string, x: number, y: number, c: string, px = 7, align: CanvasTextAlign = "left", weight = 500) {
   g.font = `${weight} ${px}px ${th.mono}`;
   g.textAlign = align;
   g.textBaseline = "middle";
@@ -1614,10 +1668,9 @@ function simArt(): Record<string, ArtPainter> {
         g.fillRect(15, 8.5, 9 * ub, 2);
         return;
       }
-      const pts = A.all.map((x) => ({ ...x, tip: A.dig.get(`${x.ei}:${x.p.k}`) })).filter((x) => x.tip);
-      let x0 = rx - rr, x1 = rx + rr, y0 = ry - rr, y1 = ry + rr;
-      for (const p of pts) (x0 = Math.min(x0, p.tip![0])), (x1 = Math.max(x1, p.tip![0])), (y0 = Math.min(y0, p.tip![1])), (y1 = Math.max(y1, p.tip![1]));
-      const sc = 48 / Math.max(x1 - x0, y1 - y0), cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      // the map spans the patch and a ring of soil around it, so only the passes that dug near it show
+      const span = rr * 2.1, sc = 26 / span, cx = rx, cy = ry;
+      const pts = A.all.map((x) => ({ ...x, tip: A.dig.get(`${x.ei}:${x.p.k}`) })).filter((x) => x.tip && Math.hypot(x.tip[0] - rx, x.tip[1] - ry) < span);
       const X = (x: number) => 28 + (x - cx) * sc, Y = (y: number) => 27 - (y - cy) * sc;
       disc(X(rx), Y(ry), rr * sc);
       const shown = Math.floor(pts.length * out3(seg(k, 0.15, 0.7)));
@@ -1639,13 +1692,13 @@ function simArt(): Record<string, ArtPainter> {
         const dx = p.tip![0] - rx, dy = p.tip![1] - ry, l = Math.hypot(dx, dy) || 1;
         stroke(g, th.alert, 1.2, [x + (dx / l) * 2.5, y - (dy / l) * 2.5, x + (dx / l) * 6.5, y - (dy / l) * 6.5]);
       });
-      txt(g, th, `SOIL ${softC.toFixed(1)} S`, 64, 7, alpha(th.text, 0.6));
+      txt(g, th, `CYCLE IN SOIL ${softC.toFixed(1)} S`, 64, 7, alpha(th.text, 0.6));
       g.fillStyle = alpha(th.text, 0.5);
       g.fillRect(64, 12, 78 * (softC / hardC) * ub, 3);
-      txt(g, th, `HARD ${hardC.toFixed(1)} S`, 64, 23, th.alert);
+      txt(g, th, `HARD GROUND ${hardC.toFixed(1)} S`, 64, 23, th.alert);
       g.fillStyle = th.alert;
       g.fillRect(64, 28, 78 * ub, 3);
-      if (k >= 1) txt(g, th, `+${(hardC - softC).toFixed(1)} S PER PASS`, 64, 44, th.alert, 7, "left", 600);
+      if (k >= 1) txt(g, th, "STALLS AT RELIEF", 64, 44, alpha(th.alert, 0.8));
     }),
 
     // the swing wedge: dig heading, the median truck's heading, and this truck's wider one
@@ -1676,7 +1729,7 @@ function simArt(): Record<string, ArtPainter> {
           const cur = isCur(A.far, p.k);
           stroke(g, cur ? th.text : alpha(th.warn, 0.6), cur ? 1.6 : 1, [...P(p.swing, cur ? R - 10 : R + 2), ...P(p.swing, R + (cur ? 7 : 5))]);
         }
-      if (k > 0.3) txt(g, th, "DIG", cx + R, cy - 4, alpha(th.text, 0.55), 6, "right");
+      if (k > 0.3) txt(g, th, "DIG", cx + R, cy - 4, alpha(th.text, 0.55), 7, "right");
       if (k < 0.8) return;
       txt(g, th, `+${Math.round(sw - med)}°`, 98, 11, th.warn, 10, "left", 600);
       txt(g, th, `MEDIAN ${med.toFixed(0)}°`, 98, 27, alpha(th.text, 0.55));
@@ -1707,13 +1760,12 @@ function simArt(): Record<string, ArtPainter> {
           stroke(g, cur ? th.text : alpha(th.text, 0.4), cur ? 1.4 : 1, [X(t), by - (cur ? 7 : 3), X(t), by + (cur ? 4 : 0)]);
         });
       stroke(g, alpha(th.text, 0.85), 1, [X(med), by - 10, X(med), by + 4]);
-      txt(g, th, `MEDIAN ${med.toFixed(0)} S`, X(med) - 2, by - 15, alpha(th.text, 0.6), 6);
-      txt(g, th, "OUT", x0, by + 12, alpha(th.text, 0.5), 6);
+      txt(g, th, `MEDIAN ${med.toFixed(0)} S`, X(med) - 2, by + 12, alpha(th.text, 0.6), 7);
       if (k > 0.6) {
         stroke(g, th.warn, 1.4, [X(late), by - 12, X(late), by + 6]);
-        txt(g, th, `${sim.trucks[A.late].id} ${late.toFixed(0)} S`, X(late) + 3, by - 15, th.warn, 6.5, "right");
+        txt(g, th, `${sim.trucks[A.late].id} ${late.toFixed(0)} S`, X(late) + 3, by - 15, th.warn, 7, "right");
       }
-      if (k >= 1) txt(g, th, `+${(late - med).toFixed(0)} S`, (X(med) + X(late)) / 2, by + 12, th.warn, 7, "center", 600);
+      if (k >= 1) txt(g, th, `+${(late - med).toFixed(0)} S`, X(late) - 14, by + 12, th.warn, 7, "right", 600);
       // the late truck slides into its spot along the bar
       const tx = x0 + (X(late) - 11 - x0) * u2;
       g.strokeStyle = th.warn;
@@ -1726,54 +1778,43 @@ function simArt(): Record<string, ArtPainter> {
       }
     }),
 
-    // each truck's payload as its dumps stacked against the rated line, with the 92 to 105 % band
+    // each truck's payload as a column with a fill tick at each dump, against the rated line and the 92 to 105 % band
     payload: painter((g, big, k, th) => {
       const d = D(), rated = d.truck.rated, top = 46, fr = F();
-      const [cx0, step, cw, base, hh] = big ? [6, 9, 6, 50, 46] : [2, 2.4, 1.6, 13.5, 12.5];
+      const [cx0, step, base, hh] = big ? [8, 8, 50, 46] : [2.5, 2.3, 13.5, 12.5];
       const Y = (v: number) => base - (v / top) * hh;
-      const xr = cx0 + step * sim.trucks.length;
-      g.fillStyle = alpha(th.text, 0.07);
-      g.fillRect(cx0 - 2, Y(rated * 1.05), xr - cx0 + 1, Y(rated * 0.92) - Y(rated * 1.05));
+      const xr = cx0 + step * (sim.trucks.length - 1);
+      g.fillStyle = alpha(th.text, 0.1);
+      g.fillRect(cx0 - 4, Y(rated * 1.05), xr - cx0 + 8, Y(rated * 0.92) - Y(rated * 1.05));
+      g.setLineDash(big ? [3, 2] : [1.5, 1]);
+      stroke(g, alpha(th.text, 0.75), 1, [cx0 - 4, Y(rated), xr + 4, Y(rated)]);
+      g.setLineDash([]);
       sim.trucks.forEach((t, i) => {
         const u = out3(seg(k, i * 0.05, i * 0.05 + 0.4)), r = t.payload / rated;
-        const off = r < 0.92 || r > 1.05, cur = i === sim.ep;
-        if (!big) {
-          g.fillStyle = off ? th.warn : alpha(th.text, cur ? 0.95 : 0.55);
-          g.fillRect(cx0 + i * step, Y(t.payload * u), cw, Y(0) - Y(t.payload * u));
-          return;
-        }
+        const off = r < 0.92 || r > 1.05, cur = i === sim.ep, x = cx0 + i * step;
+        const c = off ? th.warn : cur ? th.text : alpha(th.text, 0.55);
+        stroke(g, c, big ? 1.5 : 1, [x, Y(0), x, Y(t.payload * u)]);
+        if (!big) return;
         const sum = t.dumps.reduce((a, x) => a + x.v, 0) || 1;
         let v = 0;
         for (const dm of t.dumps) {
-          const h = (dm.v / sum) * t.payload, lo = v;
-          v += h;
-          const shown = Math.min(v, t.payload * u);
-          if (shown <= lo) break;
-          const x = cx0 + i * step, y = Y(shown), hgt = Y(lo) - Y(shown) - (big ? 1 : 0.4);
-          const c = off ? th.warn : cur ? th.text : alpha(th.text, 0.5);
-          if (cur && dm.t > fr.t) {
-            g.strokeStyle = alpha(th.text, 0.6);
-            g.strokeRect(x + 0.5, y + 0.5, cw - 1, Math.max(0, hgt - 1));
-          } else {
-            g.fillStyle = c;
-            g.fillRect(x, y, cw, Math.max(0.5, hgt));
-          }
+          v += (dm.v / sum) * t.payload;
+          if (v > t.payload * u + 0.01) break;
+          // a dump still ahead of the playhead draws as a faint tick
+          stroke(g, cur && dm.t > fr.t ? alpha(th.text, 0.3) : c, 1, [x - 2.5, Y(v), x + 2.5, Y(v)]);
         }
+        if (cur) stroke(g, th.text, 1, [x - 3, base + 2.5, x + 3, base + 2.5]);
       });
-      g.setLineDash(big ? [3, 2] : [1.5, 1]);
-      stroke(g, alpha(th.text, 0.7), 1, [cx0 - 2, Y(rated), xr - 1, Y(rated)]);
-      g.setLineDash([]);
       if (!big || k < 0.8) return;
-      const rs = sim.trucks.map((t) => t.payload / rated), off = rs.filter((r) => r < 0.92 || r > 1.05).length;
-      txt(g, th, `${rated} T`, xr + 1, Y(rated) - 5, alpha(th.text, 0.6), 6);
-      txt(g, th, `${Math.round(mean(rs) * 100)} %`, 108, 14, th.text, 10, "left", 600);
-      txt(g, th, "OF RATED", 108, 26, alpha(th.text, 0.5), 6);
-      txt(g, th, `${off} OFF`, 108, 38, off ? th.warn : alpha(th.text, 0.5), 6);
+      const off = sim.trucks.filter((t) => t.payload / rated < 0.92 || t.payload / rated > 1.05).length;
+      txt(g, th, `${rated} T RATED`, 94, 9, alpha(th.text, 0.6));
+      txt(g, th, "92 TO 105 %", 94, 20, alpha(th.text, 0.45));
+      txt(g, th, `${off} OFF`, 94, 31, off ? th.warn : alpha(th.text, 0.45));
     }),
 
     // a heaped bucket with material falling past the lip, and one tick per spilling pass sized by its volume
     spill: painter((g, big, k, th) => {
-      const A = artData(), sp = A.all.filter((x) => x.p.spill > 0.05), tot = sp.reduce((a, x) => a + x.p.spill, 0);
+      const A = artData(), sp = A.all.filter((x) => x.p.spill > 0.05);
       const u0 = seg(k, 0, 0.3), u1 = seg(k, 0.2, 0.45);
       const [s, ox, oy, gy] = big ? [1, 0, 0, 49] : [0.32, 0.5, 0.5, 13];
       g.save();
@@ -1815,8 +1856,8 @@ function simArt(): Record<string, ArtPainter> {
         stroke(g, cur ? th.text : alpha(th.warn, 0.8), cur ? 1.8 : 1.2, [tx, 50, tx, 50 - h]);
       });
       if (k < 0.8) return;
-      txt(g, th, `${tot.toFixed(2)} M³`, 146, 9, th.warn, 9, "right", 600);
-      txt(g, th, `${sp.length} OF ${A.all.length} PASSES`, 146, 21, alpha(th.text, 0.5), 6, "right");
+      txt(g, th, "M³ SPILLED PER PASS", 146, 9, alpha(th.text, 0.55), 7, "right");
+      txt(g, th, `MOST ${Math.max(...sp.map((x) => x.p.spill)).toFixed(2)}`, 146, 20, th.warn, 7, "right");
     }),
 
     // every pass's cycle time as a tick, stacked where they bunch, with the median
@@ -1831,22 +1872,18 @@ function simArt(): Record<string, ArtPainter> {
         if (k > 0.8) stroke(g, th.accent, 1.4, [X(med), by - 10, X(med), by + 1]);
         return;
       }
-      const bins = new Map<number, number>();
-      const maxStack = Math.max(...cs.reduce((m, c) => m.set(Math.round(c * 2), (m.get(Math.round(c * 2)) ?? 0) + 1), new Map<number, number>()).values());
-      const st = Math.min(3, 34 / maxStack);
+      // overlapping ticks build up where cycles bunch
       stroke(g, alpha(th.text, 0.3), 1, [x0, by + 0.5, x1, by + 0.5]);
       A.all.forEach((x, i) => {
         if (i >= shown) return;
-        const b = Math.round(x.p.cycle * 2), n = bins.get(b) ?? 0;
-        bins.set(b, n + 1);
-        const xx = X(x.p.cycle), y = by - 1 - n * st, cur = isCur(x.ei, x.p.k);
-        stroke(g, cur ? th.text : alpha(th.text, 0.5), cur ? 1.8 : 1, [xx, y, xx, y - Math.max(1, st - 1)]);
+        const xx = X(x.p.cycle), cur = isCur(x.ei, x.p.k);
+        stroke(g, cur ? th.text : alpha(th.text, 0.28), cur ? 1.6 : 1, [xx, by - (cur ? 26 : 18), xx, by]);
       });
-      txt(g, th, `${lo} S`, x0, by + 6, alpha(th.text, 0.45), 6);
-      txt(g, th, `${hi} S`, x1, by + 6, alpha(th.text, 0.45), 6, "right");
+      txt(g, th, `${lo} S`, x0, by + 6, alpha(th.text, 0.45), 7);
+      txt(g, th, `${hi} S`, x1, by + 6, alpha(th.text, 0.45), 7, "right");
       if (k < 0.8) return;
-      stroke(g, th.accent, 1.2, [X(med), 4, X(med), by + 2]);
-      txt(g, th, `MEDIAN ${med.toFixed(1)} S`, X(med) + 3, 6, th.accent, 6.5);
+      stroke(g, th.accent, 1.2, [X(med), 12, X(med), by + 2]);
+      txt(g, th, `MEDIAN CYCLE ${med.toFixed(1)} S`, X(med) + 3, 14, th.accent);
     }),
   };
 }
@@ -2023,11 +2060,12 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
   }, { signal: hub.signal });
 
   const cancelLock = () => {
+    ink.id = "";
     if (!lock) return;
     if (lock.stage < 3) (flight.on = false), (sim.playing = false);
     lock = null;
-    scene.stopFlight();
-    refresh();
+    scene.release();
+    animate(CAM + 100);
   };
   const lockOn = (f: Finding | null) => {
     cancelLock();
@@ -2037,6 +2075,7 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
     animate(INK + 100);
     const plan = lockPlan(f);
     if (!plan) return;
+    ink.t0 = Infinity;
     if (plan.ep !== sim.ep) {
       sim.ep = plan.ep;
       flight.on = false;
@@ -2044,10 +2083,22 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
     }
     sim.playing = false;
     lock = { id: f.id, ...plan, t0: performance.now(), stage: 0, go: 0 };
-    const e = E(), at = e.frames[plan.aim === "tip" ? plan.tip : plan.f1];
-    const c = Math.cos(e.yaw), s = Math.sin(e.yaw);
-    const w: V = plan.aim === "rock" ? [D().rock[0], D().rock[1], 1] : plan.aim === "tip" ? (at.tip as V) : [at.truck - 1.5 * c, e.spot[1] - 1.5 * s, 2];
-    scene.flyTo(w, at.base);
+    // the camera faces the rock or the bucket head on, and takes in the excavator and the truck from the angle the
+    // tab opens at, where both machines show their long sides
+    const e = E(), at = e.frames[plan.aim === "tip" ? plan.tip : plan.f1], b = at.base;
+    const truck = (fr: Frame): V => [fr.truck - 2 * Math.cos(e.yaw), e.spot[1] - 2 * Math.sin(e.yaw), 2];
+    const face = (w: V) => {
+      const [X, Z] = SimScene.plane(w, b);
+      return Math.atan2(-X, Z) + 0.3;
+    };
+    if (plan.aim === "rock") scene.flyTo([D().rock[0], D().rock[1], 1], b, face([D().rock[0], D().rock[1], 1]), 1.15);
+    else if (plan.aim === "tip") scene.flyTo(at.tip as V, b, face(at.tip as V), 1.2);
+    else {
+      // a late truck is still on its way in, so the camera takes in the middle of its approach
+      const t = f.id === "wait" ? e.frames[Math.round((plan.f0 + plan.f1) / 2)] : at;
+      const tw = truck(t), xw: V = [b[0], 0, b[1] + 1.5];
+      scene.flyTo([(xw[0] + tw[0]) / 2, (xw[1] + tw[1]) / 2, 1.8], b, SimScene.YAW, f.id === "wait" ? 0.95 : 1.05);
+    }
     if (reducedMotion.matches) {
       lock.stage = 3;
       seek(plan.f1);
@@ -2057,7 +2108,7 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
   };
   issues.addEventListener("pin", (ev) => lockOn(ev.detail));
   hub.addEventListener("change", () => {
-    if (lock && hub.inspect?.id !== lock.id) cancelLock();
+    if (hub.inspect?.id !== ink.id) cancelLock();
   }, { signal: hub.signal });
   hub.anchor((id) => {
     if (!id.startsWith("ep:")) return null;
