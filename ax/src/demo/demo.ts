@@ -160,7 +160,9 @@ function linkRegistry($: Q, tb: AxTable) {
   hub.anchor((id) => (region(id) >= 0 ? inset(strip.trackPoint(region(id))) : null));
   hub.anchor((id) => {
     const t = byId.get(id)?.trend as number[] | undefined;
-    return t ? line.toClient(1, t[t.length - 1]) : null;
+    const p = t && line.toClient(1, t[t.length - 1]);
+    // the lock sits just inside the plot, clear of the end-value tags beyond its right edge
+    return p ? { x: p.x - 8, y: p.y, r: 3 } : null;
   });
   const paint = () => {
     const lit = [...byId.keys()].filter((id) => hub.isLit(id));
