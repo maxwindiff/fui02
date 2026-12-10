@@ -27,7 +27,7 @@ Every color comes from a palette of thirteen inks, written to `:root` as `--ax-*
 
 The text ink also comes at fixed strengths (`--ax-t70`, `--ax-t45`, `--ax-t22`, `--ax-t08`), so muted text and empty cells stay inside the palette. An element with `tone="s3"` or `tone="warn"` sets `--ax-tone`, and its meters, chips and edges draw in that ink.
 
-P1 to P5 are presets. P2 and P3 are light palettes. On a light ground additive halos wash out, so the store sets glow to zero there. Canvas views read the same inks through `theme()`, which also reports `light`, so a view can darken pale inks where single-pixel marks would vanish.
+P1 to P5 are presets. P2 and P4 are light palettes. On a light ground additive halos wash out, so the store sets glow to zero there. Canvas views read the same inks through `theme()`, which also reports `light`, so a view can darken pale inks where single-pixel marks would vanish.
 
 P2 imitates spot-color print. Ultramarine is the main ink, and pink, teal and orange carry the other series, all on pale gray paper. The palette sets `print`, so the store adds the `ax-print` class to the root element. The CSS under that class:
 
