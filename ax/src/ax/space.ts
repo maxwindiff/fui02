@@ -74,7 +74,6 @@ export abstract class AxView3D extends AxCanvas {
     this.pitch = this.num("pitch", this.pitch);
     let last: [number, number] | null = null;
     this.cv.style.cursor = "grab";
-    this.cv.style.touchAction = "none";
     this.cv.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();

@@ -291,7 +291,6 @@ export class AxTimeline extends AxCanvas {
       const L = this.lanes();
       return { k: Math.min(1, Math.max(0, (e.clientX - b.left - L.x) / L.w)), y: e.clientY - b.top };
     };
-    this.cv.style.touchAction = "none";
     this.cv.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       const { k, y } = at(e);

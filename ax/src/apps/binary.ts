@@ -218,7 +218,6 @@ export class CfgView extends AxCanvas {
       this.pan.k = nk;
       this.invalidate();
     }, { passive: false });
-    this.cv.style.touchAction = "none";
     this.cv.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       this.glide++;

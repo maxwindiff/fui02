@@ -179,7 +179,6 @@ export class TraceView extends AxCanvas {
         this.invalidate();
       }
     }, { passive: false });
-    this.cv.style.touchAction = "none";
     this.cv.addEventListener("pointerdown", (e) => {
       this.focus({ preventScroll: true });
       if (e.button !== 0) return;

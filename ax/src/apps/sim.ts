@@ -725,7 +725,6 @@ export class SimTime extends AxCanvas {
       sim.playing = false;
       refresh();
     };
-    this.cv.style.touchAction = "none";
     this.cv.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || e.offsetX < this.L) return;
       this.cv.setPointerCapture(e.pointerId);
