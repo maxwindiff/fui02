@@ -181,7 +181,7 @@ The dialect setting (snap, stepped, glide) sets `--ax-mdur` and `--ax-mease`, th
 - roll: the digit drops into place with a short CSS animation.
 - off: the digit changes in place.
 
-Segment bars and table seg cells light new cells one after another at 28ms per cell, white first, then settle to their tone (`ax-seg-in`). Changed matrix cells get an outline, stepped down through the same `data-age` mechanism. A table cell changed through `update()` gets a green or red tint that fades over nine data ticks, through the same `data-age` mechanism, so a streaming table repaints at the data rate instead of on every display frame. A delta cell shows its arrow and its direction's color only during that tint.
+Segment bars and table seg cells light new cells one after another at 28ms per cell, white first, then settle to their tone (`ax-seg-in`). Changed matrix cells get an outline, stepped down through the same `data-age` mechanism. A table number changed through `update()` gets the digit tail, and a changed delta cell shows its arrow and its direction's color for nine data ticks, through the same `data-age` mechanism, so a streaming table repaints at the data rate instead of on every display frame.
 
 Two more helpers in `motion.ts` write text:
 

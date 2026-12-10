@@ -810,6 +810,8 @@ export class AxScatter extends AxCanvas {
   private chip!: Chip;
   private stop2: (() => void) | null = null;
   private born: ScatterPoint | null = null;
+  /** Bumped whenever the point set changes, so the layer of resting points repaints. */
+  private ver = 0;
   private dying: ScatterPoint | null = null;
   /** Centroid, count and right edge per cluster, cached until the points change. */
   private stats: { mx: number; my: number; n: number; edge: number }[] | null = null;
@@ -831,6 +833,7 @@ export class AxScatter extends AxCanvas {
     this.box = null;
     this.born = this.dying = null;
     this.stats = null;
+    this.ver++;
     this.invalidate();
   }
 
@@ -904,6 +907,7 @@ export class AxScatter extends AxCanvas {
         }
       }
       this.stats = null;
+      this.ver++;
     }, 0.3);
   }
 
@@ -957,18 +961,22 @@ export class AxScatter extends AxCanvas {
     const tones = [th.s1, th.s2, th.s4, th.s3];
     const st = this.cluster();
     const flying = this.progress("born") < 1 ? this.born : null;
-    // points are drawn one ink at a time, so the fill style changes a handful of times per frame
-    for (let c = -1; c < this.clusters.length; c++) {
-      g.fillStyle = c < 0 ? th.text : tones[c % tones.length];
-      g.globalAlpha = c < 0 ? 0.14 : 0.85;
-      for (const p of this.pts) {
-        if (p === flying) continue;
-        const on = this.inBox(p);
-        if (c < 0 ? on : !on || p.c !== c) continue;
-        g.fillRect(Math.round(P.x + p.x * P.w) - 1, Math.round(P.y + (1 - p.y) * P.h) - 1, 2, 2);
+    // the resting points live in a layer, so an arrival redraws one moving mark over a copy of the rest. Points are
+    // drawn one ink at a time, so the fill style changes a handful of times per paint.
+    this.layer("pts", `${this.ver}:${!flying}:${this.box}:${P.w}:${P.h}`, () => {
+      const g = this.g;
+      for (let c = -1; c < this.clusters.length; c++) {
+        g.fillStyle = c < 0 ? th.text : tones[c % tones.length];
+        g.globalAlpha = c < 0 ? 0.14 : 0.85;
+        for (const p of this.pts) {
+          if (p === flying) continue;
+          const on = this.inBox(p);
+          if (c < 0 ? on : !on || p.c !== c) continue;
+          g.fillRect(Math.round(P.x + p.x * P.w) - 1, Math.round(P.y + (1 - p.y) * P.h) - 1, 2, 2);
+        }
       }
-    }
-    g.globalAlpha = 1;
+      g.globalAlpha = 1;
+    });
     // an arriving point eases out from its centroid as a 3px white mark with a trace behind it, then settles to its
     // cluster's ink and size; a leaving one shrinks back into its centroid
     const fly = (p: ScatterPoint | null, k: number, out: boolean) => {

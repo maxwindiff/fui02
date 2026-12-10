@@ -413,27 +413,16 @@ ax-table { display: block; position: relative; overflow: auto; min-height: 0; sc
 .ax-tbl tbody tr.is-sel td:first-child { box-shadow: inset 2px 0 0 var(--ax-accent); }
 .ax-tbl tbody tr.is-sel td.is-id,
 .ax-tbl tbody tr.is-sel td.is-text { color: var(--ax-text); }
-/* a changed cell fades from a 15% tint over nine data ticks, along an ease-out curve. Stepping on the data clock
-   instead of a CSS animation keeps a streaming table from repainting on every display frame. */
-.ax-tbl td[data-tick="up"] { background-color: color-mix(in srgb, var(--ax-ok) var(--tick, 0%), transparent); }
-.ax-tbl td[data-tick="down"] { background-color: color-mix(in srgb, var(--ax-alert) var(--tick, 0%), transparent); }
-.ax-tbl td[data-age="9"] { --tick: 15%; }
-.ax-tbl td[data-age="8"] { --tick: 12%; }
-.ax-tbl td[data-age="7"] { --tick: 9.8%; }
-.ax-tbl td[data-age="6"] { --tick: 7.8%; }
-.ax-tbl td[data-age="5"] { --tick: 6%; }
-.ax-tbl td[data-age="4"] { --tick: 4.4%; }
-.ax-tbl td[data-age="3"] { --tick: 3%; }
-.ax-tbl td[data-age="2"] { --tick: 1.8%; }
-.ax-tbl td[data-age="1"] { --tick: 0.8%; }
 /* a bar column draws a faint bar behind each value, from the cell's right edge under the digits, as long as the
-   value's share of the column's range */
-.ax-tbl td.has-bar {
-  --bar-ink: color-mix(in srgb, var(--ax-text) 6%, transparent);
-  background-image: linear-gradient(var(--bar-ink), var(--bar-ink));
-  background-repeat: no-repeat;
-  background-position: right center;
-  background-size: calc(var(--bar, 0) * 100%) calc(100% - 4px);
+   value's share of the column's range. A flat pseudo-element repaints for less than a gradient background. */
+.ax-tbl td.has-bar { position: relative; }
+.ax-tbl td.has-bar::before {
+  content: "";
+  position: absolute;
+  inset: 2px 0 2px auto;
+  width: calc(var(--bar, 0) * 100%);
+  background: color-mix(in srgb, var(--ax-text) 6%, transparent);
+  pointer-events: none;
 }
 /* group subheads: a hairline over the group's name, its row count and one summary value */
 .ax-tbl tr.ax-tbl__group td {

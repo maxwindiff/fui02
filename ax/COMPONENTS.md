@@ -100,8 +100,8 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 - `groupBy` (property): a `Grouping` or null. With `{ key, noun?, stat? }`, rows fall into groups by the value of `key`, in name order, under subheads with the group's name and row count. `stat` adds one summary of a num column, as `{ label, key, of }` with `of` one of `median`, `mean`, `sum` or `max`.
 - Sorted by a column other than the group key, groups follow the order of their first rows.
 - `sortBy(key, asc?)`, `filter(pred | null)`, `select(row | null)`, `update(row, key, value)` (methods). Sorting and filtering move the rows in view to their new places. `update` changes the cell in place:
-  - a number goes through `countTo()`, so changed digits get a tail or a large jump counts, and the cell flashes by the direction of change
-  - a delta keeps neutral ink and shows its arrow and its direction's color only while that flash lasts
+  - a number goes through `countTo()`, so changed digits get a tail or a large jump counts
+  - a delta keeps neutral ink and shows its arrow and its direction's color for nine data ticks
   - a seg meter lights its new cells one after another from the old level
   - a status change blinks the pip, grows a rail in the new status color down the row's left edge and decodes the code's digits. A row that changes status twice within a second gets only the blink.
 - `visible` (property): the number of rows after the filter.

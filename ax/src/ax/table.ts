@@ -285,8 +285,8 @@ export class AxTable extends AxElement {
   }
 
   /**
-   * Sets one value. A number counts or ticks its changed digits and flashes its cell by the direction of change. A
-   * delta shows its direction's color only while that flash lasts. A meter lights its new cells from the old level,
+   * Sets one value. A number counts or ticks its changed digits. A delta shows its arrow and its direction's color
+   * for nine data ticks. A meter lights its new cells from the old level,
    * and a status change blinks the pip, grows a rail down the row's left edge in the new status color and decodes
    * the code.
    */
@@ -306,10 +306,7 @@ export class AxTable extends AxElement {
     const td = tr.cells[ci];
     if (c.type === "status" && prev !== value) this.status(row, tr, td, String(value));
     else fill(td, c, value, this.ranges.get(c.key));
-    if (typeof value === "number" && typeof prev === "number" && value !== prev && c.type !== "seg") {
-      td.dataset.tick = value > prev ? "up" : "down";
-      tail(td, 9);
-    }
+    if (c.type === "delta" && value !== prev) tail(td, 9);
   }
 
   private status(row: Row, tr: HTMLTableRowElement, td: HTMLTableCellElement, v: string) {

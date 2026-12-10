@@ -317,6 +317,9 @@ export interface Theme extends Palette {
   print: boolean;
 }
 
+/** The interval between redraws that only advance a transition, shared by every canvas so they land on one frame. */
+const TWEEN_MS = 1000 / 30;
+
 /** The store a canvas is drawing from, so `theme()` inside a draw call reads that canvas's settings. */
 let drawing: Store | null = null;
 
@@ -732,6 +735,9 @@ export abstract class AxCanvas extends AxElement {
   private said = "";
   private layers = new Map<string, { cv: HTMLCanvasElement; g: CanvasRenderingContext2D; key: string; th: Theme | null }>();
   private tweens = new Map<string, { t0: number; ms: number }>();
+  /** True while the canvas is dirty only because a transition runs, and the grid slot of its last draw. */
+  private tweening = false;
+  private lastSlot = -1;
   /** The time of the frame being drawn, in ms on the `performance.now()` clock. */
   protected now = 0;
 
@@ -807,6 +813,7 @@ export abstract class AxCanvas extends AxElement {
 
   invalidate() {
     this.dirty = true;
+    this.tweening = false;
   }
 
   private resize() {
@@ -825,8 +832,13 @@ export abstract class AxCanvas extends AxElement {
 
   protected layout(): void {}
 
-  private frame = () => {
+  private frame = (_dt?: number, now = performance.now()) => {
     if (!this.dirty || !this.visible || this.w < 2) return;
+    // frames that only advance a transition run at most 30 times a second, on a time grid every canvas shares
+    const slot = Math.floor(now / TWEEN_MS);
+    if (this.tweening && slot === this.lastSlot) return;
+    this.lastSlot = slot;
+    this.tweening = false;
     this.dirty = false;
     this.now = performance.now();
     const { g } = this;
@@ -843,7 +855,7 @@ export abstract class AxCanvas extends AxElement {
     }
     for (const [k, t] of this.tweens) {
       if (this.now - t.t0 >= t.ms) this.tweens.delete(k);
-      else this.dirty = true;
+      else if (!this.dirty) this.dirty = this.tweening = true;
     }
     const said = this.getAttribute("aria-label") ?? this.describe();
     if (said !== this.said) this.cv.setAttribute("aria-label", (this.said = said));
