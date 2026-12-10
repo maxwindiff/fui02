@@ -1,9 +1,23 @@
-import { AxElement, el, store } from "./core";
+import { AxElement, el, scope, store, storeOf, type Store } from "./core";
 import { morph } from "./layout";
+import { watchAlerts } from "./motion";
 
+/**
+ * The root of an AX surface. Without its own store a screen follows the page-wide `store`, which styles the
+ * document. Assigning `store` gives the screen its own palette and settings.
+ */
 export class AxScreen extends AxElement {
+  get store(): Store {
+    return storeOf(this);
+  }
+
+  set store(st: Store) {
+    scope(this, st);
+    watchAlerts(st);
+  }
+
   protected init() {
-    store.apply();
+    if (this.store === store) store.apply();
     const bg = el("div", "ax-screen__bg");
     bg.setAttribute("aria-hidden", "true");
     bg.append(el("div", "ax-screen__haze"));

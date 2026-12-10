@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, capture, pad, reducedMotion, seeded, store, ticker, toneColor, type Theme } from "./core";
+import { AxCanvas, alpha, capture, pad, reducedMotion, seeded, ticker, toneColor, type Theme } from "./core";
 
 function mix(a: string, b: string, k: number) {
   const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
@@ -113,7 +113,7 @@ export abstract class AxView3D extends AxCanvas {
     super.connected();
     let acc = 0;
     this.stop3 = ticker.add((dt) => {
-      if (!store.s.live || reducedMotion.matches) return;
+      if (!this.store.s.live || reducedMotion.matches) return;
       this.t += dt;
       if (!this.dragging && !this.hasAttribute("still")) this.yaw += dt * this.spin;
       acc += dt;

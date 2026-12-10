@@ -1,4 +1,4 @@
-import { AxElement, alpha, el, every, seeded, setText, store, theme, toneColor } from "./core";
+import { AxElement, alpha, el, every, seeded, setText, storeOf, theme, toneColor, type Theme } from "./core";
 import { setNum, tail } from "./motion";
 
 function drift(base: number, amp: number) {
@@ -58,7 +58,7 @@ export class AxSeg extends AxElement {
     if (lit !== this.lit) {
       // cells lit by this change light one after another from the old level, and cells going dark keep a short
       // decay, as on an LED bar
-      const prev = this.lit < 0 || store.s.updates === "off" ? lit : this.lit;
+      const prev = this.lit < 0 || storeOf(this).s.updates === "off" ? lit : this.lit;
       this.lit = lit;
       const warn = this.num("warn", 2), bad = this.num("alert", 2);
       this.cells.forEach((c, i) => {
@@ -162,8 +162,7 @@ export class AxMatrix extends AxElement {
 }
 
 /** Fill style for a 0-1 heat value: tone at rising alpha, then warn and alert at the top of the range. */
-export function heatColor(v: number, tone = "s1") {
-  const th = theme();
+export function heatColor(v: number, tone = "s1", th: Theme = theme()) {
   if (v > 0.92) return th.alert;
   if (v > 0.8) return alpha(th.warn, 0.55 + (v - 0.8) * 3);
   return alpha(toneColor(tone, th), 0.05 + v ** 1.6 * 0.9);

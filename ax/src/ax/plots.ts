@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, capture, ambientLoop, el, every, fmt, pad, seeded, store, toneColor, walk, type Theme } from "./core";
+import { AxCanvas, alpha, capture, ambientLoop, el, every, fmt, pad, seeded, toneColor, walk, type Theme } from "./core";
 import { heatColor } from "./meters";
 
 /** Rounded axis ticks covering [lo, hi], about `n` of them. */
@@ -172,7 +172,7 @@ export class AxLine extends AxCanvas {
     g.restore();
 
     // live heads: the newest sample of each series as a pen point, so an arriving sample reads as the pen moving
-    if (store.s.heads && this.hasAttribute("live") && store.s.live && i1 === n - 1) {
+    if (this.store.s.heads && this.hasAttribute("live") && this.store.s.live && i1 === n - 1) {
       this.series.forEach((s, si) => {
         const x = X(i1), y = Y(s[i1]);
         g.fillStyle = alpha(th.void, 0.9);

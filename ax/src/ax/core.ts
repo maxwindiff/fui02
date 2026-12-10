@@ -121,16 +121,37 @@ export const DIALECTS: Record<string, { dur: number; ease: string }> = {
 
 const STORAGE_KEY = "ax.settings.v1";
 
-class Store extends EventTarget {
-  s: Settings;
+export interface StoreOptions {
+  /** localStorage key to load from and save to. Without one the settings live in memory only. */
+  key?: string | null;
+  /** Settings that replace the defaults before anything saved is loaded. */
+  initial?: Partial<Settings>;
+}
 
-  constructor() {
+/**
+ * Settings for one AX surface. The page-wide `store` saves to localStorage and styles the document. Give an
+ * `ax-screen` its own store to theme it apart from the rest of the page:
+ *
+ *     screen.store = new Store({ initial: { palette: "p2" } });
+ *
+ * On a page with scoped screens, leave the document unstyled by the page-wide store, since its root classes would
+ * reach every screen.
+ */
+export class Store extends EventTarget {
+  s: Settings;
+  private key: string | null;
+  private roots = new Set<HTMLElement>();
+  private cache: Theme | null = null;
+
+  constructor(opts: StoreOptions = {}) {
     super();
+    this.key = opts.key ?? null;
     let saved: Partial<Settings> = {};
-    try {
-      saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
-    } catch {}
-    this.s = { ...DEFAULTS, ...Object.fromEntries(Object.entries(saved).filter(([k]) => k in DEFAULTS)) };
+    if (this.key)
+      try {
+        saved = JSON.parse(localStorage.getItem(this.key) || "{}");
+      } catch {}
+    this.s = { ...DEFAULTS, ...opts.initial, ...Object.fromEntries(Object.entries(saved).filter(([k]) => k in DEFAULTS)) };
     if (!PALETTES[this.s.palette]) this.s.palette = DEFAULTS.palette;
     if (!FONTS[this.s.font]) this.s.font = DEFAULTS.font;
     if (!MONOS[this.s.mono]) this.s.mono = DEFAULTS.mono;
@@ -153,12 +174,32 @@ class Store extends EventTarget {
   }
 
   private commit() {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.s));
-    } catch {}
-    themeCache = null;
-    this.apply();
+    if (this.key)
+      try {
+        localStorage.setItem(this.key, JSON.stringify(this.s));
+      } catch {}
+    this.cache = null;
+    for (const r of this.roots) this.apply(r);
     this.dispatchEvent(new Event("change"));
+  }
+
+  /** Resolved palette plus the settings that canvas drawing needs, cached until the next settings change. */
+  theme(): Theme {
+    if (this.cache) return this.cache;
+    const s = this.s;
+    this.cache = {
+      ...PALETTES[s.palette],
+      scale: s.scale,
+      glow: s.glow,
+      rules: s.rules,
+      hatch: s.hatch,
+      fill: s.fill,
+      font: FONTS[s.font].stack,
+      mono: MONOS[s.mono].stack,
+      light: isLight(PALETTES[s.palette].void),
+      print: !!PALETTES[s.palette].print,
+    };
+    return this.cache;
   }
 
   cssVars(): Record<string, string> {
@@ -200,7 +241,9 @@ class Store extends EventTarget {
     };
   }
 
+  /** Writes the settings to `root` as custom properties and `ax-*` classes, and again after every change. */
   apply(root: HTMLElement = document.documentElement) {
+    this.roots.add(root);
     for (const [k, v] of Object.entries(this.cssVars())) root.style.setProperty(k, v);
     root.classList.toggle("ax-zebra", this.s.zebra);
     root.classList.toggle("ax-still", !this.s.live);
@@ -212,7 +255,27 @@ class Store extends EventTarget {
   }
 }
 
-export const store = new Store();
+export const store = new Store({ key: STORAGE_KEY });
+store.addEventListener("change", () => AxCanvas.invalidateAll());
+
+const scoped = new WeakMap<Element, Store>();
+
+/** Gives `screen` its own settings and styles it from them. */
+export function scope(screen: HTMLElement, st: Store) {
+  scoped.set(screen, st);
+  st.apply(screen);
+  AxCanvas.rescope();
+  st.addEventListener("change", () => AxCanvas.invalidateAll());
+}
+
+/** The store that styles `node`: the one scoped to its nearest `ax-screen`, or the page-wide store. */
+export function storeOf(node: Element | null | undefined): Store {
+  for (let n = node?.closest("ax-screen"); n; n = n.parentElement?.closest("ax-screen") ?? null) {
+    const st = scoped.get(n);
+    if (st) return st;
+  }
+  return store;
+}
 
 export interface Theme extends Palette {
   scale: number;
@@ -227,30 +290,19 @@ export interface Theme extends Palette {
   print: boolean;
 }
 
-let themeCache: Theme | null = null;
+/** The store a canvas is drawing from, so `theme()` inside a draw call reads that canvas's settings. */
+let drawing: Store | null = null;
 
 function isLight(hex: string) {
   const n = parseInt(hex.slice(1), 16);
   return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255) > 128;
 }
 
-/** Resolved palette plus the settings that canvas drawing needs, cached until the next settings change. */
-export function theme(): Theme {
-  if (themeCache) return themeCache;
-  const s = store.s;
-  themeCache = {
-    ...PALETTES[s.palette],
-    scale: s.scale,
-    glow: s.glow,
-    rules: s.rules,
-    hatch: s.hatch,
-    fill: s.fill,
-    font: FONTS[s.font].stack,
-    mono: MONOS[s.mono].stack,
-    light: isLight(PALETTES[s.palette].void),
-    print: !!PALETTES[s.palette].print,
-  };
-  return themeCache;
+/**
+ * The theme for `node`, or without one, the theme of the canvas being drawn, falling back to the page-wide store.
+ */
+export function theme(node?: Element | null): Theme {
+  return (node ? storeOf(node) : drawing ?? store).theme();
 }
 
 export type Tone = "accent" | "s1" | "s2" | "s3" | "s4" | "ok" | "warn" | "alert" | "text";
@@ -526,7 +578,7 @@ function halftone(g: CanvasRenderingContext2D, dpr: () => number) {
   const wrap = <A extends unknown[]>(fn: (...a: A) => void, path: boolean) =>
     function (this: CanvasRenderingContext2D, ...a: A) {
       const st = g.fillStyle;
-      if (!theme().print || typeof st !== "string" || !st.startsWith("rgba")) return fn.apply(g, a);
+      if (!(drawing ?? store).theme().print || typeof st !== "string" || !st.startsWith("rgba")) return fn.apply(g, a);
       const m = st.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/);
       if (!m) return fn.apply(g, a);
       const [r, gr, b] = [+m[1], +m[2], +m[3]];
@@ -562,6 +614,7 @@ export abstract class AxCanvas extends AxElement {
   protected hover: { x: number; y: number } | null = null;
   private dirty = true;
   private visible = false;
+  private st: Store | null = null;
   private stop: (() => void) | null = null;
 
   static all = new Set<AxCanvas>();
@@ -593,11 +646,20 @@ export abstract class AxCanvas extends AxElement {
   protected setup(): void {}
 
   protected connected() {
+    this.st = storeOf(this);
     this.stop = ticker.add(this.frame);
   }
 
   protected disconnected() {
     this.stop?.();
+  }
+
+  /** Finds every canvas's store again, after a screen gets its own. */
+  static rescope() {
+    for (const c of AxCanvas.all) {
+      c.st = null;
+      c.invalidate();
+    }
   }
 
   static invalidateAll() {
@@ -641,26 +703,35 @@ export abstract class AxCanvas extends AxElement {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.clearRect(0, 0, this.cv.width, this.cv.height);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    const th = theme();
-    this.draw(th);
+    drawing = this.store;
+    try {
+      this.draw(this.store.theme());
+    } finally {
+      drawing = null;
+    }
   };
+
+  /** The settings this canvas draws from, found on connect. */
+  protected get store(): Store {
+    return (this.st ??= storeOf(this));
+  }
 
   protected abstract draw(th: Theme): void;
 
   /** Font size in CSS px after the scale setting. */
   protected fs(px: number) {
-    return Math.round(px * theme().scale * 2) / 2;
+    return Math.round(px * this.store.theme().scale * 2) / 2;
   }
 
   protected font(px: number, mono = true, weight = 500) {
-    const th = theme();
+    const th = this.store.theme();
     this.g.font = `${weight} ${this.fs(px)}px ${mono ? th.mono : th.font}`;
   }
 
   /** A data line with an optional soft additive halo from the glow setting. */
   protected line(path: Path2D, color: string, width = 1.25, a = 1) {
     const g = this.g;
-    const th = theme();
+    const th = this.store.theme();
     g.lineJoin = "round";
     g.lineCap = "round";
     g.strokeStyle = color;
@@ -707,5 +778,4 @@ export abstract class AxCanvas extends AxElement {
   }
 }
 
-store.addEventListener("change", () => AxCanvas.invalidateAll());
 document.fonts?.ready.then(() => AxCanvas.invalidateAll());

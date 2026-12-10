@@ -115,5 +115,5 @@ ax-table tr.is-lit td:first-child { box-shadow: inset 2px 0 0 var(--ax-accent); 
 .ax-card__cells i.is-low { background: var(--ax-warn); }
 
 /* print palettes: cards are opaque paper with an ink rule and a hard offset shadow */
-html.ax-print .ax-card { background: var(--ax-panel); box-shadow: inset 0 0 0 1px var(--ax-text), inset 2px 0 0 var(--tone), 3px 3px 0 var(--ax-t22); }
-html.ax-print .ax-card__head { background: color-mix(in srgb, var(--tone) 14%, var(--ax-panel)); }
+:is(html, ax-screen).ax-print .ax-card { background: var(--ax-panel); box-shadow: inset 0 0 0 1px var(--ax-text), inset 2px 0 0 var(--tone), 3px 3px 0 var(--ax-t22); }
+:is(html, ax-screen).ax-print .ax-card__head { background: color-mix(in srgb, var(--tone) 14%, var(--ax-panel)); }

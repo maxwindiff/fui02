@@ -1,5 +1,5 @@
 import type { AxSegment, AxSlider, AxToggle } from "./controls";
-import { PALETTES, store, type Settings } from "./core";
+import { PALETTES, store as pageStore, type Settings, type Store } from "./core";
 import { unfold } from "./layout";
 
 const BODY = `
@@ -82,7 +82,8 @@ function sections(body: HTMLElement) {
  * change, for pages that restyle things the store does not reach. `extra` is markup for more controls, placed
  * before the buttons; its `data-key` elements bind like the rest.
  */
-export function mountDevPanel(host: HTMLElement, opts: { onSync?: () => void; extra?: string } = {}) {
+export function mountDevPanel(host: HTMLElement, opts: { onSync?: () => void; extra?: string; store?: Store } = {}) {
+  const store = opts.store ?? pageStore;
   host.innerHTML = BODY;
   if (opts.extra) host.querySelector(".dev__extra")!.outerHTML = opts.extra;
   else host.querySelector(".dev__extra")!.remove();
