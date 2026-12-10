@@ -64,8 +64,7 @@ ax-screen {
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
-/* its own compositor layer: otherwise every live update repaints the masked grid underneath it, which is the most
-   expensive paint on the page */
+/* its own compositor layer, so live updates above it do not repaint the full-screen gradients */
 .ax-screen__bg { position: absolute; inset: 0; pointer-events: none; z-index: 0; will-change: transform; }
 .ax-screen__haze {
   position: absolute;

@@ -1,8 +1,8 @@
 # AX // analyst toolkit
 
-AX is a dark FUI toolkit for data analysis applications. Its text runs at 8 to 11px and its screens are dense with tables, plots and numbers. It is built from plain custom elements and has no framework dependency.
+AX is a dark FUI toolkit for data analysis applications. Its text runs at 8 to 11px, and its screens are dense with tables, plots and numbers. It is built from plain custom elements and has no framework dependency.
 
-The design brief is `library/briefs/ax-analyst.md`, and the reference analysis behind it is `library/themes/dark.md`.
+The design brief is `library/briefs/ax-analyst.md`, and the reference analysis behind it is `library/themes/dark.md`. Motion references and their mapping to AX are in `library/motion/references.md`.
 
 ## Run
 
@@ -12,141 +12,154 @@ npm run dev      # http://localhost:5173
 npm run build    # static build in dist/
 ```
 
-The page has five apps followed by four demo tabs. The keys 1 to 9 switch between the nine tabs, the backtick key opens the dev panel, and `/` focuses the filter on the current tab.
+The keys 1 to 9 switch tabs, the backtick key opens the dev panel, and `/` focuses the filter on the current tab. The demo tabs show each element once, and their markup is in `src/demo/sections.html`.
 
-## Apps
+## Visual design
 
-The five apps are built on AX. Each one reads real data that the scripts in `../datagen` produced, so the screens can be judged for usability rather than looks alone.
+### Color
 
-- **Train** replays a data-parallel training run step by step:
-  - loss with a fitted forecast band, gradient norm and learning rate on one axis
-  - per-rank step timing with the phase split
-  - update ratio per parameter group, attention entropy per head, and eval samples
+Every color comes from a palette of thirteen inks, written to `:root` as `--ax-*` custom properties:
 
-  Dwelling on the loss plot opens a loupe with every rank's raw loss at full step resolution.
-- **Perf** shows the profiler traces of four steps from all four ranks:
-  - a nested slice timeline with flow and collective arrows, an overview strip, an op table by self time and a slice inspector
-  - a roofline from measured CPU times and FLOPs derived from input shapes
+- ground: `void`, `panel`, `band`, `line`
+- text: `text`, `accent`
+- series: `s1` to `s4`
+- status: `ok`, `warn`, `alert`
 
-  The wheel scrolls, Ctrl or Cmd with the wheel zooms, Shift with the wheel pans, and W, A, S, D move as in Perfetto.
-- **Interp** runs on GPT-2 small: per-token surprisal, the logit lens with the answer's rank by layer, attention patterns for all 144 heads, direct logit attribution, a mean-ablation sweep, and induction and previous-token scores.
-- **Binary** disassembles an arm64 Mach-O: a linear listing with branch arrows, the control-flow graph, a hex view, and the source from the debug info. All four are linked by address and source line.
-- **Sim** replays MuJoCo pick-and-place episodes: the 3D scene with contact forces and the reach envelope, joint tracking and torque, a phase and contact timeline, and the episode table.
+The text ink also comes at fixed strengths (`--ax-t70`, `--ax-t45`, `--ax-t22`, `--ax-t08`), so muted text and empty cells stay inside the palette. An element with `tone="s3"` or `tone="warn"` sets `--ax-tone`, and its meters, chips and edges draw in that ink.
 
-## Demo tabs
+P1 to P5 are presets. P2 is a light palette. On a light ground additive halos wash out, so the store sets glow to zero there. Canvas views read the same inks through `theme()`, which also reports `light`, so a view can darken pale inks where single-pixel marks would vanish.
 
-The demo tabs show the toolkit's elements with generated data. Their markup is in `src/demo/sections.html`, and `src/demo/demo.ts` fills in tables, legends and linked views when a tab opens.
+### Type
 
-1. Components: a specimen sheet with each DOM element once, from panel variants and readouts to controls, the type tiers and number formats
-2. Data: a filterable series table beside a line plot with an overview window, a scatter, a distribution, a timeline, a heatmap and a strip
-3. Spatial: a terrain survey with its scan profile and elevation bands, an orbital globe, an assembly schematic and a site field map
-4. Model: a transformer diagram with its config, attention pattern, activation norms and parameter budget
+Labels and headings use Barlow Semi Condensed in uppercase with wide tracking. Numbers and code use JetBrains Mono with tabular figures. Chakra Petch's digits stay proportional even with `font-variant-numeric: tabular-nums`, so live values in that face would shift sideways on every tick.
 
-The apps share a linked data layer in `src/apps/hub.ts`. Views name records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`. Hovering or selecting a record lights it in every view that shows it.
+Five tiers cover every screen:
 
-Each app also runs rules over its data (`src/apps/issues.ts`). A rule is a generator that returns findings. Each finding has a severity, a title, a headline number, a location, a few key-value facts, and the records it cites as evidence. Findings can also attach short notes to particular records, such as `LATE +48 ms` on a trace slice or `FNV PRIME` on an instruction.
+| Tier | Size at scale 1 | Use |
+|---|---|---|
+| `--ax-t1` | 32px | hero readouts in `ax-stat` |
+| `--ax-t2` | 11px | panel titles |
+| `--ax-t3` | 10px | table cells, values |
+| `--ax-t4` | 8.5px | keys, column heads, tabs |
+| `--ax-t5` | 8px | units, axis ticks, stamps |
 
-The views draw these results where the data is:
-  - Train shades flagged step ranges on the loss plot and outlines them in the rank heatmap.
-  - Perf underlines cited slices and tags them in the trace, and flags rows in the op table.
-  - Interp marks cited heads in the attention, attribution, ablation and induction grids.
-  - Binary puts notes in the listing and the CFG, and tags functions in the function list.
-  - Sim flags episodes in the table and tags boxes in the scene.
+The text-scale setting multiplies all five. Units are set a tier down from their values and dimmer. Text never glows.
 
-Each app also lists its findings in a tab of one of its panels: Alerts in Train, Insights in Perf, Findings in Interp, Bookmarks in Binary and Issues in Sim. Hovering a row lights its evidence and draws leader lines to it. Clicking a row pins it, selects the evidence and expands the row to its facts, and the arrow keys then move the pin. Train reruns its rules every 250 steps of the replay, so its findings change as the run progresses.
+### Panels and background
 
-Panels with `foldable` collapse to their header, and `ax-split` panes resize by dragging the gutters. A double-click on a gutter restores the default sizes. An `ax-lineage` strip in a panel header shows how the panel's data was produced.
+`ax-screen` lays a fixed haze behind everything: a vignette and two soft radial pools in the band and accent inks, with no background grid. The haze has its own compositor layer, so live updates above it do not repaint it.
 
-## Components
+`ax-panel` comes in three variants:
 
-- **Frame:**
-  - `ax-panel`: a band, rail or bare frame. It takes an index code, a two-tone title, meta text and `slot="head"` controls.
-  - `ax-rule`, `ax-tabs`
-- **Type:** `ax-stat` (hero value), `ax-kv`, `ax-tag`, `ax-pip`, `ax-code`, `ax-clock`
-- **Meters:** `ax-seg` (segmented bar), `ax-bullet`, `ax-matrix`
-- **Table:** `ax-table`. Set `columns` and `rows` from script. Column types are `id`, `text`, `num`, `delta`, `seg`, `spark` and `status`. Users sort by clicking a header and select by clicking a row. With `live`, changed cells flash once.
-- **Plots** (canvas): `ax-line`, `ax-track` (overview brush for a line), `ax-bars`, `ax-heat`, `ax-scatter` (drag brush), `ax-strip` (track rows with a playhead), `ax-field` (dot-matrix site map)
-- **Controls:** `ax-button`, `ax-toggle`, `ax-segment`, `ax-slider`, `ax-range`, `ax-search`
-- **Log:** `ax-log`
-- **Dense:**
-  - `ax-tiles`: boxed number tiles
-  - `ax-ring`: a small ring gauge
-  - `ax-dump`: a block of grouped numerals
-  - `ax-timeline`: multi-track timeline with track headers, event blocks, waveform and mark lanes, a draggable range and a playhead
-- **3D** (Canvas 2D projection; drag to orbit, wheel to zoom):
-  - `ax-terrain`: heightfield point cloud with a scan plane. It fires `scan` with the profile under the plane.
-  - `ax-globe`: wireframe globe with sites, great-circle routes and an orbit
-  - `ax-schematic`: exploded assembly with part callouts
-  - `ax-network`: decoder-only transformer, `arch="gpt2"` or `arch="llama3"`. Clicking a layer fires `layer`.
+- band (default): a glass fill inside a 1px rule. The fill is a gradient from `--ax-panel` at the glass strength down to about half of it. The head is a solid band, with the index code in a tinted chip.
+- rail: no box. A 1px rule runs along the top, with a short bar in the tone ink at its left end.
+- bare: no box and no rule, for KPI rows and loose readouts.
 
-## Settings
+An `active` panel gets a solid code chip and a 2px edge in the tone ink along its left side. With lifted depth it also gets a tinted outline.
 
-`store` keeps the settings, saves them to `localStorage` and writes them to `:root` as CSS custom properties. The settings are:
+The depth setting adds a lifted look to band panels: a faint specular line along the top edge, and plot wells recessed one step darker than the panel. Both scale with the elevation slider.
 
-- palette (p1 to p5)
-- text scale
-- row density
-- glow
-- panel glass
-- rule strength
-- background grid
-- zebra rows
-- live data
-- data speed
-- frame rate
+Row density sets `--ax-row` (15, 18 or 22px) and the panel padding together, so tables, key/value rows and logs change height in step.
 
-Plots read the same values through `theme()`.
+### Fills and lines
 
-## Rendering
+Bars, meters and matrix cells avoid flat blocks of full white:
 
-The plots stay idle until something changes. A plot redraws only when one of these happens:
+- Segment bars (`ax-seg`) split their track into cells with 1px gaps, over a dim track for the full scale.
+- With graded fill, lit cells take the tone at the fill-dim strength, so only peaks reach full tone.
+- Line plots can hatch the area under a series. `hatchPattern()` draws a 7px diagonal tile once per color and pixel ratio, caches it as a `CanvasPattern`, and scales it back to CSS pixels.
 
-- a sample arrives
-- the pointer moves over it
-- it resizes
-- a setting changes
+Glow is a second, wider stroke under a plotted line. `AxCanvas.line()` strokes the path at four times its width with `lighter` compositing and a low alpha from the glow setting, then strokes it again at full width. Status pips and lit meter cells get a small `box-shadow` at the same strength.
 
-Demo feeds push samples at a few hertz through `every()`, which runs on a shared 10 Hz data clock (`onData()`). Every feed on a page then updates on the same tick, so the browser composites one frame per tick. Separate timers would each force their own frame, which on a 120 Hz display adds up to a composite on nearly every vsync.
+`hair()` snaps hairlines to device pixels, so a 1px rule covers one row of pixels instead of blurring across two.
 
-The background (haze plus masked grid) sits on its own compositor layer. Otherwise each live update repaints the masked grid under it; that repaint cost as much as everything else on the Overview combined.
+### Canvas and 3D views
 
-3D views turn slowly and redraw at up to 30 Hz, but only while live data is on. Nothing loops in CSS, so a screen of static charts uses no GPU time between updates. With live data on, the Overview stayed under 10% GPU utilization in Chrome on a 120 Hz display, and the Spatial page, with three turning 3D views, measured about 7%.
+Plots draw on canvas through `AxCanvas`. Each plot has a dirty flag, and the shared ticker redraws only flagged plots, once per frame. A plot is flagged when a sample arrives, the pointer moves over it, it resizes, or a setting changes. Otherwise it stays idle. Backing stores run at the device pixel ratio, capped at 2.
 
-Text never glows. Plotted lines and status pips can glow, controlled by the glow setting.
+The 3D views (`ax-terrain`, `ax-globe`, `ax-schematic`, `ax-network` and the Sim scene) project points with Canvas 2D instead of WebGL. Drag orbits the camera and the wheel zooms. While live data is on, a view turns slowly and redraws at up to 30 Hz. With live data off it redraws only on interaction.
 
-Numbers are set in JetBrains Mono. Chakra Petch's digits stay proportional even with `font-variant-numeric: tabular-nums`, so live values in that face would shift sideways on every tick.
+The Sim scene shows the techniques that keep a dense 3D view legible:
 
-## Motion
+- Translucent faces sort back to front and fill at low alpha, and edges draw over them.
+- Depth fade dims geometry with distance from the camera.
+- The lidar cloud batches its dots into height and depth buckets, one `Path2D` per bucket, so thousands of points cost a few dozen fills. Bucketing grades the fade evenly instead of cutting a hard edge where a threshold would drop dots.
 
-The Motion section of the dev panel has these settings, with the default first:
+## Effects
 
-- **Dialect** (snap, stepped, glide) sets `--ax-mdur` and `--ax-mease`, the duration multiplier and easing that every motion rule in `ax.css` uses.
-- **Updates** (tail, roll, off). `setNum()` writes a readout and wraps each digit that changed in `span.ax-d`.
-  - With tail, the digit gets a tint and an underline that fade over four data ticks.
-  - With roll, the digit drops into place.
-  - Either way, changed matrix cells get a fading outline, and segment bars light their new cells one after another, white first.
-- **Live heads** marks the newest sample of each live `ax-line` with a pen point.
-- **Alert** (still, blink, pulse) moves everything in the alert state.
-  - With blink, alert elements dip for a short beat every 1.3 s.
-  - With pulse, their opacity rises and falls on a sine between full and 40% over 1.6 s.
+### Clocks
+
+All motion runs from two clocks in `core.ts`:
+
+- `ticker` runs once per animation frame, capped by the frame-rate setting, and scales `dt` by the data-speed setting.
+- `onData()` runs a 10 Hz data clock on top of the ticker. Every feed on a page updates on the same tick, so the browser composites one frame per tick. Separate timers would each force their own frame, and on a 120 Hz display that adds up to a composite on nearly every vsync.
+
+No CSS animation loops. Each one is finite and starts when data or the view changes, so a screen of static charts uses no GPU time between updates.
+
+The dialect setting (snap, stepped, glide) sets `--ax-mdur` and `--ax-mease`, the duration multiplier and easing for every motion rule in `ax.css`. Script-driven motion reads the same multiplier from `DIALECTS`.
+
+### Changed values
+
+`setNum()` writes a readout and wraps each changed digit in `span.ax-d`. The updates setting picks what happens next:
+
+- tail: `tail()` sets `data-age="4"` on the digit, and each data tick lowers it by one. CSS maps each age to a dimmer tint and underline, so every step falls on a frame the data clock produces anyway.
+- roll: the digit drops into place with a short CSS animation.
+- off: the digit changes in place.
+
+Segment bars light new cells one after another at 28ms per cell, white first, then settle to their tone (`ax-seg-in`). Changed matrix cells get an outline, stepped down through the same `data-age` mechanism. Live table cells flash once when their value changes.
+
+Replays advance their position every frame, including fractions of a step, so plots grow and rescale continuously. Readouts follow on the data clock.
+
+### Alerts
+
+The alert setting moves every element in the alert state. `syncAlert()` in `motion.ts` collects alert cells, rows, tags and pips at the start of each cycle:
+
+- blink toggles `.is-blink`, a short dip in opacity, once every 1.3 s, sampled at 20 Hz.
+- pulse sets inline opacity on a sine between full and 40% over 1.6 s, sampled at 30 Hz.
+
+The loop runs only while blink or pulse is on, and stops for reduced motion.
+
+### Linked views
+
+Views in an app share records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`, through `src/apps/hub.ts`. Hovering or selecting a record lights it in every view showing it. Each view registers an anchor, a function from a record id to a viewport point. `AxLinks` draws SVG leader lines between the points:
+
+1. A leader leaves its source sideways, bends at 45 degrees, and runs into the target. For a target almost straight above or below the source, the leader takes a vertical elbow instead.
+2. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 0.3 s.
+3. Four corner brackets close on the target with a small overshoot, then hold still.
+
+Hovered records get soft dashed leaders with no trace. Leaders are drawn only while something is open or hovered, so the overlay costs nothing at rest. Anchors are dropped on every tab switch.
 
 ### Layout changes
 
-`morph(scope, change)` runs `change`, a DOM update that moves or resizes panels, inside a view transition. Before the update, it gives each top-level panel under `scope` a view transition name, so the browser snapshots each panel on its own and moves its group from the old box to the new one.
+`morph(scope, change)` runs `change`, a DOM update moving or resizing panels, inside a view transition. Before the update, it gives each top-level panel under `scope` a view transition name. The browser then snapshots each panel separately and moves its group from the old box to the new one.
 
 - The snapshots keep their natural size, pinned to the top left and clipped by the moving group, so text never stretches.
-- Panels that change box get a hairline outline while they move.
-- With reduced motion, `morph()` applies the change at once.
-- Rendering pauses while the browser waits for the new state, so `morph()` resizes and redraws every canvas synchronously before the capture.
+- Panels changing box get a hairline outline while they move.
+- Rendering pauses while the browser waits for the new state, so `morph()` resizes and redraws every canvas synchronously with `AxCanvas.flushAll()` before the capture.
+- With reduced motion, or without view transitions, the change applies at once.
 
-`Zoom` adds a zoom control to each titled top-level panel on a stage. Zooming a panel fills the stage with it and docks the other titled panels as header strips along the bottom. A click on a strip zooms that panel instead. The control, a double click on the head, or Escape restores the layout. Every app tab and every demo tab except Components uses it.
+`Zoom` adds a zoom control to each titled top-level panel on a stage. Zooming a panel fills the stage with it and docks the other titled panels as header strips along the bottom. Clicking a strip zooms that panel instead. The control, a double click on the head, or Escape restores the layout. Head items marked `data-dock` stay visible in a docked strip.
 
-`unfold(node)` types the children of `node` in row by row. Opened findings and dev panel sections use it.
+`unfold(node)` types the children of `node` in row by row. Each row wipes in from the left in six steps, 28ms after the row above it. Opened findings and dev panel sections use it.
 
-### Other motion
+Panels with `foldable` collapse to their header through `morph()`. `ax-split` panes resize by dragging the gutters, and a double click on a gutter restores the default sizes.
 
-When a finding is open in an app tab, its evidence leaders trace out from the finding, and corner brackets close on each target with a small overshoot. Both then hold still.
+### Tooltips
 
-The Sim section adds **Motion trails**, which draws the bucket tip's path over the last 4 s and fading echoes of the swing heading on the ring.
+Any element with a `tip` attribute gets a tooltip after 320ms of hover. `tip.ts` tries the side from the nearest `tip-at` first, then the other sides, and takes the first with room. The tooltip carries a title from `tip-title` or the element's label, the tip text, and an optional `tip-code` line. Canvas views draw their hover cards in the same style: a band header with a tone chip, key/value rows on dotted leaders and, where relevant, a segment meter.
 
-Decay tails count down on the data clock. `tail()` sets `data-age` on a node, each data tick lowers it by one, and CSS maps each age to a dimmer step. Every step therefore happens on a frame that the data clock produces anyway. Roll, segment, link and view-change animations are short CSS animations that start only when something changes. Alert motion runs from the ticker, at 20 Hz for blink and 30 Hz for pulse, and only while an alert setting other than still is on.
+## Settings
+
+`store` keeps the settings, saves them to `localStorage`, and writes them to `:root` as CSS custom properties and as `ax-*` classes on the root element. The dev panel binds a control to each setting, and Copy CSS copies the current values as a `:root` block.
+
+## Components
+
+- **Frame:** `ax-screen`, `ax-panel` (band, rail or bare, with an index code, a two-tone title, meta text and `slot="head"` controls), `ax-rule`, `ax-tabs`
+- **Type:** `ax-stat` (hero value with an optional sparkline), `ax-kv`, `ax-tag`, `ax-pip`, `ax-code`, `ax-clock`
+- **Meters:** `ax-seg`, `ax-bullet`, `ax-matrix`
+- **Table:** `ax-table`. Set `columns` and `rows` from script. Column types are `id`, `text`, `num`, `delta`, `seg`, `spark` and `status`.
+- **Plots:** `ax-line`, `ax-track` (overview brush for a line), `ax-bars`, `ax-heat`, `ax-scatter`, `ax-strip`, `ax-field`
+- **Controls:** `ax-button`, `ax-toggle`, `ax-segment`, `ax-slider`, `ax-range`, `ax-search`
+- **Log:** `ax-log`
+- **Dense:** `ax-tiles`, `ax-ring`, `ax-dump`, `ax-timeline`
+- **3D:** `ax-terrain`, `ax-globe`, `ax-schematic`, `ax-network`
