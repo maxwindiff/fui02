@@ -50,8 +50,14 @@ export class LensGrid extends AxCanvas {
   private geom() {
     const p = P();
     const L = ip.d!.layers, T = p.tokens.length;
-    const left = 30, top = 18, right = 64;
-    return { L, T, left, top, cw: (this.w - left - right) / T, ch: (this.h - top - 4) / L, right };
+    const left = 30, right = 64;
+    const cw = (this.w - left - right) / T;
+    // column heads tilt 45 degrees when the widest token no longer fits its column
+    this.font(7.5);
+    const widths = p.tokens.map((t) => this.g.measureText(show(t)).width);
+    const slant = Math.max(...widths) > cw - 3;
+    const top = slant ? Math.round(10 + Math.min(40, Math.max(...widths) * 0.71)) : 18;
+    return { L, T, left, top, cw, ch: (this.h - top - 4) / L, right, slant, widths };
   }
 
   protected setup() {
@@ -64,9 +70,11 @@ export class LensGrid extends AxCanvas {
       if (id.startsWith("layer:")) p = { x: rc.left + left - 4, y: rc.top + top + ch * (Number(id.slice(6)) + 0.5) };
       else if (id.startsWith("tok:")) {
         const t = Number(id.slice(4));
-        this.font(7.5);
-        const tw = Math.min(cw - 3, this.g.measureText(show(P().tokens[t] ?? "")).width);
-        p = { x: rc.left + left + cw * t + 2 + tw / 2, y: rc.top + 2 };
+        const { slant, widths } = this.geom();
+        if (slant) {
+          const d = Math.min(widths[t] ?? 0, (top - 10) / 0.71) * 0.71;
+          p = { x: rc.left + left + cw * (t + 0.5) - 2 + d, y: rc.top + top - 5 - d };
+        } else p = { x: rc.left + left + cw * t + 2 + Math.min(cw - 3, widths[t] ?? 0) / 2, y: rc.top + 2 };
       }
       else if (id.startsWith("lens:")) {
         const [l, t] = id.slice(5).split(":").map(Number);
@@ -91,16 +99,23 @@ export class LensGrid extends AxCanvas {
     if (!ip.d) return;
     const g = this.g;
     const p = P();
-    const { L, T, left, top, cw, ch } = this.geom();
+    const { L, T, left, top, cw, ch, slant } = this.geom();
     const ans = p.answer;
     for (let t = 0; t < T; t++) {
       const lit = hub.isLit(`tok:${t}`);
-      g.save();
-      g.beginPath();
-      g.rect(left + t * cw, 0, cw - 1, top);
-      g.clip();
+      const ink = lit ? th.accent : alpha(th.text, t === T - 1 ? 0.95 : 0.6);
       this.font(7.5);
-      drawTok(g, p.tokens[t], left + t * cw + 2, 8, lit ? th.accent : alpha(th.text, t === T - 1 ? 0.95 : 0.6), alpha(th.text, 0.2));
+      g.save();
+      if (slant) {
+        g.translate(left + (t + 0.5) * cw - 2, top - 5);
+        g.rotate(-Math.PI / 4);
+        drawTok(g, p.tokens[t], 0, 0, ink, alpha(th.text, 0.2));
+      } else {
+        g.beginPath();
+        g.rect(left + t * cw, 0, cw - 1, top);
+        g.clip();
+        drawTok(g, p.tokens[t], left + t * cw + 2, 8, ink, alpha(th.text, 0.2));
+      }
       g.restore();
     }
     for (let l = 0; l < L; l++) {
@@ -575,7 +590,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   const d = ip.d!;
   stage.innerHTML = `
     <ax-split id="ip-left" dir="col" sizes="11,52,37">
-      <ax-panel code="I1" title="Prompt" sub="Tokens">
+      <ax-panel code="I1" title="Prompt" sub="Tokens" class="ip-prompt">
         <ax-segment slot="head" id="ip-prompt"></ax-segment>
         <div class="ip-toks" id="ip-toks"></div>
       </ax-panel>

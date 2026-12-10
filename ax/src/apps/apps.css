@@ -121,14 +121,14 @@ ax-issues { display: flex; flex-direction: column; min-height: 0; flex: 1; outli
 
 ax-links { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 .links__svg { width: 100%; height: 100%; overflow: visible; }
-.links__path { fill: none; stroke: var(--ax-accent); stroke-width: 1; opacity: 0.45; }
+.links__path { fill: none; stroke: var(--ax-accent); stroke-width: 1; opacity: calc(0.45 * var(--lk, 1)); }
 .links__path:not(.is-soft) { stroke-dasharray: 1; animation: links-trace calc(0.3s * var(--ax-mdur)) var(--ax-mease) var(--age, 0ms) both; }
 .links__path.is-soft { animation: links-in calc(0.2s * var(--ax-mdur)) linear var(--age, 0ms) both; }
-.links__lock { fill: none; stroke: var(--ax-accent); stroke-width: 1.25; transform-box: fill-box; transform-origin: center; animation: links-lock calc(0.38s * var(--ax-mdur)) var(--ax-mease) calc(var(--age, 0ms) + 220ms * var(--ax-mdur)) both; }
+.links__lock { fill: none; stroke: var(--ax-accent); stroke-width: 1.25; transform-box: fill-box; transform-origin: center; animation: links-lock calc(0.38s * var(--ax-mdur)) var(--ax-mease) calc(var(--age, 0ms) + 220ms * var(--ax-mdur)) both; --lo: min(1, calc(var(--lk, 1) * 1.6)); opacity: var(--lo); }
 .links__dot { animation: links-in 0.05s linear calc(var(--age, 0ms) + 300ms * var(--ax-mdur)) both; }
-@keyframes links-trace { from { stroke-dashoffset: 1; opacity: 0.9; } 70% { opacity: 0.9; } to { stroke-dashoffset: 0; opacity: 0.45; } }
+@keyframes links-trace { from { stroke-dashoffset: 1; opacity: calc(0.9 * var(--lk, 1)); } 70% { opacity: calc(0.9 * var(--lk, 1)); } to { stroke-dashoffset: 0; opacity: calc(0.45 * var(--lk, 1)); } }
 @keyframes links-in { from { opacity: 0; } }
-@keyframes links-lock { 0% { transform: scale(2.8) rotate(45deg); opacity: 0; } 55% { transform: scale(0.8) rotate(0deg); opacity: 1; } 78% { transform: scale(1.12); } 100% { transform: scale(1); opacity: 1; } }
+@keyframes links-lock { 0% { transform: scale(2.8) rotate(45deg); opacity: 0; } 55% { transform: scale(0.8) rotate(0deg); opacity: var(--lo); } 78% { transform: scale(1.12); } 100% { transform: scale(1); opacity: var(--lo); } }
 @media (prefers-reduced-motion: reduce) { .links__path, .links__lock, .links__dot { animation: none !important; } }
 .links__path.is-soft { stroke-dasharray: 2 3; }
 .links__dot, .links__src { fill: var(--ax-accent); }
@@ -213,6 +213,7 @@ ax-table tr.is-lit td:first-child { box-shadow: inset 2px 0 0 var(--ax-accent); 
 
 /* interp -------------------------------------------------------------- */
 
+.ip-prompt { min-height: min-content; }
 .ip-toks { display: flex; flex-wrap: wrap; gap: 2px; align-items: stretch; overflow: hidden; }
 .ip-tok { --s: 0; display: inline-flex; flex-direction: column; align-items: flex-start; padding: 1px 4px 1px 3px; background: color-mix(in srgb, var(--ax-s4) calc(var(--s) * 45%), transparent); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--ax-s4) calc(var(--s) * 100%), transparent); cursor: default; }
 .ip-tok__t { font: 500 var(--ax-t3) var(--ax-m); color: var(--ax-text); white-space: pre; }

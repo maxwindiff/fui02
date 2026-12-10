@@ -41,6 +41,7 @@ export class AxLinks extends AxElement {
       return now - t;
     };
     const f = hub.inspect;
+    let n = 1;
     if (f && this.source) {
       const s = this.source(f.id);
       if (s) {
@@ -52,12 +53,16 @@ export class AxLinks extends AxElement {
             seen.add(k);
             g.push(...this.leader(s, t, f.severity, false, age(`${f.id}|${id}|${i}`)));
           });
+        n = seen.size;
         g.push(svg("circle", { cx: s.x, cy: s.y, r: 2.5, class: "links__src" }));
       }
     } else if (hub.hover) {
       const pts = hub.locate(hub.hover);
       for (let i = 1; i < pts.length; i++) g.push(...this.leader(pts[0], pts[i], "info", true, age(`${hub.hover}|${i}`)));
+      n = pts.length - 1;
     }
+    // many leaders at full strength turn into a tangle, so line opacity falls with the square root of their count
+    this.root.style.setProperty("--lk", Math.max(0.2, Math.min(1, Math.sqrt(2 / Math.max(1, n)))).toFixed(3));
     this.root.replaceChildren(...g);
     this.born = alive;
   }
