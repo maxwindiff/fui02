@@ -29,6 +29,12 @@ The text ink also comes at fixed strengths (`--ax-t70`, `--ax-t45`, `--ax-t22`, 
 
 P1 to P5 are presets. P2 is a light palette. On a light ground additive halos wash out, so the store sets glow to zero there. Canvas views read the same inks through `theme()`, which also reports `light`, so a view can darken pale inks where single-pixel marks would vanish.
 
+P5 imitates spot-color print. Ultramarine is the main ink, and pink, teal and orange carry the other series, all on pale gray paper. The palette sets `print`, so the store adds the `ax-print` class to the root element. The CSS under that class:
+
+- replaces the haze with paper grain
+- draws panel borders and header rules in solid ink
+- gives cards and tooltips an opaque paper background with a hard offset shadow
+
 ### Type
 
 Labels and headings use Barlow Semi Condensed in uppercase with wide tracking. Numbers and code use JetBrains Mono with tabular figures. Chakra Petch's digits stay proportional even with `font-variant-numeric: tabular-nums`, so live values in that face would shift sideways on every tick.
@@ -68,6 +74,15 @@ Bars, meters and matrix cells avoid flat blocks of full white:
 - Segment bars (`ax-seg`) split their track into cells with 1px gaps, over a dim track for the full scale.
 - With graded fill, lit cells take the tone at the fill-dim strength, so only peaks reach full tone.
 - Line plots can hatch the area under a series. `hatchPattern()` draws a 7px diagonal tile once per color and pixel ratio, caches it as a `CanvasPattern`, and scales it back to CSS pixels.
+
+Under a print palette, `AxCanvas` wraps `fillRect()` and `fill()` on its context, so translucent fills behave like ink on paper:
+
+- Both composite with multiply. Where two inks cross, the result darkens instead of covering.
+- Rects, such as heat cells and trace slices, keep a flat tint, so labels on them stay sharp.
+- Path fills below 60% opacity, such as areas under lines and the faces of 3D models, become a halftone screen. `screen()` draws a tile of dots on a 45 degree grid, sized to cover the fill's opacity, and caches a pattern for each ink and each of ten coverage steps.
+- Inside `solid(g, draw)`, path fills stay flat. The Sim lidar cloud draws through it, since its points are dots already.
+
+Line plots fill the area under a series with a screen in place of the hatch.
 
 Glow is a second, wider stroke under a plotted line. `AxCanvas.line()` strokes the path at four times its width with `lighter` compositing and a low alpha from the glow setting, then strokes it again at full width. Status pips and lit meter cells get a small `box-shadow` at the same strength.
 

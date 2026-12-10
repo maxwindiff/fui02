@@ -1,4 +1,4 @@
-import { AxCanvas, AxView3D, alpha, el, fmt, setText, store, type Theme } from "../ax";
+import { AxCanvas, AxView3D, alpha, el, fmt, setText, solid, store, type Theme } from "../ax";
 import type { AxTable, Column } from "../ax";
 import { hub, within } from "./hub";
 import { markRow, noteTag, panelTabs, type Analyzer, type Job } from "./issues";
@@ -523,18 +523,21 @@ export class SimScene extends AxView3D {
         }
         bins[k][fb].rect(px, py, sz, sz);
       }
-    // on a light ground the series inks are too pale for single-pixel dots, so they are pulled toward the text color
-    const ink = (k: number) => (th.light ? mix(mix(th.s3, th.s4, k), th.text, 0.35) : mix(th.s3, th.s4, k));
-    bins.forEach((row, k) => {
-      const ha = 0.6 + 0.4 * (k / (nb - 1));
-      row.forEach((p, fb) => {
-        g.fillStyle = alpha(ink(k / (nb - 1)), ha * (0.45 + (fb / (nf - 1)) * 0.55));
+    // on a light ground the series inks are too pale for single-pixel dots, so they are pulled toward the text
+    // color. A print palette grades from the text ink to the second series ink instead, as two overprinted inks would.
+    const ink = (k: number) => (th.print ? mix(th.text, th.s2, k) : th.light ? mix(mix(th.s3, th.s4, k), th.text, 0.35) : mix(th.s3, th.s4, k));
+    solid(g, () => {
+      bins.forEach((row, k) => {
+        const ha = 0.6 + 0.4 * (k / (nb - 1));
+        row.forEach((p, fb) => {
+          g.fillStyle = alpha(ink(k / (nb - 1)), ha * (0.45 + (fb / (nf - 1)) * 0.55));
+          g.fill(p);
+        });
+      });
+      hot.forEach((p, fb) => {
+        g.fillStyle = alpha(th.warn, 0.45 + (fb / (nf - 1)) * 0.55);
         g.fill(p);
       });
-    });
-    hot.forEach((p, fb) => {
-      g.fillStyle = alpha(th.warn, 0.45 + (fb / (nf - 1)) * 0.55);
-      g.fill(p);
     });
   }
 

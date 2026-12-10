@@ -268,3 +268,7 @@ re-list, re-cfg { outline: none; }
 .ax-card__cells i { width: calc(4px * var(--ax-scale)); height: calc(6px * var(--ax-scale)); background: var(--ax-t08); }
 .ax-card__cells i.is-on { background: var(--tone); }
 .ax-card__cells i.is-low { background: var(--ax-warn); }
+
+/* print palettes: cards are opaque paper with an ink rule and a hard offset shadow */
+html.ax-print .ax-card { background: var(--ax-panel); box-shadow: inset 0 0 0 1px var(--ax-text), inset 2px 0 0 var(--tone), 3px 3px 0 var(--ax-t22); }
+html.ax-print .ax-card__head { background: color-mix(in srgb, var(--tone) 14%, var(--ax-panel)); }

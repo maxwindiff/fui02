@@ -13,6 +13,8 @@ export interface Palette {
   ok: string;
   warn: string;
   alert: string;
+  /** Renders as print on paper: translucent canvas fills become halftone dot screens in overprinting ink. */
+  print?: boolean;
 }
 
 export const PALETTES: Record<string, Palette> = {
@@ -20,7 +22,7 @@ export const PALETTES: Record<string, Palette> = {
   p2: { label: "P2", void: "#f0ebe5", panel: "#fcf6ee", band: "#e2dbd5", line: "#cfc7ba", text: "#3a3630", accent: "#575349", s1: "#575349", s2: "#4f7bd6", s3: "#c3901c", s4: "#dd7436", ok: "#10a76f", warn: "#cf8a10", alert: "#e5485e" },
   p3: { label: "P3", void: "#161411", panel: "#1e1c18", band: "#2c2924", line: "#3e3a33", text: "#ede7df", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
   p4: { label: "P4", void: "#060a12", panel: "#0b1322", band: "#13243d", line: "#1d3150", text: "#dbe6f3", accent: "#4fd6ec", s1: "#4fd6ec", s2: "#e3ec7a", s3: "#f2f6fb", s4: "#ff9a4a", ok: "#9be86a", warn: "#ffb547", alert: "#ff4d62" },
-  p5: { label: "P5", void: "#050b0b", panel: "#0a1515", band: "#0f2a2a", line: "#173535", text: "#d6efea", accent: "#3fe0b8", s1: "#3fe0b8", s2: "#8ab6ff", s3: "#f0f4f2", s4: "#ffcf5a", ok: "#3fe0b8", warn: "#ffcf5a", alert: "#ff5a6e" },
+  p5: { label: "P5", print: true, void: "#ececea", panel: "#f3f3f1", band: "#e2e2ee", line: "#c4c4dc", text: "#1d1dd0", accent: "#1d1dd0", s1: "#1d1dd0", s2: "#ff3d8b", s3: "#00a59b", s4: "#ff8a00", ok: "#00a35a", warn: "#ff8a00", alert: "#ff2f5b" },
 };
 
 /** Typeface choices for labels and headings (`font`) and for numbers and code (`mono`), as CSS font stacks. */
@@ -204,6 +206,7 @@ class Store extends EventTarget {
     root.classList.toggle("ax-still", !this.s.live);
     root.classList.toggle("ax-fill-graded", this.s.fill === "graded");
     root.classList.toggle("ax-depth-lifted", this.s.depth === "lifted");
+    root.classList.toggle("ax-print", !!PALETTES[this.s.palette].print);
     for (const k of ["dialect", "updates"] as const)
       for (const v of CHOICES[k]) root.classList.toggle(`ax-${k}-${v}`, this.s[k] === v);
   }
@@ -221,6 +224,7 @@ export interface Theme extends Palette {
   mono: string;
   /** True when the background is light, so additive glow and dark-assuming effects switch off. */
   light: boolean;
+  print: boolean;
 }
 
 let themeCache: Theme | null = null;
@@ -244,6 +248,7 @@ export function theme(): Theme {
     font: FONTS[s.font].stack,
     mono: MONOS[s.mono].stack,
     light: isLight(PALETTES[s.palette].void),
+    print: !!PALETTES[s.palette].print,
   };
   return themeCache;
 }
@@ -468,6 +473,82 @@ export abstract class AxElement extends HTMLElement {
   }
 }
 
+const screens = new Map<string, CanvasPattern>();
+
+/**
+ * A halftone screen in one ink: dots on a 45 degree grid, sized so they cover `cov` of the area. Coverage snaps to
+ * ten levels, so a page needs a few dozen cached patterns at most.
+ */
+function screen(g: CanvasRenderingContext2D, ink: string, cov: number, dpr: number) {
+  const lv = Math.max(1, Math.min(10, Math.round(cov * 10)));
+  const key = `${ink}:${lv}:${dpr}`;
+  let p = screens.get(key);
+  if (p) return p;
+  const s = Math.round(4 * dpr);
+  const c = document.createElement("canvas");
+  c.width = c.height = s;
+  const x = c.getContext("2d")!;
+  // two dots per tile, at the corners and the center, so the screen runs at 45 degrees
+  const r = Math.min(s * 0.5, s * Math.sqrt(lv / 10 / (2 * Math.PI)));
+  x.fillStyle = ink;
+  for (const [cx, cy] of [[0, 0], [s, 0], [0, s], [s, s], [s / 2, s / 2]]) {
+    x.beginPath();
+    x.arc(cx, cy, r, 0, Math.PI * 2);
+    x.fill();
+  }
+  p = g.createPattern(c, "repeat")!;
+  p.setTransform(new DOMMatrix().scale(1 / dpr));
+  screens.set(key, p);
+  return p;
+}
+
+/**
+ * Under a print palette, translucent fills on `g` turn into ink on paper, overprinted with multiply so that crossing
+ * inks darken:
+ * - Rects, such as heat cells, slices and bars, print as flat tints, so labels on them stay sharp.
+ * - Faint path fills, such as areas under lines and the faces of 3D models, print as a halftone screen of the ink.
+ * - Strong path fills, from about 60% up, print as flat tints too, since small marks lose their outline as dots.
+ * Strokes and text stay solid, as line art and type do in print.
+ */
+const flat = new WeakSet<CanvasRenderingContext2D>();
+
+/** Runs `draw` with path fills on `g` printed as flat tints, for marks such as point clouds that are dots already. */
+export function solid(g: CanvasRenderingContext2D, draw: () => void) {
+  flat.add(g);
+  try {
+    draw();
+  } finally {
+    flat.delete(g);
+  }
+}
+
+function halftone(g: CanvasRenderingContext2D, dpr: () => number) {
+  const wrap = <A extends unknown[]>(fn: (...a: A) => void, path: boolean) =>
+    function (this: CanvasRenderingContext2D, ...a: A) {
+      const st = g.fillStyle;
+      if (!theme().print || typeof st !== "string" || !st.startsWith("rgba")) return fn.apply(g, a);
+      const m = st.match(/rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/);
+      if (!m) return fn.apply(g, a);
+      const [r, gr, b] = [+m[1], +m[2], +m[3]];
+      // fills in the paper tone are knockouts behind labels, not ink, so they keep their blend
+      if (0.2126 * r + 0.7152 * gr + 0.0722 * b > 200) return fn.apply(g, a);
+      const cov = Number(m[4]) * g.globalAlpha;
+      if (cov < 0.004) return;
+      g.save();
+      // the canvas is transparent over the panel, so a flat tint keeps its alpha: multiply then darkens only where
+      // it lands on earlier ink
+      g.globalCompositeOperation = "multiply";
+      if (path && cov < 0.6 && !flat.has(g)) {
+        g.globalAlpha = 1;
+        g.fillStyle = screen(g, `rgb(${r},${gr},${b})`, cov, dpr());
+      }
+      fn.apply(g, a);
+      g.restore();
+    };
+  g.fillRect = wrap(g.fillRect, false);
+  g.fill = wrap(g.fill as (...a: unknown[]) => void, true) as typeof g.fill;
+}
+
 /**
  * Canvas base for plots. Plots redraw only when marked dirty (new data, hover, resize or a settings change), never
  * on a timer, so a page of static charts costs no GPU time between updates.
@@ -490,6 +571,7 @@ export abstract class AxCanvas extends AxElement {
     this.cv = el("canvas", "ax-canvas__cv");
     this.prepend(this.cv);
     this.g = this.cv.getContext("2d")!;
+    halftone(this.g, () => this.dpr);
     new ResizeObserver(() => this.resize()).observe(this);
     new IntersectionObserver((es) => {
       this.visible = es[es.length - 1].isIntersecting;

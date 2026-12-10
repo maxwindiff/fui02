@@ -158,8 +158,12 @@ export class AxLine extends AxCanvas {
         area.lineTo(X(i1), P.y + P.h);
         area.lineTo(X(i0), P.y + P.h);
         area.closePath();
-        g.fillStyle = hatchPattern(g, color, this.dpr);
-        g.globalAlpha = si === 0 ? 0.5 : 0.26;
+        // print palettes screen the area in halftone instead of hatching it
+        if (th.print) g.fillStyle = alpha(color, si === 0 ? 0.3 : 0.15);
+        else {
+          g.fillStyle = hatchPattern(g, color, this.dpr);
+          g.globalAlpha = si === 0 ? 0.5 : 0.26;
+        }
         g.fill(area);
         g.globalAlpha = 1;
       }
