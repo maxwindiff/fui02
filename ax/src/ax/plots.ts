@@ -69,7 +69,7 @@ export class AxLine extends AxCanvas {
   window: [number, number] = [0, 1];
   private chip!: Chip;
   private stop2: (() => void) | null = null;
-  /** Samples the trace sat to the right of its place when the last slide began. */
+  /** How many samples right of its place the trace was drawn when the last slide began. */
   private off = 0;
   /** The values drawn when the last `data` change began, while the plot moves to the new ones. */
   private from: number[][] | null = null;
@@ -96,7 +96,7 @@ export class AxLine extends AxCanvas {
     this.series = d.series;
     if (d.labels) this.labels = d.labels;
     if (d.tones) this.tones = d.tones;
-    // a new dataset of the same shape morphs from the values on screen
+    // a new dataset with as many series and samples morphs from the values on screen
     const same = old.length === d.series.length && old.every((s, i) => s.length === d.series[i].length && s.length > 1);
     this.from = same ? old : null;
     this.off = 0;
@@ -642,7 +642,8 @@ export interface HeatData {
 
 /**
  * A row x column matrix of 0-1 values with labelled axes, from `data`. `push()` rolls in a new column: the field
- * slides left by one column, and the new column lands bright and steps down to its values. Attributes:
+ * slides left by one column, and the new column arrives lifted toward the text ink and steps down to its values.
+ * Attributes:
  * - `tone`, and `labels` for the row names when the data has none
  * - `sample` for `rows` x `cols` waves from `seed`, rolling in a new column every `period` seconds with `live`
  */
@@ -652,7 +653,7 @@ export class AxHeat extends AxCanvas {
   private chip!: Chip;
   private stop2: (() => void) | null = null;
   private t = 0;
-  /** Columns the field sat to the right of its place when the last slide began. */
+  /** How many columns right of its place the field was drawn when the last slide began. */
   private off = 0;
   /** The column dropped by the last push, drawn at the left edge while the field slides. */
   private gone: number[] = [];
@@ -688,7 +689,7 @@ export class AxHeat extends AxCanvas {
       row.push(column[y]);
     });
     this.tween("slide", 220);
-    this.tween("land", 360);
+    this.tween("arrive", 360);
   }
 
   protected describe() {
@@ -729,8 +730,8 @@ export class AxHeat extends AxCanvas {
     const hx = hit?.col ?? -1, hy = hit?.row ?? -1;
     // the field slides by whole pixels so the 1px gaps between cells stay even
     const dx = Math.round(this.off * (1 - this.eased("slide")) * cw);
-    // the newest column lands lifted toward the text ink and steps down to its values in three steps
-    const land = 1 - Math.floor(this.progress("land") * 3) / 3;
+    // the newest column arrives lifted toward the text ink and steps down to its values in three steps
+    const lift = 1 - Math.floor(this.progress("arrive") * 3) / 3;
     g.save();
     g.beginPath();
     g.rect(P.x, P.y, P.w, P.h);
@@ -743,11 +744,11 @@ export class AxHeat extends AxCanvas {
         const w = Math.max(1, Math.round(P.x + (x + 1) * cw) + dx - cx - 1), h = Math.max(1, Math.round(P.y + (y + 1) * ch) - cy - 1);
         g.fillStyle = heatColor(v, tone);
         g.fillRect(cx, cy, w, h);
-        if (x === cols - 1 && land > 0) {
-          g.fillStyle = alpha(th.text, 0.3 * land);
+        if (x === cols - 1 && lift > 0) {
+          g.fillStyle = alpha(th.text, 0.3 * lift);
           g.fillRect(cx, cy, w, h);
           // a hairline on the column's left edge marks where the new data starts
-          g.fillStyle = alpha(th.text, land);
+          g.fillStyle = alpha(th.text, lift);
           g.fillRect(cx - 1, cy, 1, h + 1);
         }
         if (v < 0.2) {
@@ -998,7 +999,7 @@ export class AxScatter extends AxCanvas {
       const sz = out ? (k < 0.6 ? 3 : 2) : 2 - e;
       const rx = Math.round(x), ry = Math.round(y);
       if (out && k < 0.6) {
-        // a knockout square under the bracket lets it read inside a dense cluster of the same ink
+        // a knockout square under the bracket keeps it visible inside a dense cluster of the same ink
         g.fillStyle = alpha(th.void, 0.9);
         g.fillRect(rx - 5, ry - 5, 10, 10);
         g.strokeStyle = th.text;

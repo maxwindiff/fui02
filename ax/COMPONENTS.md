@@ -116,7 +116,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 
 - `data` (property): `{ series, labels?, tones? }`, with one array of samples per series
 - `push(values)` (method): appends a sample to each series and drops the oldest. The trace slides left by one sample while the pen head at the right edge moves to the new value.
-- A new `data` of the same shape morphs from the values on screen. With no `min` and `max`, the y range rounds out to tick steps and changes only when the data leaves it or fills too little of it, and then it glides.
+- A new `data` with as many series and samples morphs from the values on screen. With no `min` and `max`, the y range rounds out to tick steps and changes only when the data leaves it or fills too little of it, and then it glides.
 - `labels`, `tones`: defaults for data without its own
 - `min`, `max`: a fixed y range; `threshold`: a dashed alert line
 - `hatch`: a fill under the first series; `strip`: a heat strip of the first series under the axis
@@ -140,7 +140,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 **`ax-heat`** is a matrix of 0-1 values.
 
 - `data` (property): `{ cells, rows? }`, with `cells` as rows of values and `rows` as row names
-- `push(column)` (method): rolls in a column and drops the oldest. The field slides left by a column, and the new column lands lifted, with a hairline on its left edge, and steps down to its values in three steps.
+- `push(column)` (method): rolls in a column and drops the oldest. The field slides left by a column, and the new column arrives lifted toward the text ink, with a hairline on its left edge, and steps down to its values in three steps.
 - `tone`, and `labels` for row names when the data has none
 - With `sample`, `rows` x `cols` waves come from `seed`, and `live` rolls in a column every `period` seconds.
 

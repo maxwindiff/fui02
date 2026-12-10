@@ -266,8 +266,8 @@ export class AxTable extends AxElement {
       const old = before.get(k);
       if (old == null) tr.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: ms * 0.6, delay: Math.min(fresh++, 12) * 12, easing: d.ease, fill: "backwards" });
       else if (Math.abs(old - r.top) > 0.5) {
-        // a row that travels past others dims to a ghost on leaving and comes back up on arriving, so the text of
-        // crossing rows never stacks at full strength and the table never empties
+        // a row that travels past others dims to a ghost on leaving and comes back up on arriving, so crossing rows
+        // overlap only as faint ghosts and the table stays full
         const dy = old - r.top;
         const far = Math.abs(dy) > r.height * 0.9;
         const frames: Keyframe[] = far
@@ -286,9 +286,8 @@ export class AxTable extends AxElement {
 
   /**
    * Sets one value. A number counts or ticks its changed digits. A delta shows its arrow and its direction's color
-   * for nine data ticks. A meter lights its new cells from the old level,
-   * and a status change blinks the pip, grows a rail down the row's left edge in the new status color and decodes
-   * the code.
+   * for nine data ticks. A meter lights its new cells from the old level. A status change blinks the pip, grows a
+   * rail down the row's left edge in the new status color and decodes the code's digits.
    */
   update(row: Row, key: string, value: unknown) {
     const prev = row[key];

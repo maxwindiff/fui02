@@ -317,7 +317,7 @@ export interface Theme extends Palette {
   print: boolean;
 }
 
-/** The interval between redraws that only advance a transition, shared by every canvas so they land on one frame. */
+/** The interval between redraws that only advance a transition, shared by every canvas so they fall on one frame. */
 const TWEEN_MS = 1000 / 30;
 
 /** The store a canvas is drawing from, so `theme()` inside a draw call reads that canvas's settings. */
