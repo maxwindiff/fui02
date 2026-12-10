@@ -1913,7 +1913,7 @@ function simArt(): Record<string, ArtPainter> {
       txt(g, th, `${hi} S`, x1, by + 6, alpha(th.text, 0.45), 7.5, "right");
       if (k < 0.8) return;
       stroke(g, th.accent, 1.2, [X(med), 12, X(med), by + 2]);
-      txt(g, th, `MEDIAN CYCLE ${med.toFixed(1)} S`, X(med) - 3, 14, th.accent, 7.5, "right");
+      txt(g, th, `MEDIAN ${med.toFixed(1)} S`, X(med) - 3, 14, th.accent, 7.5, "right");
     }),
   };
 }
