@@ -751,7 +751,9 @@ export class CfgView extends AxCanvas {
       }
     }
     const outs = [...group.values()];
-    const x0 = Math.min(...this.nodes.map((n) => this.tx(n.x - n.w / 2))), x1 = Math.max(...this.nodes.map((n) => this.tx(n.x + n.w / 2)));
+    // the columns clear the blocks in view, so a wide layer further down does not push them out
+    const shown = this.nodes.filter((n) => this.ty(n.y + n.h) > 14 && this.ty(n.y) < this.h);
+    const x0 = Math.min(...shown.map((n) => this.tx(n.x - n.w / 2))), x1 = Math.max(...shown.map((n) => this.tx(n.x + n.w / 2)));
     const lw = Math.max(0, ...outs.filter((c) => c.side < 0).map((c) => c.w)), rw = Math.max(0, ...outs.filter((c) => c.side > 0).map((c) => c.w));
     const lx = Math.min(Math.max(x0 - 26, lw + 6), this.w - 6), rx = Math.max(Math.min(x1 + 26, this.w - rw - 6), 6);
     this.rails = [lx > x0 - 8 && lw ? lw + 10 : 0, rx < x1 + 8 && rw ? rw + 10 : 0];
