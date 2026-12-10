@@ -270,7 +270,8 @@ export class AxLine extends AxCanvas {
 
 const hatchCache = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasPattern>>();
 
-function hatchPattern(g: CanvasRenderingContext2D, color: string, dpr: number): CanvasPattern | string {
+/** A 7px diagonal hatch in `color`, drawn once per context, color and pixel ratio and cached as a pattern. */
+export function hatchPattern(g: CanvasRenderingContext2D, color: string, dpr: number): CanvasPattern | string {
   let m = hatchCache.get(g);
   if (!m) hatchCache.set(g, (m = new Map()));
   const key = `${color}:${dpr}`;

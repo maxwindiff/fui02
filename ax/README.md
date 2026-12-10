@@ -14,6 +14,59 @@ npm run build    # static build in dist/
 
 The keys 1 to 9 switch tabs, the backtick key opens the dev panel, and `/` focuses the filter on the current tab. The demo tabs show each element once, and their markup is in `src/demo/sections.html`.
 
+## Using AX in another app
+
+The toolkit lives in `src/ax`, and the apps in `src/apps` import it the way another app would. `npm run build:lib` builds it into `lib/` as ES modules with type declarations, one module per source file, plus `lib/ax.css`:
+
+```ts
+import "ax-analyst/ax.css";
+import "ax-analyst/fonts"; // optional: bundles Barlow Semi Condensed, JetBrains Mono and the other faces
+import { define, type AxLine } from "ax-analyst";
+
+define("ax-screen", "ax-panel", "ax-line", "ax-track");
+const line = document.querySelector("ax-line")!;
+line.data = { series: [[0.2, 0.4, 0.3, 0.6]], labels: ["P95"] };
+```
+
+`defineAll()` registers every element, and `define()` registers only the named ones. Both install the tooltip layer. A page without the fonts module falls back to the system faces, or it can load the `@fontsource` packages, which the library lists as optional peer dependencies. A module such as `ax-analyst/scale` can be imported on its own.
+
+### Settings per screen
+
+The page-wide `store` styles the whole document and saves its settings to `localStorage`. To show two palettes on one page, give a screen its own store:
+
+```ts
+import { Store } from "ax-analyst";
+
+screen.store = new Store({ key: null, initial: { palette: "p2" } });
+```
+
+With `key: null` the store keeps its settings in memory only. The screen then carries its own `ax-*` classes and custom properties, and the canvases, alert motion and changed-value effects inside it read from that store. `storeOf(node)` finds the store for any element, and `theme(node)` the resolved theme. `mountDevPanel(host, { store })` binds a dev panel to it.
+
+### Versioning
+
+The package is private at version 0.1.0, and its API can still change between commits. A release would follow semver: element names, attributes, properties and events under minor versions, and removals or renames under major ones. Class names inside elements, such as `.ax-seg__cell`, are styling details and fall outside that promise.
+
+## Building a view
+
+An app view is an element or a panel of elements fed from script. Components take their data through properties and redraw on the next frame, so a view keeps its data in plain arrays and assigns them when they change:
+
+1. Put the markup in a panel, without `sample`, so every view starts empty.
+2. Assign `data`, `rows` or `entries` once the data arrives, and call `push()` for streaming samples.
+3. Listen for `select`, `brush`, `layer` or `data` to drive the other views.
+
+[COMPONENTS.md](COMPONENTS.md) lists each element's attributes, properties and events.
+
+To link views, register records with the `hub` from `src/ax/hub.ts`. A view calls `hub.select()` and `hub.setHover()` with record ids such as `rank:3`, redraws on the hub's `change` event, and registers an anchor with `hub.anchor()` so `ax-links` can draw leaders to its records. Findings from an `Analyzer` go to the hub too, and `markRow()`, `cornerMark()` and `noteTag()` mark the records they cite.
+
+A custom canvas view extends `AxCanvas` and implements `draw(th)`. The base class sizes the backing store, tracks the pointer in `this.hover` and redraws only after `invalidate()`. `describe()` returns the text a screen reader announces for the canvas. The scale module holds the pieces most plots need:
+
+- `linear()` and `log10()` map data to pixels and back.
+- `niceTicks()`, `tickText()`, `stepFor()` and `stepTicks()` pick and format axis ticks.
+- `cellAt()` finds the grid cell under the pointer.
+- `rangeDrag()` handles the press, edge grab, move and release of a window on an overview strip.
+
+`showCard()` from `src/ax/card.ts` shows a hover card at the pointer, and `heatColor()`, `hatchPattern()` and `solid()` cover the shared fills.
+
 ## Visual design
 
 ### Color
@@ -136,7 +189,7 @@ The loop runs only while blink or pulse is on, and stops for reduced motion.
 
 ### Linked views
 
-Views in an app share records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`, through `src/apps/hub.ts`. Hovering or selecting a record lights it in every view showing it. Each view registers an anchor, a function from a record id to a viewport point. `AxLinks` draws SVG leader lines between the points:
+Views in an app share records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`, through `src/ax/hub.ts`. Hovering or selecting a record lights it in every view showing it. Each view registers an anchor, a function from a record id to a viewport point. `AxLinks` draws SVG leader lines between the points:
 
 1. A leader leaves its source sideways, bends at 45 degrees, and runs into the target. For a target almost straight above or below the source, the leader takes a vertical elbow instead.
 2. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 0.3 s.
@@ -161,15 +214,37 @@ Panels with `foldable` collapse to their header through `morph()`. `ax-split` pa
 
 ### Tooltips
 
-Any element with a `tip` attribute gets a tooltip after 320ms of hover. `tip.ts` tries the side from the nearest `tip-at` first, then the other sides, and takes the first with room. The tooltip carries a title from `tip-title` or the element's label, the tip text, and an optional `tip-code` line. Canvas views show hover cards in the same style through `showCard()` in `src/apps/card.ts`: a band header with a tone chip, key/value rows on dotted leaders and, where relevant, a share bar or a segment meter. The card is a DOM overlay positioned at the pointer, so a short canvas can show a card taller than itself.
+Any element with a `tip` attribute gets a tooltip after 320ms of hover. `tip.ts` tries the side from the nearest `tip-at` first, then the other sides, and takes the first with room. The tooltip carries a title from `tip-title` or the element's label, the tip text, and an optional `tip-code` line. Canvas views show hover cards in the same style through `showCard()` in `src/ax/card.ts`: a band header with a tone chip, key/value rows on dotted leaders and, where relevant, a share bar or a segment meter. The card is a DOM overlay positioned at the pointer, so a short canvas can show a card taller than itself.
 
 ## Settings
 
 `store` keeps the settings, saves them to `localStorage`, and writes them to `:root` as CSS custom properties and as `ax-*` classes on the root element. The dev panel binds a control to each setting, and Copy CSS copies the current values as a `:root` block.
 
+## Accessibility
+
+Every canvas is an image to screen readers. The toolkit plots label it with a summary of their data, such as the series count and latest values of a line plot, and app canvases use their panel's title. An `aria-label` on the element replaces the summary. Segment bars, bullets and rings are meters with their value and range.
+
+The table, overview track, strip, timeline, network view and findings list take keyboard focus. Arrow keys move the selection, window or playhead, as each entry in COMPONENTS.md describes. A focus ring in the accent ink appears on keyboard focus only.
+
+With reduced motion, the view transitions, alert loops, rolling digits, segment fills, log and findings entrances and the slow turn of the 3D views all stop. Data still updates.
+
+Contrast ratios of each ink on the panel ground, against the WCAG thresholds of 4.5 for body text and 3 for large text and marks:
+
+| Palette | text | t70 | t45 | s1 | s2 | s3 | s4 | ok | warn | alert |
+|---|---|---|---|---|---|---|---|---|---|---|
+| P1 | 15.2 | 7.9 | 5.4 | 16.6 | 6.5 | 9.4 | 7.8 | 11.2 | 11.1 | 5.6 |
+| P2 | 8.8 | 4.7 | 3.3 | 8.8 | 3.0 | 2.8 | 2.1 | 3.0 | 2.1 | 3.3 |
+| P3 | 13.8 | 7.4 | 5.2 | 13.4 | 8.9 | 10.0 | 8.1 | 7.7 | 11.1 | 5.3 |
+| P4 | 11.2 | 4.6 | 3.2 | 7.1 | 3.8 | 2.7 | 3.0 | 2.9 | 2.7 | 3.6 |
+| P5 | 14.7 | 7.6 | 5.3 | 10.8 | 14.6 | 17.1 | 8.8 | 12.5 | 10.6 | 5.7 |
+
+The dark palettes pass for every ink. On the light palettes P2 and P4, the `t45` strength falls under 4.5, so small muted labels there read below the body-text threshold, and the orange, teal and warn inks fall under 3. The `t22` and `t08` strengths are for rules and empty cells, not text, and their ratios are under 3 on every palette.
+
 ## Components
 
-- **Frame:** `ax-screen`, `ax-panel` (band, rail or bare, with an index code, a two-tone title, meta text and `slot="head"` controls), `ax-rule`, `ax-tabs`
+The full reference is in [COMPONENTS.md](COMPONENTS.md).
+
+- **Frame:** `ax-screen`, `ax-panel` (band, rail or bare, with an index code, a two-tone title, meta text and `slot="head"` controls), `ax-rule`, `ax-tabs`, `ax-split`
 - **Type:** `ax-stat` (hero value with an optional sparkline), `ax-kv`, `ax-tag`, `ax-pip`, `ax-code`, `ax-clock`
 - **Meters:** `ax-seg`, `ax-bullet`, `ax-matrix`
 - **Table:** `ax-table`. Set `columns` and `rows` from script. Column types are `id`, `text`, `num`, `delta`, `seg`, `spark` and `status`.
@@ -178,3 +253,4 @@ Any element with a `tip` attribute gets a tooltip after 320ms of hover. `tip.ts`
 - **Log:** `ax-log`
 - **Dense:** `ax-tiles`, `ax-ring`, `ax-dump`, `ax-timeline`
 - **3D:** `ax-terrain`, `ax-globe`, `ax-schematic`, `ax-network`
+- **Linked views:** `ax-issues`, `ax-links`

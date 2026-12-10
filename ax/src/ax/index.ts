@@ -8,14 +8,23 @@ import { AxLine, AxTrack, AxBars, AxHeat, AxScatter, AxStrip, AxField } from "./
 import { AxButton, AxToggle, AxSegment, AxSlider, AxRange, AxSearch } from "./controls";
 import { AxLog } from "./log";
 import { AxTiles, AxRing, AxDump, AxTimeline } from "./dense";
-import { AxTerrain, AxGlobe, AxSchematic, AxNetwork, ARCHS, type Arch } from "./space";
+import { AxTerrain, AxGlobe, AxSchematic, AxNetwork } from "./space";
 import { installTips } from "./tip";
 import { AxIssues } from "./issues";
 import { AxLinks } from "./links";
 import { AxSplit } from "./split";
 
 export * from "./core";
-export { setNum, tail } from "./motion";
+export * from "./frame";
+export * from "./type";
+export * from "./meters";
+export * from "./table";
+export * from "./plots";
+export * from "./controls";
+export * from "./log";
+export * from "./dense";
+export * from "./space";
+export { setNum, tail, syncAlert, watchAlerts } from "./motion";
 export { morph, unfold, Zoom } from "./layout";
 export { installTips };
 export * from "./hub";
@@ -24,12 +33,7 @@ export * from "./issues";
 export * from "./links";
 export * from "./split";
 export * from "./scale";
-export type { Column, Row } from "./table";
-export { ARCHS, AxTerrain, AxNetwork, AxHeat, AxBars };
-export { AxView3D } from "./space";
 export { mountDevPanel } from "./dev";
-export type { Arch };
-export { AxTable, AxLine, AxTrack, AxScatter, AxSlider, AxRange, AxSegment, AxToggle, AxSearch, AxTabs, AxButton, AxPanel };
 
 const TAGS: [string, CustomElementConstructor][] = [
   ["ax-screen", AxScreen],
