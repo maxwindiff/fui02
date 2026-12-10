@@ -71,6 +71,8 @@ To link views, register records with the `hub` from `src/ax/hub.ts`. A view call
 - Inside an element, `this.listen(hub, "change", fn)` adds the listener while the element is in the document, and `this.whileConnected()` does the same for any subscription with an undo function, such as `onData()`.
 - Code that builds a set of views passes `{ signal: hub.signal }` to `addEventListener`. The app calls `hub.endViews()` before it replaces the views, which removes those listeners and the hovered record. Findings from an `Analyzer` go to the hub too, and `markRow()`, `cornerMark()` and `noteTag()` mark the records they cite.
 
+A finding can carry a diagram. The app gives the finding an `art` key and registers a painter under that key in the `painters` map of its `ax-issues`. A painter has the form `(g, w, h, k, f)`: it draws finding `f` into a cleared context `w` by `h` CSS px, at draw-in progress `k` from 0 to 1. The list calls it at 26 by 14 for the glyph on each row, which plays once on hover, and at 150 by 54 for the diagram of an opened row, which plays when the row opens. A painter that shows the state of a view, such as the pass under a playhead, asks for a redraw with `redrawArt()`. The Sim app registers one painter per rule.
+
 A custom canvas view extends `AxCanvas` and implements `draw(th)`. The base class sizes the backing store, tracks the pointer in `this.hover` and redraws only after `invalidate()`. `describe()` returns the text a screen reader announces for the canvas. The scale module holds the pieces most plots need:
 
 - `linear()` and `log10()` map data to pixels and back.
@@ -265,7 +267,7 @@ Every canvas is an image to screen readers. The toolkit plots label it with a su
 
 The table, overview track, strip, timeline, network view and findings list take keyboard focus. Arrow keys move the selection, window or playhead, as each entry in COMPONENTS.md describes. A focus ring in the accent ink appears on keyboard focus only.
 
-With reduced motion, the view transitions, alert loops, rolling digits, segment fills, canvas tweens, text decodes, table row moves, log and findings entrances, linked-view ripples, panel dimming, hover chains and the slow turn of the 3D views all stop. Data still updates.
+With reduced motion, the view transitions, alert loops, rolling digits, segment fills, canvas tweens, text decodes, table row moves, log and findings entrances, finding diagram draw-ins, linked-view ripples, panel dimming, hover chains and the slow turn of the 3D views all stop. Data still updates.
 
 Contrast ratios of each ink on the panel ground, against the WCAG thresholds of 4.5 for body text and 3 for large text and marks:
 
