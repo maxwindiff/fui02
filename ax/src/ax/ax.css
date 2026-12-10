@@ -215,6 +215,9 @@ ax-panel[variant="bare"] .ax-panel__code { background: none; color: var(--ax-ton
 .ax-panel__beat.is-on { visibility: visible; }
 .ax-panel__beat.is-alert { background: var(--ax-alert); }
 .ax-panel__code.is-beat { background: var(--ax-tone); color: var(--ax-void); }
+/* a rail panel has no band, so its dash runs along the rail; a bare panel has neither */
+ax-panel[variant="rail"] .ax-panel__beat { bottom: auto; top: -3px; }
+ax-panel[variant="bare"] .ax-panel__beat { display: none; }
 /* badge is always muted; the active panel keeps the solid chip */
 ax-panel[active] .ax-panel__code { background: var(--ax-tone); color: var(--ax-void); box-shadow: none; }
 ax-panel[variant="rail"] .ax-panel__code,

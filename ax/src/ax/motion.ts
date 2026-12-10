@@ -287,7 +287,8 @@ function stepBeats() {
 
 /**
  * Gives `panel` a heartbeat dash under its header band, until the returned function runs. `code` is the panel's code
- * chip. Rail and bare panels, nested panels and panels without a head get none.
+ * chip. Panels that are rail or bare when they connect, nested panels and panels without a head get none. A panel
+ * that an orbit layout frames as a rail keeps its dash, which then runs along the rail.
  */
 export function heartbeat(panel: HTMLElement, code: HTMLElement): () => void {
   const head = panel.querySelector<HTMLElement>(":scope > .ax-panel__head");
