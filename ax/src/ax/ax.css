@@ -400,6 +400,8 @@ ax-table { display: block; position: relative; overflow: auto; min-height: 0; sc
 .ax-tbl td .u { color: var(--ax-t45); font-size: var(--ax-t5); }
 /* a delta reads in neutral ink and shows its direction's color only while its change tail runs */
 .ax-tbl td.is-delta { color: var(--ax-t70); }
+.ax-tbl td.is-delta .ar { visibility: hidden; }
+.ax-tbl td.is-delta[data-age] .ar { visibility: visible; }
 .ax-tbl td.is-up[data-age] { color: var(--ax-ok); }
 .ax-tbl td.is-down[data-age] { color: var(--ax-alert); }
 .ax-tbl td.is-flat { color: var(--ax-t45); }
@@ -424,11 +426,13 @@ ax-table { display: block; position: relative; overflow: auto; min-height: 0; sc
 .ax-tbl td[data-age="3"] { --tick: 3%; }
 .ax-tbl td[data-age="2"] { --tick: 1.8%; }
 .ax-tbl td[data-age="1"] { --tick: 0.8%; }
-/* a bar column draws a faint bar behind each value, as long as the value's share of the column's range */
+/* a bar column draws a faint bar behind each value, from the cell's right edge under the digits, as long as the
+   value's share of the column's range */
 .ax-tbl td.has-bar {
-  background-image: linear-gradient(var(--ax-t08), var(--ax-t08));
+  --bar-ink: color-mix(in srgb, var(--ax-text) 6%, transparent);
+  background-image: linear-gradient(var(--bar-ink), var(--bar-ink));
   background-repeat: no-repeat;
-  background-position: left center;
+  background-position: right center;
   background-size: calc(var(--bar, 0) * 100%) calc(100% - 4px);
 }
 /* group subheads: a hairline over the group's name, its row count and one summary value */
@@ -441,7 +445,7 @@ ax-table { display: block; position: relative; overflow: auto; min-height: 0; sc
 }
 .ax-tbl__gh { display: flex; align-items: baseline; gap: 10px; font: 600 var(--ax-t5) var(--ax-f); letter-spacing: 0.14em; text-transform: uppercase; color: var(--ax-t45); }
 .ax-tbl__gh b { font-weight: 600; font-size: var(--ax-t4); color: var(--ax-text); }
-.ax-tbl__gs { margin-left: auto; }
+.ax-tbl__gs { margin-left: 6px; }
 .ax-tbl__gs em { font: 500 var(--ax-t3) var(--ax-m); font-style: normal; letter-spacing: 0; color: var(--ax-t70); }
 .ax-tbl__gs .u { margin-left: 1px; color: var(--ax-t45); letter-spacing: 0; text-transform: none; }
 /* a status change grows a rail down the row's left edge in the new status color, which fades out on the data clock */
@@ -468,7 +472,7 @@ ax-table { display: block; position: relative; overflow: auto; min-height: 0; sc
 .ax-cell-seg i.warn { background: var(--ax-warn); }
 .ax-cell-seg i.alert { background: var(--ax-alert); }
 .ax-cell-spark { display: block; width: calc(64px * var(--ax-scale)); height: calc(12px * var(--ax-scale)); margin-left: auto; overflow: visible; }
-.ax-cell-spark path { fill: none; stroke: var(--ax-s1); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ax-cell-spark path { fill: none; stroke: color-mix(in srgb, var(--ax-s1) 50%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .ax-cell-spark circle { fill: var(--ax-text); }
 
 /* canvas plots ------------------------------------------------------- */

@@ -91,10 +91,11 @@ const GLYPHS = ["0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrs
 
 /**
  * Writes `text` into `node` by resolving it from the left through random glyphs, each drawn from the alphabet of the
- * character it replaces: digits through digits, capitals through capitals. Other characters stay as they are. The
- * node holds the width of the final text, and the decode takes six steps of 40 ms, scaled by the dialect.
+ * character it replaces: digits through digits, capitals through capitals. Only characters in `scramble` change,
+ * so a code can keep its letter and decode its number. The node holds the width of the final text, and the decode
+ * takes six steps of 40 ms, scaled by the dialect.
  */
-export function decode(node: HTMLElement, text: string) {
+export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join("")) {
   settle(node);
   if (!moving(node) || node.textContent === text) return setText(node, text);
   node.textContent = text;
@@ -108,7 +109,7 @@ export function decode(node: HTMLElement, text: string) {
   const ms = 240 * DIALECTS[s.dialect].dur;
   const t0 = performance.now();
   const pick = (c: string) => {
-    const a = GLYPHS.find((g) => g.includes(c));
+    const a = scramble.includes(c) && GLYPHS.find((g) => g.includes(c));
     return a ? a[(Math.random() * a.length) | 0] : c;
   };
   const write = (k: number) => {

@@ -115,7 +115,7 @@ export class AxLine extends AxCanvas {
       s.push(values[i]);
       s.shift();
     });
-    this.tween("slide", 300);
+    this.tween("slide", 220);
     this.changed();
   }
 
@@ -301,8 +301,9 @@ export class AxLine extends AxCanvas {
     }
 
     if (this.hasAttribute("tags")) {
-      // the tag rides with its pen head but shows the newest value from the start, so its text never counts
-      const tags = S.map((s, si) => ({ y: Y(at(s, i1 - off)), v: this.series[si][i1], c: toneColor(this.tones[si] || "s1", th) })).sort((a, b) => a.y - b.y);
+      // the tag rides with its pen head and shows the sample nearest the right edge, so its number changes once
+      const k = Math.max(0, Math.round(i1 - off));
+      const tags = S.map((s, si) => ({ y: Y(at(s, i1 - off)), v: s[k], c: toneColor(this.tones[si] || "s1", th) })).sort((a, b) => a.y - b.y);
       for (let k = 1; k < tags.length; k++) tags[k].y = Math.max(tags[k].y, tags[k - 1].y + 12);
       for (const t of tags) {
         const y = Math.round(t.y);
@@ -499,6 +500,8 @@ export class AxBars extends AxCanvas {
   private stop2: (() => void) | null = null;
   /** The heights drawn when the last change began. */
   private from: number[] | null = null;
+  /** The peak marker's bin when the last change began, fractional while it slides. */
+  private peakFrom = -1;
   /** Peak centers, widths and heights of the sample distribution, and a slow noise per bin. */
   private mix = { m: [0, 0], w: [0.012, 0.02], a: [0.85, 0.55], noise: [] as number[] };
 
@@ -528,10 +531,18 @@ export class AxBars extends AxCanvas {
 
   set data(values: number[]) {
     const old = this.shown();
+    this.peakFrom = this.values.length ? this.peakAt() : -1;
     this.values = values;
     this.from = old.length === values.length ? old.slice() : null;
-    if (this.from) this.tween("data", 350);
+    if (this.from) this.tween("data", 250);
     else this.invalidate();
+  }
+
+  /** Where the peak marker is drawn now: on the highest bin, or sliding toward it from the last peak. */
+  private peakAt() {
+    const to = this.values.indexOf(Math.max(...this.values));
+    if (this.peakFrom < 0) return to;
+    return this.peakFrom + (to - this.peakFrom) * this.eased("data");
   }
 
   /** The heights as drawn now. */
@@ -552,15 +563,15 @@ export class AxBars extends AxCanvas {
     if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     // the peaks walk and trade height, so the whole distribution drifts instead of one bin at a time
     const walk = (v: number, step: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v + (Math.random() - 0.5) * step));
-    this.stop2 = every(0.6, () => {
+    this.stop2 = every(1.4, () => {
       const x = this.mix;
-      x.m = [walk(x.m[0], 0.03, 0.2, 0.48), walk(x.m[1], 0.03, 0.55, 0.85)];
-      x.w = [walk(x.w[0], 0.003, 0.006, 0.02), walk(x.w[1], 0.004, 0.01, 0.03)];
-      const t = walk(x.a[0], 0.08, 0.5, 0.95);
+      x.m = [walk(x.m[0], 0.06, 0.2, 0.48), walk(x.m[1], 0.06, 0.55, 0.85)];
+      x.w = [walk(x.w[0], 0.004, 0.006, 0.02), walk(x.w[1], 0.005, 0.01, 0.03)];
+      const t = walk(x.a[0], 0.16, 0.5, 0.95);
       x.a = [t, Math.min(0.9, Math.max(0.35, 1.4 - t))];
       x.noise = x.noise.map((z) => z * 0.7 + Math.random() * 0.024);
       this.data = this.mixture();
-    }, 0.4);
+    }, 0.3);
   }
 
   protected disconnected() {
@@ -583,7 +594,6 @@ export class AxBars extends AxCanvas {
     const cw = P.w / n;
     const bw = Math.max(1, Math.floor(cw - Math.max(1, cw * 0.25)));
     const hi = this.hover && this.hover.x > P.x && this.hover.x < P.x + P.w ? Math.floor((this.hover.x - P.x) / cw) : -1;
-    const max = Math.max(...V);
     const F = this.progress("data") < 1 ? this.from : null;
     const step = this.num("step", 4), every = this.num("every", 4);
     V.forEach((v, i) => {
@@ -591,7 +601,6 @@ export class AxBars extends AxCanvas {
       const segs = Math.floor((v * P.h) / 3);
       // segments above the old level light white at the leading edge while the bin grows
       const lead = F ? Math.max(Math.floor((F[i] * P.h) / 3), segs - 2) : segs;
-      const top = v === max ? th.s4 : color;
       g.fillStyle = i === hi ? th.text : color;
       g.globalAlpha = i === hi ? 1 : th.fill === "graded" ? 0.3 + 0.6 * v : 0.85;
       for (let s = 0; s < Math.min(segs, lead); s++) g.fillRect(x, P.y + P.h - (s + 1) * 3 + 1, bw, 2);
@@ -601,11 +610,21 @@ export class AxBars extends AxCanvas {
         for (let s = lead; s < segs; s++) g.fillRect(x, P.y + P.h - (s + 1) * 3 + 1, bw, 2);
       }
       if (segs > 0) {
-        g.fillStyle = i === hi ? th.text : top;
+        g.fillStyle = i === hi ? th.text : color;
         g.fillRect(x, P.y + P.h - segs * 3 - 2, bw, 1.5);
       }
       if (i % every === 0) this.label((this.str("prefix") || "") + pad(i * step, step === 1 ? 2 : 3), x + bw / 2, this.h - 7, th.text, 8, "center", 0.66);
     });
+    // the peak marker slides from the old peak bin to the new one, riding the tops of the bins it passes
+    if (n) {
+      const pk = this.peakAt();
+      const a = Math.floor(pk), b = Math.min(n - 1, a + 1);
+      const v = V[a] + (V[b] - V[a]) * (pk - a);
+      const x = Math.round(P.x + pk * cw + (cw - bw) / 2), y = P.y + P.h - Math.floor((v * P.h) / 3) * 3 - 2;
+      g.fillStyle = th.s4;
+      g.fillRect(x, y, bw, 1.5);
+      g.fillRect(x + Math.floor(bw / 2), y - 5, 1, 4);
+    }
     if (hi >= 0 && this.hover) {
       this.chip.show(String(hi), this.hover.x, this.hover.y - 10, this.w, (root) => {
         root.append(el("div", "ax-chip__h", this.hasAttribute("prefix") ? `${this.str("prefix")}${pad(hi * step, 2)}` : `BIN ${pad(hi * step, 3)}\u2013${pad(hi * step + step - 1, 3)}`));
@@ -668,8 +687,8 @@ export class AxHeat extends AxCanvas {
       row.shift();
       row.push(column[y]);
     });
-    this.tween("slide", 300);
-    this.tween("land", 600);
+    this.tween("slide", 220);
+    this.tween("land", 360);
   }
 
   protected describe() {
@@ -710,7 +729,7 @@ export class AxHeat extends AxCanvas {
     const hx = hit?.col ?? -1, hy = hit?.row ?? -1;
     // the field slides by whole pixels so the 1px gaps between cells stay even
     const dx = Math.round(this.off * (1 - this.eased("slide")) * cw);
-    // the newest column lands bright and steps down to its values in three steps
+    // the newest column lands lifted toward the text ink and steps down to its values in three steps
     const land = 1 - Math.floor(this.progress("land") * 3) / 3;
     g.save();
     g.beginPath();
@@ -725,7 +744,7 @@ export class AxHeat extends AxCanvas {
         g.fillStyle = heatColor(v, tone);
         g.fillRect(cx, cy, w, h);
         if (x === cols - 1 && land > 0) {
-          g.fillStyle = alpha(th.text, 0.6 * land);
+          g.fillStyle = alpha(th.text, 0.3 * land);
           g.fillRect(cx, cy, w, h);
         }
         if (v < 0.2) {
@@ -776,18 +795,10 @@ export interface AxScatter {
   addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
 }
 
-/** A point's slow orbit around its home: phase, period in seconds and reach in px on each axis. */
-interface Orbit {
-  ph: number;
-  per: number;
-  rx: number;
-  ry: number;
-}
-
 /**
  * Clustered scatter on 0-1 axes with a drag brush, from `data`. Each cluster gets a centroid cross and a callout.
- * `sample` draws `points` points in three clusters from `seed`. With `live` too, each point circles its place by a
- * pixel or two, and every two seconds a point arrives from its cluster's centroid while an old one returns to it.
+ * `sample` draws `points` points in three clusters from `seed`. With `live` too, a point arrives from its cluster's
+ * centroid every second and a half, drawing a short trace behind it, while an old one falls back into its centroid.
  */
 export class AxScatter extends AxCanvas {
   pts: ScatterPoint[] = [];
@@ -795,10 +806,6 @@ export class AxScatter extends AxCanvas {
   private box: [number, number, number, number] | null = null;
   private chip!: Chip;
   private stop2: (() => void) | null = null;
-  private stop3: (() => void) | null = null;
-  /** Seconds on the orbit clock, which runs only while live data is on. */
-  private t = 0;
-  private orbits = new WeakMap<ScatterPoint, Orbit>();
   private born: ScatterPoint | null = null;
   private dying: ScatterPoint | null = null;
   /** Centroid, count and right edge per cluster, cached until the points change. */
@@ -879,17 +886,12 @@ export class AxScatter extends AxCanvas {
   protected connected() {
     super.connected();
     if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
-    // the orbit clock wraps at 60 s, which every orbit period divides
-    this.stop2 = ambientLoop(60, (k) => {
-      this.t = k * 60;
-      this.invalidate();
-    }, 15);
     const total = this.pts.length;
-    this.stop3 = every(2, () => {
+    this.stop2 = every(1.5, () => {
       const r = Math.random;
       this.born = this.draw1(r() < 0.15 ? 2 : r() < 0.35 ? 1 : 0);
       this.pts.push(this.born);
-      this.tween("born", 500);
+      this.tween("born", 600);
       if (this.pts.length > total || r() < 0.5) {
         const i = (r() * this.pts.length) | 0;
         if (this.pts[i] !== this.born) {
@@ -905,7 +907,6 @@ export class AxScatter extends AxCanvas {
   protected disconnected() {
     super.disconnected();
     this.stop2?.();
-    this.stop3?.();
   }
 
   private inBox(p: { x: number; y: number }) {
@@ -920,15 +921,6 @@ export class AxScatter extends AxCanvas {
 
   private area() {
     return { x: 28, y: 6, w: this.w - 46, h: this.h - 22 };
-  }
-
-  private orbit(p: ScatterPoint): Orbit {
-    let o = this.orbits.get(p);
-    if (!o) {
-      const r = Math.random;
-      this.orbits.set(p, (o = { ph: r() * Math.PI * 2, per: [3, 4, 5, 6][(r() * 4) | 0], rx: 0.6 + r() * 1.6, ry: 0.6 + r() * 1.6 }));
-    }
-    return o;
   }
 
   private cluster() {
@@ -961,8 +953,6 @@ export class AxScatter extends AxCanvas {
     });
     const tones = [th.s1, th.s2, th.s4, th.s3];
     const st = this.cluster();
-    const moving = this.hasAttribute("live") && this.store.s.live;
-    const tt = this.t * Math.PI * 2;
     const flying = this.progress("born") < 1 ? this.born : null;
     // points are drawn one ink at a time, so the fill style changes a handful of times per frame
     for (let c = -1; c < this.clusters.length; c++) {
@@ -972,26 +962,35 @@ export class AxScatter extends AxCanvas {
         if (p === flying) continue;
         const on = this.inBox(p);
         if (c < 0 ? on : !on || p.c !== c) continue;
-        let x = P.x + p.x * P.w, y = P.y + (1 - p.y) * P.h;
-        if (moving) {
-          const o = this.orbit(p);
-          x += Math.cos(tt / o.per + o.ph) * o.rx;
-          y += Math.sin(tt / o.per + o.ph) * o.ry;
-        }
-        g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+        g.fillRect(Math.round(P.x + p.x * P.w) - 1, Math.round(P.y + (1 - p.y) * P.h) - 1, 2, 2);
       }
     }
     g.globalAlpha = 1;
-    // an arriving point eases out from its centroid, white at first, and a leaving one falls back into it
+    // an arriving point eases out from its centroid as a 3px white mark with a trace behind it, then settles to its
+    // cluster's ink and size; a leaving one shrinks back into its centroid
     const fly = (p: ScatterPoint | null, k: number, out: boolean) => {
       const c = p && st[p.c];
       if (!p || !c || k >= 1) return;
       const e = ease(k, this.store.s);
       const f = out ? e : 1 - e;
+      const cx = P.x + c.mx * P.w, cy = P.y + (1 - c.my) * P.h;
       const x = P.x + (c.mx + (p.x - c.mx) * f) * P.w, y = P.y + (1 - (c.my + (p.y - c.my) * f)) * P.h;
-      const sz = out ? 2 : 2 - e;
-      g.fillStyle = out && k < 0.5 ? th.text : tones[p.c % tones.length];
-      g.fillRect(Math.round(x) - sz / 2, Math.round(y) - sz / 2, sz, sz);
+      const tone = tones[p.c % tones.length];
+      if (out) {
+        g.strokeStyle = alpha(th.text, 0.7 * (1 - k));
+        g.lineWidth = 1;
+        g.beginPath();
+        g.moveTo(cx + (x - cx) * 0.35, cy + (y - cy) * 0.35);
+        g.lineTo(x, y);
+        g.stroke();
+      }
+      const sz = out ? (k < 0.6 ? 3 : 2) : 2 - e;
+      g.fillStyle = out && k < 0.6 ? th.text : tone;
+      g.fillRect(Math.round(x - sz / 2), Math.round(y - sz / 2), sz, sz);
+      if (out && k < 0.6) {
+        g.strokeStyle = th.text;
+        g.strokeRect(Math.round(x) - 3.5, Math.round(y) - 3.5, 7, 7);
+      }
     };
     fly(flying, this.progress("born"), true);
     fly(this.dying, this.progress("dying"), false);

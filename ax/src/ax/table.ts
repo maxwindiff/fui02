@@ -181,8 +181,11 @@ export class AxTable extends AxElement {
         if (!by.has(k)) by.set(k, []);
         by.get(k)!.push(r);
       }
-      const dir = this.sortKey === G.key && !this.asc ? -1 : 1;
-      for (const k of [...by.keys()].sort((a, b) => a.localeCompare(b) * dir)) blocks.push([k, by.get(k)!]);
+      // sorted by another column, the groups follow their first rows, so the top row is the top of the whole sort
+      const sk = this.sortKey && this.sortKey !== G.key ? this.sortKey : "";
+      const dir = sk ? (this.asc ? 1 : -1) : this.sortKey === G.key && !this.asc ? -1 : 1;
+      const order = (a: string, b: string) => (sk ? cmp(by.get(a)![0][sk], by.get(b)![0][sk]) || a.localeCompare(b) : a.localeCompare(b)) * dir;
+      for (const k of [...by.keys()].sort(order)) blocks.push([k, by.get(k)!]);
       v = blocks.flatMap((b) => b[1]);
     } else blocks.push([null, v]);
     this.view = v;
@@ -255,7 +258,7 @@ export class AxTable extends AxElement {
     }
     change();
     const d = DIALECTS[storeOf(this).s.dialect];
-    const ms = 300 * d.dur;
+    const ms = 240 * d.dur;
     let fresh = 0;
     for (const [k, tr] of keyed()) {
       const r = tr.getBoundingClientRect();
@@ -263,9 +266,14 @@ export class AxTable extends AxElement {
       const old = before.get(k);
       if (old == null) tr.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: ms * 0.6, delay: Math.min(fresh++, 12) * 12, easing: d.ease, fill: "backwards" });
       else if (Math.abs(old - r.top) > 0.5) {
-        // rows that travel past several others dim mid-flight, so the text of crossing rows does not stack up
-        const dy = old - r.top, far = Math.abs(dy) > r.height * 2;
-        tr.animate([{ transform: `translateY(${dy}px)` }, { opacity: far ? 0.3 : 1, offset: 0.4 }, { transform: "none" }], { duration: ms, easing: d.ease });
+        // a row that travels past others fades out on leaving and back in on arriving, so the text of crossing rows
+        // never stacks up
+        const dy = old - r.top;
+        const far = Math.abs(dy) > r.height * 0.9;
+        const frames: Keyframe[] = far
+          ? [{ transform: `translateY(${dy}px)`, opacity: 1 }, { opacity: 0, offset: 0.15 }, { opacity: 0, offset: 0.7 }, { transform: "none", opacity: 1 }]
+          : [{ transform: `translateY(${dy}px)` }, { transform: "none" }];
+        tr.animate(frames, { duration: ms, easing: d.ease });
       }
     }
   }
@@ -326,7 +334,7 @@ export class AxTable extends AxElement {
     void tr.offsetWidth;
     tr.classList.add("is-rail");
     tail(tr, 20);
-    decode(code, (text || s).toUpperCase());
+    decode(code, (text || s).toUpperCase(), "0123456789");
   }
 
   protected connected() {
@@ -396,7 +404,10 @@ function fill(td: HTMLTableCellElement, c: Column, v: unknown, range?: [number, 
   } else if (t === "delta") {
     const n = v as number;
     td.className = `${cls} ${Math.abs(n) < 0.05 ? "is-flat" : n > 0 ? "is-up" : "is-down"}`;
-    setText(td, `${Math.abs(n) < 0.05 ? "–" : n > 0 ? "▲" : "▼"} ${signed(n, c.decimals ?? 1)}`);
+    const ar = Math.abs(n) < 0.05 ? "–" : n > 0 ? "▲" : "▼";
+    if (!same || td.childElementCount !== 1) td.replaceChildren(el("span", "ar"), "");
+    setText(td.firstElementChild!, ar);
+    td.lastChild!.textContent = ` ${signed(n, c.decimals ?? 1)}`;
   } else if (t === "seg") {
     td.className = cls;
     seg(td, c, v as number, same);
