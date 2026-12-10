@@ -1,6 +1,6 @@
 # Synthesis: Three Critiques of AX @ 6dfec72
 
-Sources: `ember-1.0-6dfec72.md`, `ember-1.1-6dfec72.md`, `../critique/neon-6dfec72.md`
+Sources: `ember-1.0-6dfec72.md`, `ember-1.1-6dfec72.md`, `neon-6dfec72.md`
 All three audited the same commit, independently, at 1440×900 with boot/idle sheets.
 
 **Author constraints applied (2026-12-09, superseding parts of the critiques):**
