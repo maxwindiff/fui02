@@ -91,25 +91,31 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 
 - `columns` (property): an array of `Column`. Each column has a `key`, a `label` and a `type`:
   - `id`, `text`
-  - `num`, with `decimals` and `unit`
+  - `num`, with `decimals` and `unit`. With `bar`, a faint bar behind each value runs as far as the value's share of the column's range over all rows.
   - `delta`: a signed percentage
   - `seg`: a 0-1 meter, with `warn` and `alert` shares
   - `spark`: an array of values drawn as a sparkline
   - `status`: `tone:TEXT`, such as `warn:W12`
 - `rows` (property): an array of records keyed by column.
-- `sortBy(key, asc?)`, `filter(pred | null)`, `select(row | null)`, `update(row, key, value)` (methods). `update` flashes the cell by the direction of change.
+- `groupBy` (property): a `Grouping` or null. With `{ key, noun?, stat? }`, rows fall into groups by the value of `key`, in name order, under subheads with the group's name and row count. `stat` adds one summary of a num column, as `{ label, key, of }` with `of` one of `median`, `mean`, `sum` or `max`.
+- `sortBy(key, asc?)`, `filter(pred | null)`, `select(row | null)`, `update(row, key, value)` (methods). Sorting and filtering move the rows in view to their new places. `update` changes the cell in place:
+  - a number goes through `countTo()`, so changed digits get a tail or a large jump counts, and the cell flashes by the direction of change
+  - a delta keeps neutral ink and shows its direction's color only while that flash lasts
+  - a seg meter lights its new cells one after another from the old level
+  - a status change blinks the pip, grows a rail in the new status color down the row's left edge and decodes the code. A row that changes status twice within a second gets only the blink.
 - `visible` (property): the number of rows after the filter.
 - `decorate` (property): a function called for each rendered row, for classes that survive sorting and filtering. `redecorate()` runs it again.
 - A click on a header sorts by that column. A click on a row, or the up and down keys, select a row.
 - Fires `select` with the row, or null.
-- With `sample` and `live`, a random visible row changes its `jitter` columns every `period` seconds.
+- With `sample` and `live`, a random visible row changes its `jitter` columns every `period` seconds. A seg column with an `alert` share also raises and clears the row's status as it crosses that share.
 
 ## Plots
 
 **`ax-line`** plots several series over sample index.
 
 - `data` (property): `{ series, labels?, tones? }`, with one array of samples per series
-- `push(values)` (method): appends a sample to each series and drops the oldest
+- `push(values)` (method): appends a sample to each series and drops the oldest. The trace slides left by one sample while the pen head at the right edge moves to the new value.
+- A new `data` of the same shape morphs from the values on screen. With no `min` and `max`, the y range rounds out to tick steps and changes only when the data leaves it or fills too little of it, and then it glides.
 - `labels`, `tones`: defaults for data without its own
 - `min`, `max`: a fixed y range; `threshold`: a dashed alert line
 - `hatch`: a fill under the first series; `strip`: a heat strip of the first series under the axis
@@ -126,14 +132,14 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 
 **`ax-bars`** is a histogram of 0-1 bin heights drawn as stacks of segments.
 
-- `data` (property): the heights
+- `data` (property): the heights. A new array of the same length moves each bin to its new height, and a growing bin lights its new segments white at the leading edge.
 - `tone`, `measure` (the hover label), `step` and `every` (bin numbering), `prefix` (bin names in place of ranges)
-- With `sample`, `bins` bins of a two-peak distribution come from `seed`, and `live` makes it drift.
+- With `sample`, `bins` bins of a two-peak distribution come from `seed`, and `live` makes the peaks wander and trade mass.
 
 **`ax-heat`** is a matrix of 0-1 values.
 
 - `data` (property): `{ cells, rows? }`, with `cells` as rows of values and `rows` as row names
-- `push(column)` (method): rolls in a column and drops the oldest
+- `push(column)` (method): rolls in a column and drops the oldest. The field slides left by a column, and the new column lands bright and steps down to its values in three steps.
 - `tone`, and `labels` for row names when the data has none
 - With `sample`, `rows` x `cols` waves come from `seed`, and `live` rolls in a column every `period` seconds.
 
@@ -141,7 +147,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 
 - `data` (property): `{ points, clusters? }`. Each point is `{ x, y, c }`, with `c` indexing the cluster names.
 - Fires `brush` with `{ n, total }`, the points inside the brush and the total.
-- With `sample`, `points` points in three clusters come from `seed`.
+- With `sample`, `points` points in three clusters come from `seed`. With `live` too, each point circles its place by a pixel or two, and every two seconds a point eases out from its cluster's centroid while another falls back into it.
 
 **`ax-strip`** shows rows of per-sample intensity with a playhead.
 
@@ -210,7 +216,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 - `range` (property): the seconds the lanes span, for the timecodes
 - `playhead`, `selection` (properties): 0-1 positions
 - A drag across the lanes selects a range, and a click on the ruler moves the playhead. The left and right keys move the playhead, and with shift they grow or shrink the selection.
-- With `sample`, five tracks come from `seed`, and `live` advances the playhead.
+- With `sample`, five tracks come from `seed`, and `live` advances the playhead by `step` samples every `period` seconds.
 
 ## 3D
 
