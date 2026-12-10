@@ -224,7 +224,7 @@ export class AxIssues extends AxElement {
         const id = f.id;
         r.addEventListener("pointerenter", () => {
           if (!this.pinned) hub.open(hub.findings.find((x) => x.id === id) ?? null);
-          this.glyphs.get(id)?.play(GLYPH_MS);
+          this.glyphs.get(id)?.play(GLYPH_MS, 3);
         });
         r.addEventListener("pointerleave", () => !this.pinned && hub.open(null));
         r.addEventListener("click", () => this.pin(this.pinned === id ? null : id));
@@ -289,6 +289,7 @@ class AxIssueArt extends AxCanvas {
   private finding: Finding | null = null;
   private t0 = 0;
   private ms = 0;
+  private steps = 0;
 
   protected setup() {
     // the class would make the issues panel count as a canvas panel for the lifted depth background
@@ -302,8 +303,12 @@ class AxIssueArt extends AxCanvas {
     this.invalidate();
   }
 
-  /** Plays the painter from 0 to 1 over `ms` at the snap dialect. */
-  play(ms: number) {
+  /**
+   * Plays the painter from 0 to 1 over `ms` at the snap dialect. With `steps`, the progress moves in that many jumps,
+   * which a glyph too small for a smooth draw-in needs to read as motion.
+   */
+  play(ms: number, steps = 0) {
+    this.steps = steps;
     this.t0 = performance.now();
     this.ms = reducedMotion.matches ? 0 : ms * DIALECTS[this.store.s.dialect].dur;
     this.invalidate();
@@ -315,7 +320,8 @@ class AxIssueArt extends AxCanvas {
 
   protected draw() {
     if (!this.painter || !this.finding) return;
-    const u = this.ms ? Math.min(1, (this.now - this.t0) / this.ms) : 1;
+    let u = this.ms ? Math.min(1, (this.now - this.t0) / this.ms) : 1;
+    if (this.steps) u = Math.ceil(u * this.steps) / this.steps;
     this.painter(this.g, this.w, this.h, this.store.s.dialect === "stepped" ? ease(u, this.store.s) : u, this.finding);
     if (u < 1) this.invalidate();
     else this.ms = 0;
