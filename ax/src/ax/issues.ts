@@ -1,4 +1,4 @@
-import { AxElement, alpha, el, onData, setText, theme, type Listener, type ListenOpts, type Theme } from "./core";
+import { AxCanvas, AxElement, DIALECTS, alpha, ease, el, onData, reducedMotion, setText, theme, type Listener, type ListenOpts, type Theme } from "./core";
 import { unfold } from "./layout";
 import { hub, SEV_RANK, type Finding, type Severity } from "./hub";
 
@@ -101,9 +101,11 @@ export class Analyzer {
 
 const GLYPH = { alert: "is-alert", warn: "is-warn", info: "is-info" } as const;
 
-/** Fires `counts` with the number of findings at each severity after every repaint. */
+/** Fires `counts` with the number of findings at each severity after every repaint, and `pin` with the finding a
+ * click or key pins, or null when it unpins. */
 export interface AxIssues {
   addEventListener(type: "counts", fn: Listener<AxIssues, CustomEvent<Record<Severity, number>>>, o?: ListenOpts): void;
+  addEventListener(type: "pin", fn: Listener<AxIssues, CustomEvent<Finding | null>>, o?: ListenOpts): void;
   addEventListener<K extends keyof HTMLElementEventMap>(type: K, fn: Listener<AxIssues, HTMLElementEventMap[K]>, o?: ListenOpts): void;
   addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
 }
@@ -119,6 +121,9 @@ export class AxIssues extends AxElement {
   private pinned: string | null = null;
   private opened: string | null = null;
   private off: (() => void)[] = [];
+  /** Diagram painters keyed by a finding's `art`. */
+  painters: Record<string, ArtPainter> = {};
+  private glyphs = new Map<string, AxIssueArt>();
 
   protected init() {
     this.listEl = el("div", "ax-issues__list");
@@ -181,6 +186,30 @@ export class AxIssues extends AxElement {
     hub.select(f?.evidence ?? []);
     this.paint();
     if (id) this.rows.get(id)?.scrollIntoView({ block: "nearest" });
+    this.dispatchEvent(new CustomEvent("pin", { detail: f }));
+  }
+
+  /** Redraws the open diagram, for painters that show the state of a view, such as a playhead. */
+  redrawArt() {
+    for (const a of this.querySelectorAll<AxIssueArt>(".ax-issues__open > ax-issue-art")) a.invalidate();
+  }
+
+  private glyphFor(row: HTMLElement, f: Finding) {
+    const p = f.art ? this.painters[f.art] : undefined;
+    if (!p) return this.glyphs.delete(f.id), null;
+    let a = this.glyphs.get(f.id);
+    if (!a || !row.contains(a)) this.glyphs.set(f.id, (a = artEl("ax-issues__mark")));
+    a.set(p, f);
+    return a;
+  }
+
+  private artFor(f: Finding, fresh: boolean) {
+    const p = f.art ? this.painters[f.art] : undefined;
+    if (!p) return null;
+    const a = artEl("ax-issues__art");
+    a.set(p, f);
+    if (fresh) a.play(ART_MS);
+    return a;
   }
 
   private paint() {
@@ -193,7 +222,10 @@ export class AxIssues extends AxElement {
       if (!r) {
         r = el("div", "ax-issues__row");
         const id = f.id;
-        r.addEventListener("pointerenter", () => !this.pinned && hub.open(hub.findings.find((x) => x.id === id) ?? null));
+        r.addEventListener("pointerenter", () => {
+          if (!this.pinned) hub.open(hub.findings.find((x) => x.id === id) ?? null);
+          this.glyphs.get(id)?.play(GLYPH_MS);
+        });
         r.addEventListener("pointerleave", () => !this.pinned && hub.open(null));
         r.addEventListener("click", () => this.pin(this.pinned === id ? null : id));
         this.rows.set(id, r);
@@ -203,6 +235,8 @@ export class AxIssues extends AxElement {
       r.classList.toggle("is-open", hub.inspect?.id === f.id);
       const line = el("div", "ax-issues__line");
       line.append(el("span", `ax-issues__glyph ${GLYPH[f.severity]}`), el("span", "ax-issues__title", f.title), el("span", "ax-issues__metric", f.metric ?? ""), el("span", "ax-issues__where", f.where ?? ""));
+      const glyph = this.glyphFor(r, f);
+      if (glyph) (line.classList.add("has-art"), line.lastElementChild!.before(glyph));
       const parts: HTMLElement[] = [line];
       if (this.pinned === f.id) {
         const facts = el("div", "ax-issues__facts");
@@ -214,7 +248,12 @@ export class AxIssues extends AxElement {
         const kv = el("div", "ax-issues__kv ax-issues__rule");
         kv.append(el("span", "ax-issues__k", "RULE"), el("span", "ax-issues__v", `${f.job} · ${f.evidence.length} refs`));
         facts.append(kv);
-        parts.push(facts);
+        const art = this.artFor(f, this.opened === f.id);
+        if (art) {
+          const open = el("div", "ax-issues__open");
+          open.append(facts, art);
+          parts.push(open);
+        } else parts.push(facts);
         if (this.opened === f.id) queueMicrotask(() => unfold(facts));
       }
       r.replaceChildren(...parts);
@@ -231,6 +270,63 @@ export class AxIssues extends AxElement {
     if (badge) setText(badge, String(fs.length));
     this.dispatchEvent(new CustomEvent("counts", { detail: counts }));
   }
+}
+
+/* finding diagrams ------------------------------------------------------------------------------------------------ */
+
+/**
+ * Draws a finding's diagram into `g`, which is `w` by `h` CSS px, cleared and scaled. `k` runs from 0 to 1 while the
+ * diagram draws itself in, and stays at 1 after that. Rows draw a small glyph and an opened row a full diagram, so a
+ * painter picks its form from the size.
+ */
+export type ArtPainter = (g: CanvasRenderingContext2D, w: number, h: number, k: number, f: Finding) => void;
+
+const GLYPH_MS = 300, ART_MS = 650;
+
+/** A finding's glyph or diagram. A hover or an opening plays the painter from 0 to 1, and any other redraw shows 1. */
+class AxIssueArt extends AxCanvas {
+  private painter: ArtPainter | null = null;
+  private finding: Finding | null = null;
+  private t0 = 0;
+  private ms = 0;
+
+  protected setup() {
+    // the class would make the issues panel count as a canvas panel for the lifted depth background
+    this.classList.remove("ax-canvas");
+  }
+
+  set(p: ArtPainter, f: Finding) {
+    if (p === this.painter && f === this.finding) return;
+    this.painter = p;
+    this.finding = f;
+    this.invalidate();
+  }
+
+  /** Plays the painter from 0 to 1 over `ms` at the snap dialect. */
+  play(ms: number) {
+    this.t0 = performance.now();
+    this.ms = reducedMotion.matches ? 0 : ms * DIALECTS[this.store.s.dialect].dur;
+    this.invalidate();
+  }
+
+  protected describe() {
+    return this.finding?.title ?? "finding";
+  }
+
+  protected draw() {
+    if (!this.painter || !this.finding) return;
+    const u = this.ms ? Math.min(1, (this.now - this.t0) / this.ms) : 1;
+    this.painter(this.g, this.w, this.h, this.store.s.dialect === "stepped" ? ease(u, this.store.s) : u, this.finding);
+    if (u < 1) this.invalidate();
+    else this.ms = 0;
+  }
+}
+
+function artEl(cls: string) {
+  if (!customElements.get("ax-issue-art")) customElements.define("ax-issue-art", AxIssueArt);
+  const a = document.createElement("ax-issue-art") as AxIssueArt;
+  a.className = cls;
+  return a;
 }
 
 /**

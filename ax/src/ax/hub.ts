@@ -32,6 +32,8 @@ export interface Finding {
   range?: [number, number];
   /** A label for the range, for views that annotate it. */
   tag?: string;
+  /** The key of the painter that `ax-issues` uses to draw the finding's diagram. */
+  art?: string;
 }
 
 /** The strongest finding that cites a record, and the notes findings attach to it. */
