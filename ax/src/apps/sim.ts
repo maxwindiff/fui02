@@ -700,9 +700,13 @@ export class SimScene extends AxView3D {
 
 export class SimTime extends AxCanvas {
   private L = 70;
+  private hubRev = 0;
 
   protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
+    this.listen(hub, "change", () => {
+      this.hubRev++;
+      this.invalidate();
+    });
     hub.anchor((id) => {
       if (!this.isConnected || !sim.trucks.length) return null;
       const rc = this.cv.getBoundingClientRect();
@@ -755,6 +759,14 @@ export class SimTime extends AxCanvas {
 
   protected draw(th: Theme) {
     if (!sim.trucks.length) return;
+    // everything but the playhead depends only on the episode, the hub and the size, so it stays in a layer
+    this.layer("tracks", `${sim.ep}:${this.hubRev}`, () => this.tracks(th));
+    const x = this.x(F().t);
+    this.hair(x, 0, x, this.h, th.accent, 1);
+    this.label(`${F().t.toFixed(1)}s`, x + 3, this.h - 6, th.accent, 7.5);
+  }
+
+  private tracks(th: Theme) {
     const g = this.g;
     const e = E(), d = D();
     const tones: Record<string, string> = { wait: th.line, tram: th.s2, return: th.s3, dig: th.s4, swing: th.s2, dump: th.ok };
@@ -834,17 +846,19 @@ export class SimTime extends AxCanvas {
       }
       this.line(p, c, 1, 0.9);
     });
-    const x = this.x(F().t);
-    this.hair(x, 0, x, this.h, th.accent, 1);
-    this.label(`${F().t.toFixed(1)}s`, x + 3, this.h - 6, th.accent, 7.5);
   }
 }
 
 /* joints: swing, boom, stick, bucket against their targets, with cylinder pressure ---------------------------- */
 
 export class SimJoints extends AxCanvas {
+  private hubRev = 0;
+
   protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
+    this.listen(hub, "change", () => {
+      this.hubRev++;
+      this.invalidate();
+    });
     hub.anchor((id) => {
       if (!this.isConnected || !sim.trucks.length || !id.startsWith("bar:")) return null;
       const [ep, j, f] = id.slice(4).split(":").map(Number);
@@ -862,6 +876,19 @@ export class SimJoints extends AxCanvas {
 
   protected draw(th: Theme) {
     if (!sim.trucks.length) return;
+    // the traces depend only on the episode, the hub and the size, so they stay in a layer under the playhead
+    this.layer("traces", `${sim.ep}:${this.hubRev}`, () => this.traces(th));
+    const { L, W, rh } = this.geom();
+    const x = L + (sim.f / (E().frames.length - 1)) * W;
+    this.hair(x, 0, x, 4 * rh, th.accent, 1);
+    const f = F();
+    for (let j = 0; j < 4; j++) {
+      const v = j === 0 ? `${Math.round(Math.abs(f.tau[0]))} kN·m` : `${Math.round(f.bar[j - 1])} bar`;
+      this.label(`${deg(f.q[j]).toFixed(1)}° · ${v}`, Math.min(x + 4, L + W - 80), j * rh + 8, th.accent, 7);
+    }
+  }
+
+  private traces(th: Theme) {
     const g = this.g;
     const e = E(), d = D();
     const { L, W, rh } = this.geom();
@@ -914,13 +941,6 @@ export class SimJoints extends AxCanvas {
         }
       });
       this.label(j === 0 ? `τ ${lim} kN·m` : `${lim} bar`, L + W - 2, PY(lim) - 5, alpha(th.alert, 0.7), 6.5, "right");
-    }
-    const x = X(sim.f);
-    this.hair(x, 0, x, B, th.accent, 1);
-    const f = F();
-    for (let j = 0; j < 4; j++) {
-      const v = j === 0 ? `${Math.round(Math.abs(f.tau[0]))} kN·m` : `${Math.round(f.bar[j - 1])} bar`;
-      this.label(`${deg(f.q[j]).toFixed(1)}° · ${v}`, Math.min(x + 4, L + W - 80), j * rh + 8, th.accent, 7);
     }
   }
 }

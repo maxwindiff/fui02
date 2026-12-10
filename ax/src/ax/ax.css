@@ -409,8 +409,19 @@ ax-table { display: block; position: relative; overflow: auto; min-height: 0; sc
 .ax-tbl tbody tr.is-sel td:first-child { box-shadow: inset 2px 0 0 var(--ax-accent); }
 .ax-tbl tbody tr.is-sel td.is-id,
 .ax-tbl tbody tr.is-sel td.is-text { color: var(--ax-text); }
-.ax-tbl td.is-tick-up { animation: ax-tick-up 0.9s ease-out; }
-.ax-tbl td.is-tick-down { animation: ax-tick-down 0.9s ease-out; }
+/* a changed cell fades from a 15% tint over nine data ticks, along an ease-out curve. Stepping on the data clock
+   instead of a CSS animation keeps a streaming table from repainting on every display frame. */
+.ax-tbl td[data-tick="up"] { background: color-mix(in srgb, var(--ax-ok) var(--tick, 0%), transparent); }
+.ax-tbl td[data-tick="down"] { background: color-mix(in srgb, var(--ax-alert) var(--tick, 0%), transparent); }
+.ax-tbl td[data-age="9"] { --tick: 15%; }
+.ax-tbl td[data-age="8"] { --tick: 12%; }
+.ax-tbl td[data-age="7"] { --tick: 9.8%; }
+.ax-tbl td[data-age="6"] { --tick: 7.8%; }
+.ax-tbl td[data-age="5"] { --tick: 6%; }
+.ax-tbl td[data-age="4"] { --tick: 4.4%; }
+.ax-tbl td[data-age="3"] { --tick: 3%; }
+.ax-tbl td[data-age="2"] { --tick: 1.8%; }
+.ax-tbl td[data-age="1"] { --tick: 0.8%; }
 .ax-cell-status { display: inline-flex; align-items: center; gap: 5px; font: 600 var(--ax-t5) var(--ax-f); letter-spacing: 0.14em; }
 .ax-cell-seg { display: flex; gap: 1px; width: calc(54px * var(--ax-scale)); height: calc(6px * var(--ax-scale)); margin-left: auto; }
 .ax-cell-seg i { flex: 1; background: var(--ax-t08); }
@@ -651,8 +662,6 @@ ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-aler
 
 @keyframes ax-hit { 0% { filter: invert(1); } 100% { filter: none; } }
 @keyframes ax-pip { 0%, 66% { background: var(--ax-text); } 100% { background: var(--ax-tone); } }
-@keyframes ax-tick-up { from { background: color-mix(in srgb, var(--ax-ok) 15%, transparent); } }
-@keyframes ax-tick-down { from { background: color-mix(in srgb, var(--ax-alert) 15%, transparent); } }
 @keyframes ax-row-in { from { background: color-mix(in srgb, var(--ax-accent) 22%, transparent); } }
 
 /* update motion: changed digits */

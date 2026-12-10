@@ -313,9 +313,15 @@ export function toneColor(tone: string | null | undefined, t = theme()): string 
 }
 
 /** `color` at `alpha`, for canvas fills derived from palette hex values. */
+const rgbaHead = new Map<string, string>();
+
 export function alpha(color: string, a: number): string {
-  const n = parseInt(color.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+  let head = rgbaHead.get(color);
+  if (!head) {
+    const n = parseInt(color.slice(1), 16);
+    rgbaHead.set(color, (head = `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},`));
+  }
+  return `${head}${a})`;
 }
 
 export const SERIES: Tone[] = ["s1", "s2", "s3", "s4"];
@@ -635,6 +641,23 @@ export function solid(g: CanvasRenderingContext2D, draw: () => void) {
   }
 }
 
+const printFills = new WeakMap<CanvasRenderingContext2D, Pick<CanvasRenderingContext2D, "fillRect" | "fill">>();
+
+/**
+ * Switches `g` between the print fills and the native ones. The wrappers cost a style read and a regex per fill, so
+ * a context carries them only while a print palette draws on it.
+ */
+function printOn(g: CanvasRenderingContext2D, on: boolean) {
+  const w = printFills.get(g);
+  if (!w) return;
+  const own = Object.prototype.hasOwnProperty.call(g, "fillRect");
+  if (on && !own) Object.assign(g, w);
+  else if (!on && own) {
+    delete (g as Partial<CanvasRenderingContext2D>).fillRect;
+    delete (g as Partial<CanvasRenderingContext2D>).fill;
+  }
+}
+
 function halftone(g: CanvasRenderingContext2D, dpr: () => number) {
   const wrap = <A extends unknown[]>(fn: (...a: A) => void, path: boolean) =>
     function (this: CanvasRenderingContext2D, ...a: A) {
@@ -658,8 +681,10 @@ function halftone(g: CanvasRenderingContext2D, dpr: () => number) {
       fn.apply(g, a);
       g.restore();
     };
-  g.fillRect = wrap(g.fillRect, false);
-  g.fill = wrap(g.fill as (...a: unknown[]) => void, true) as typeof g.fill;
+  printFills.set(g, {
+    fillRect: wrap(g.fillRect, false),
+    fill: wrap(g.fill as (...a: unknown[]) => void, true) as typeof g.fill,
+  });
 }
 
 /**
@@ -678,6 +703,7 @@ export abstract class AxCanvas extends AxElement {
   private st: Store | null = null;
   private stop: (() => void) | null = null;
   private said = "";
+  private layers = new Map<string, { cv: HTMLCanvasElement; g: CanvasRenderingContext2D; key: string; th: Theme | null }>();
 
   static all = new Set<AxCanvas>();
 
@@ -777,8 +803,10 @@ export abstract class AxCanvas extends AxElement {
     g.clearRect(0, 0, this.cv.width, this.cv.height);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     drawing = this.store;
+    const th = this.store.theme();
+    printOn(g, th.print);
     try {
-      this.draw(this.store.theme());
+      this.draw(th);
     } finally {
       drawing = null;
     }
@@ -792,6 +820,47 @@ export abstract class AxCanvas extends AxElement {
    */
   protected describe(): string {
     return this.closest("ax-panel")?.querySelector(".ax-panel__title")?.textContent?.trim() || this.localName.replace(/^ax-/, "");
+  }
+
+  /**
+   * Copies an offscreen layer named `name` onto the canvas, repainting it with `paint` first when `key`, the size or
+   * the theme has changed since the last paint. A view keeps its static parts in a layer and draws only what moves on
+   * top of it. During `paint`, `this.g` and every drawing helper target the layer.
+   */
+  protected layer(name: string, key: string, paint: () => void) {
+    let L = this.layers.get(name);
+    if (!L) {
+      // the layer sits inside the element, out of view, so text in it resolves against the same styles, such as
+      // tabular figures, as text on the visible canvas
+      const cv = el("canvas");
+      cv.setAttribute("aria-hidden", "true");
+      cv.style.cssText = "position:absolute;width:0;height:0;visibility:hidden;pointer-events:none";
+      this.append(cv);
+      const g = cv.getContext("2d")!;
+      halftone(g, () => this.dpr);
+      this.layers.set(name, (L = { cv, g, key: "", th: null }));
+    }
+    const th = this.store.theme();
+    const { width, height } = this.cv;
+    if (L.key !== key || L.th !== th || L.cv.width !== width || L.cv.height !== height) {
+      if (L.cv.width !== width || L.cv.height !== height) (L.cv.width = width), (L.cv.height = height);
+      else L.g.clearRect(0, 0, width, height);
+      L.g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      printOn(L.g, th.print);
+      const main = this.g;
+      this.g = L.g;
+      try {
+        paint();
+      } finally {
+        this.g = main;
+      }
+      L.key = key;
+      L.th = th;
+    }
+    this.g.save();
+    this.g.setTransform(1, 0, 0, 1, 0, 0);
+    this.g.drawImage(L.cv, 0, 0);
+    this.g.restore();
   }
 
   /** The settings this canvas draws from, found on connect. */

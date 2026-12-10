@@ -972,7 +972,7 @@ export interface FieldData {
  * places seven sites from `seed`.
  */
 export class AxField extends AxCanvas {
-  private layer: HTMLCanvasElement | null = null;
+  private landCv: HTMLCanvasElement | null = null;
   private sites: FieldSite[] = [];
   private routes: [number, number, number][] = [];
   private phase = 0;
@@ -990,7 +990,7 @@ export class AxField extends AxCanvas {
   set data(d: FieldData) {
     this.sites = d.sites;
     this.routes = d.routes;
-    this.layer = null;
+    this.landCv = null;
     this.invalidate();
   }
 
@@ -1031,7 +1031,7 @@ export class AxField extends AxCanvas {
   }
 
   protected layout() {
-    this.layer = null;
+    this.landCv = null;
   }
 
   private land(x: number, y: number) {
@@ -1043,9 +1043,9 @@ export class AxField extends AxCanvas {
 
   private bake(th: Theme) {
     const key = `${th.label}:${this.w}:${this.h}:${this.dpr}:${th.rules}`;
-    if (this.layer && key === this.landKey) return this.layer;
+    if (this.landCv && key === this.landKey) return this.landCv;
     this.landKey = key;
-    const c = (this.layer ??= document.createElement("canvas"));
+    const c = (this.landCv ??= document.createElement("canvas"));
     c.width = this.cv.width;
     c.height = this.cv.height;
     const g = c.getContext("2d")!;

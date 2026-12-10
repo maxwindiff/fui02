@@ -29,6 +29,8 @@ export const run = {
   ewma: [] as number[],
   step: [] as number[],
   arSum: [] as number[][],
+  /** Running sums per rank of step time, all-reduce time and data time, so a column average costs two reads. */
+  sums: [] as { tot: Float64Array; wait: Float64Array; dat: Float64Array }[],
   fit: null as null | { a: number; b: number; c: number; sd: number; from: number },
 };
 
@@ -47,6 +49,41 @@ function prep(d: TrainData) {
   run.ewma = g.map((v) => (e = e * 0.96 + v * 0.04));
   run.step = d.ranks[0].t0.map((_, i) => Math.max(...d.ranks.map((r) => stepTime(r, i))));
   run.arSum = d.ranks.map((r) => r.ar.map((a) => a.reduce((x, y) => x + y, 0)));
+  run.sums = d.ranks.map((rk, r) => {
+    const n = rk.t0.length;
+    const tot = new Float64Array(n + 1), wait = new Float64Array(n + 1), dat = new Float64Array(n + 1);
+    for (let s = 0; s < n; s++) {
+      tot[s + 1] = tot[s] + stepTime(rk, s);
+      wait[s + 1] = wait[s] + run.arSum[r][s];
+      dat[s + 1] = dat[s] + rk.data[s];
+    }
+    return { tot, wait, dat };
+  });
+  sortedSteps = [];
+}
+
+let sortedSteps: number[] = [];
+
+/** The index of the first value in sorted `a` above `v`. */
+function upper(a: number[], v: number) {
+  let lo = 0, hi = a.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (a[mid] <= v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * The median step time over the first `n` steps. The sorted prefix follows `n` by insertion and removal, since the
+ * replay moves it a few steps at a time; a seek far back sorts again.
+ */
+function stepMedian(n: number) {
+  if (sortedSteps.length - n > 64) sortedSteps = run.step.slice(0, n).sort((x, y) => x - y);
+  for (let i = sortedSteps.length - 1; i >= n; i--) sortedSteps.splice(upper(sortedSteps, run.step[i]) - 1, 1);
+  for (let i = sortedSteps.length; i < n; i++) sortedSteps.splice(upper(sortedSteps, run.step[i]), 0, run.step[i]);
+  return sortedSteps.length ? sortedSteps[sortedSteps.length >> 1] : 0;
 }
 
 function hoverStep(): number | null {
@@ -478,9 +515,10 @@ export class RankHeat extends AxCanvas {
     const W = this.w - this.pad.l - this.pad.r;
     const cols = Math.max(1, Math.floor(W / 2));
     const per = domSteps(d.meta.steps) / cols;
-    const med = median(run.step.slice(0, Math.max(1, run.cursor)));
+    const med = stepMedian(Math.max(1, run.cursor));
     for (let r = 0; r < d.meta.world; r++) {
       const rk = d.ranks[r];
+      const sum = run.sums[r];
       const y0 = this.pad.t + r * rh;
       const lit = hub.isLit(`rank:${r}`);
       this.label(`R${r}`, 4, y0 + rh * 0.32, lit ? th.accent : alpha(th.text, 0.7), 9, "left", 1, true, 600);
@@ -489,16 +527,10 @@ export class RankHeat extends AxCanvas {
         const s0 = Math.floor(c * per);
         if (s0 > run.cursor) break;
         const s1 = Math.min(run.cursor, Math.floor((c + 1) * per) - 1);
-        let tot = 0, wait = 0, dat = 0, k = 0;
-        for (let s = s0; s <= Math.max(s0, s1); s++) {
-          tot += stepTime(rk, s);
-          wait += run.arSum[r][s];
-          dat += rk.data[s];
-          k++;
-        }
-        tot /= k;
-        wait /= k;
-        dat /= k;
+        const e = Math.max(s0, s1) + 1, k = e - s0;
+        const tot = (sum.tot[e] - sum.tot[s0]) / k;
+        const wait = (sum.wait[e] - sum.wait[s0]) / k;
+        const dat = (sum.dat[e] - sum.dat[s0]) / k;
         const x = this.pad.l + (c / cols) * W;
         const v = Math.min(1, Math.max(0, (tot / med - 0.85) / 0.9));
         g.fillStyle = heat(th, v);
@@ -1122,7 +1154,7 @@ export function trainJobs(): Job[] {
       const ck = d.events.filter((e) => e.kind === "ckpt" && e.step <= cur);
       yield 0.5;
       if (!ck.length) return [];
-      const med = median(run.step.slice(0, cur + 1));
+      const med = stepMedian(cur + 1);
       const mean = ck.reduce((u, e) => u + e.dur, 0) / ck.length;
       return [{
         id: "ckpt", job: "checkpoint cost", severity: mean > med * 5 ? "warn" : "info", title: "Checkpoints block all ranks", metric: `${fmt(mean * 1000, 0)} ms`, where: `${ck.length}× · R0`,
@@ -1294,9 +1326,11 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     for (const row of samples.querySelectorAll<HTMLElement>(".sample")) row.classList.toggle("is-lit", hub.isLit(row.dataset.id!));
   }, { signal: hub.signal });
 
-  // the cursor advances every frame so the plots grow smoothly. Readouts and the slower plots follow on the data clock.
+  // the cursor advances every frame so the loss plot grows smoothly. The rank strip draws whole steps, so it redraws
+  // only when the cursor passes one. Readouts and the slower plots follow on the data clock.
   let acc = 0, moved = false;
-  const fast = stage.querySelectorAll<AxCanvas>("tr-loss, tr-ranks");
+  const loss = stage.querySelectorAll<AxCanvas>("tr-loss");
+  const ranks = stage.querySelectorAll<AxCanvas>("tr-ranks");
   const stopFrame = ticker.add((dt) => {
     if (!run.playing || !store.s.live || run.cursor >= d.meta.steps - 1) return;
     acc += dt * run.rate;
@@ -1305,7 +1339,8 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     run.cursor = Math.min(d.meta.steps - 1, run.cursor + n);
     run.at = run.cursor >= d.meta.steps - 1 ? run.cursor : run.cursor + acc;
     moved ||= n > 0;
-    for (const q of fast) q.invalidate();
+    for (const q of loss) q.invalidate();
+    if (n > 0) for (const q of ranks) q.invalidate();
   });
   const stopData = onData(() => {
     if (moved) (moved = false), update();

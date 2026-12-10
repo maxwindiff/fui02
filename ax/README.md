@@ -148,6 +148,8 @@ Glow is a second, wider stroke under a plotted line. `AxCanvas.line()` strokes t
 
 Plots draw on canvas through `AxCanvas`. Each plot has a dirty flag, and the shared ticker redraws only flagged plots, once per frame. A plot is flagged when a sample arrives, the pointer moves over it, it resizes, or a setting changes. Otherwise it stays idle. Backing stores run at the device pixel ratio, capped at 2.
 
+A view with a large static part and a small moving part, such as a timeline under a playhead, draws the static part through `layer(name, key, paint)`. The layer is an offscreen canvas inside the element, so its text picks up the same CSS as the visible canvas, such as tabular figures. It repaints only when its key, the size or the theme changes, and each frame copies it with one `drawImage()` before drawing the moving part on top. The Sim timeline and joint plots use it for their traces.
+
 The 3D views (`ax-terrain`, `ax-globe`, `ax-schematic`, `ax-network` and the Sim scene) project points with Canvas 2D instead of WebGL. Drag orbits the camera and the wheel zooms. While live data is on, a view turns slowly and redraws at up to 30 Hz. With live data off it redraws only on interaction.
 
 The Sim scene shows the techniques that keep a dense 3D view legible:
@@ -177,7 +179,7 @@ The dialect setting (snap, stepped, glide) sets `--ax-mdur` and `--ax-mease`, th
 - roll: the digit drops into place with a short CSS animation.
 - off: the digit changes in place.
 
-Segment bars light new cells one after another at 28ms per cell, white first, then settle to their tone (`ax-seg-in`). Changed matrix cells get an outline, stepped down through the same `data-age` mechanism. Live table cells flash once when their value changes.
+Segment bars light new cells one after another at 28ms per cell, white first, then settle to their tone (`ax-seg-in`). Changed matrix cells get an outline, stepped down through the same `data-age` mechanism. A table cell changed through `update()` gets a green or red tint that fades over nine data ticks, through the same `data-age` mechanism, so a streaming table repaints at the data rate instead of on every display frame.
 
 Replays advance their position every frame, including fractions of a step, so plots grow and rescale continuously. Readouts follow on the data clock.
 

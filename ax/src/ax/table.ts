@@ -1,4 +1,5 @@
 import { AxElement, el, every, fmt, signed, type Listener, type ListenOpts, keys } from "./core";
+import { tail } from "./motion";
 
 export type ColType = "id" | "text" | "num" | "delta" | "seg" | "spark" | "status";
 
@@ -167,9 +168,8 @@ export class AxTable extends AxElement {
     const td = tr.cells[ci];
     fill(td, this.cols[ci], value);
     if (typeof value === "number" && typeof prev === "number" && value !== prev && this.cols[ci].type !== "delta") {
-      td.classList.remove("is-tick-up", "is-tick-down");
-      void td.offsetWidth;
-      td.classList.add(value > prev ? "is-tick-up" : "is-tick-down");
+      td.dataset.tick = value > prev ? "up" : "down";
+      tail(td, 9);
     }
   }
 
