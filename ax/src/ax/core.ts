@@ -19,10 +19,10 @@ export interface Palette {
 
 export const PALETTES: Record<string, Palette> = {
   p1: { label: "P1", void: "#0b0c0f", panel: "#13151a", band: "#1f232b", line: "#2a2f39", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8f9bb0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
-  p2: { label: "P2", void: "#f0ebe5", panel: "#fcf6ee", band: "#e2dbd5", line: "#cfc7ba", text: "#3a3630", accent: "#575349", s1: "#575349", s2: "#4f7bd6", s3: "#c3901c", s4: "#dd7436", ok: "#10a76f", warn: "#cf8a10", alert: "#e5485e" },
-  p3: { label: "P3", void: "#161411", panel: "#1e1c18", band: "#2c2924", line: "#3e3a33", text: "#ede7df", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
-  p4: { label: "P4", void: "#060a12", panel: "#0b1322", band: "#13243d", line: "#1d3150", text: "#dbe6f3", accent: "#4fd6ec", s1: "#4fd6ec", s2: "#e3ec7a", s3: "#f2f6fb", s4: "#ff9a4a", ok: "#9be86a", warn: "#ffb547", alert: "#ff4d62" },
-  p5: { label: "P5", print: true, void: "#ececea", panel: "#f3f3f1", band: "#e2e2ee", line: "#c4c4dc", text: "#1d1dd0", accent: "#1d1dd0", s1: "#1d1dd0", s2: "#ff3d8b", s3: "#00a59b", s4: "#ff8a00", ok: "#00a35a", warn: "#ff8a00", alert: "#ff2f5b" },
+  p2: { label: "P2", print: true, void: "#ececea", panel: "#f3f3f1", band: "#e2e2ee", line: "#c4c4dc", text: "#1d1dd0", accent: "#1d1dd0", s1: "#1d1dd0", s2: "#ff3d8b", s3: "#00a59b", s4: "#ff8a00", ok: "#00a35a", warn: "#ff8a00", alert: "#ff2f5b" },
+  p3: { label: "P3", void: "#f0ebe5", panel: "#fcf6ee", band: "#e2dbd5", line: "#cfc7ba", text: "#3a3630", accent: "#575349", s1: "#575349", s2: "#4f7bd6", s3: "#c3901c", s4: "#dd7436", ok: "#10a76f", warn: "#cf8a10", alert: "#e5485e" },
+  p4: { label: "P4", void: "#161411", panel: "#1e1c18", band: "#2c2924", line: "#3e3a33", text: "#ede7df", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
+  p5: { label: "P5", void: "#060a12", panel: "#0b1322", band: "#13243d", line: "#1d3150", text: "#dbe6f3", accent: "#4fd6ec", s1: "#4fd6ec", s2: "#e3ec7a", s3: "#f2f6fb", s4: "#ff9a4a", ok: "#9be86a", warn: "#ffb547", alert: "#ff4d62" },
 };
 
 /** Typeface choices for labels and headings (`font`) and for numbers and code (`mono`), as CSS font stacks. */

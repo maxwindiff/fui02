@@ -387,15 +387,18 @@ export class SimScene extends AxView3D {
     const tone = (l: Layer) => (l === "shell" ? th.text : l === "glass" || l === "sensor" ? th.s3 : l === "load" ? th.warn : th.s4);
     const fillA: Record<Layer, number> = { shell: 0.045, core: 0.035, glass: 0.07, hyd: 0.0175, sensor: 0.2, load: 0.22 };
     const lineA: Record<Layer, number> = { shell: 0.5, core: 0.375, glass: 0.55, hyd: 0.2, sensor: 0.95, load: 0.7 };
+    // faces stay flat tints on a print palette, since stacked halftone screens turn the models into noise
     if (S.sceneGlass)
-      for (const f of this.faces) {
-        g.beginPath();
-        g.moveTo(f.xy[0], f.xy[1]);
-        for (let i = 2; i < f.xy.length; i += 2) g.lineTo(f.xy[i], f.xy[i + 1]);
-        g.closePath();
-        g.fillStyle = alpha(tone(f.layer), fillA[f.layer] * f.a);
-        g.fill();
-      }
+      solid(g, () => {
+        for (const f of this.faces) {
+          g.beginPath();
+          g.moveTo(f.xy[0], f.xy[1]);
+          for (let i = 2; i < f.xy.length; i += 2) g.lineTo(f.xy[i], f.xy[i + 1]);
+          g.closePath();
+          g.fillStyle = alpha(tone(f.layer), fillA[f.layer] * f.a);
+          g.fill();
+        }
+      });
     g.lineWidth = 1;
     for (const layer of ["shell", "glass", "core", "load", "hyd", "sensor"] as Layer[]) {
       const buckets = [0.35, 0.55, 0.75, 1].map(() => new Path2D());

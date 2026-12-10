@@ -27,9 +27,9 @@ Every color comes from a palette of thirteen inks, written to `:root` as `--ax-*
 
 The text ink also comes at fixed strengths (`--ax-t70`, `--ax-t45`, `--ax-t22`, `--ax-t08`), so muted text and empty cells stay inside the palette. An element with `tone="s3"` or `tone="warn"` sets `--ax-tone`, and its meters, chips and edges draw in that ink.
 
-P1 to P5 are presets. P2 is a light palette. On a light ground additive halos wash out, so the store sets glow to zero there. Canvas views read the same inks through `theme()`, which also reports `light`, so a view can darken pale inks where single-pixel marks would vanish.
+P1 to P5 are presets. P2 and P3 are light palettes. On a light ground additive halos wash out, so the store sets glow to zero there. Canvas views read the same inks through `theme()`, which also reports `light`, so a view can darken pale inks where single-pixel marks would vanish.
 
-P5 imitates spot-color print. Ultramarine is the main ink, and pink, teal and orange carry the other series, all on pale gray paper. The palette sets `print`, so the store adds the `ax-print` class to the root element. The CSS under that class:
+P2 imitates spot-color print. Ultramarine is the main ink, and pink, teal and orange carry the other series, all on pale gray paper. The palette sets `print`, so the store adds the `ax-print` class to the root element. The CSS under that class:
 
 - replaces the haze with paper grain
 - draws panel borders and header rules in solid ink
@@ -79,8 +79,8 @@ Under a print palette, `AxCanvas` wraps `fillRect()` and `fill()` on its context
 
 - Both composite with multiply. Where two inks cross, the result darkens instead of covering.
 - Rects, such as heat cells and trace slices, keep a flat tint, so labels on them stay sharp.
-- Path fills below 60% opacity, such as areas under lines and the faces of 3D models, become a halftone screen. `screen()` draws a tile of dots on a 45 degree grid, sized to cover the fill's opacity, and caches a pattern for each ink and each of ten coverage steps.
-- Inside `solid(g, draw)`, path fills stay flat. The Sim lidar cloud draws through it, since its points are dots already.
+- Path fills below 60% opacity, such as areas under lines and the Sim heading ring, become a halftone screen. `screen()` draws a tile of dots on a 45 degree grid, sized to cover the fill's opacity, and caches a pattern for each ink and each of ten coverage steps.
+- Inside `solid(g, draw)`, path fills stay flat. The Sim scene draws its lidar cloud through it, since the points are dots already, and its machine faces too, since stacked screens on overlapping faces read as noise.
 
 Line plots fill the area under a series with a screen in place of the hatch.
 
