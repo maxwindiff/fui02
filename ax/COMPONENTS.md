@@ -244,6 +244,8 @@ The 3D views orbit on drag and zoom on the wheel. `yaw` and `pitch` set the star
 
 ## Linked views
 
-**`ax-issues`** lists findings from `hub`, one row each. Hovering a row lights its evidence in every view, and a click pins it. The up and down keys move the pin. It fires `counts` with the number of findings per severity.
+**`ax-issues`** lists findings from `hub`, one row each. Hovering a row lights its evidence in every view, and a click pins it. The up and down keys move the pin. It fires `counts` with the number of findings per severity, and `pin` with the finding a click or key pins, or null when the pin comes off.
+- `painters` (property): diagram painters keyed by a finding's `art`, each `(g, w, h, k, f) => void`. A row whose finding has a painter shows a 26 by 14 glyph before its location, which replays its draw-in on hover, and the opened row shows a 150 by 54 diagram beside its facts, which draws in over 650 ms.
+- `redrawArt()`: redraws the open diagram, for painters that follow a view's state.
 
 **`ax-links`** draws leader lines between the views that show a hovered or opened record. Put one in the page, and it draws from the anchors that views register with `hub.anchor()`.
