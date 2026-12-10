@@ -73,8 +73,8 @@ function redrawFor(c: AxCanvas, ms: number) {
 }
 
 /*
- * Findings land one at a time. Each record a finding cites gets a stamp time, 30 ms after the record before it and
- * 80 ms after the previous finding's last record. The listing and the CFG draw a record's mark dim until its stamp
+ * Findings land one at a time. Each record a finding cites gets a stamp time, 20 ms after the record before it and
+ * 60 ms after the previous finding's last record. The listing and the CFG draw a record's mark dim until its stamp
  * time, then at full strength with corner brackets closing on its tag.
  */
 const stamps = new Map<string, number>();
@@ -89,9 +89,9 @@ function stampFinding(f: Finding, views: AxCanvas[]) {
   for (const id of new Set([...f.evidence, ...Object.keys(f.notes ?? {})])) {
     if (stamps.has(id)) continue;
     stamps.set(id, t);
-    t += 30 * dur();
+    t += 20 * dur();
   }
-  stampNext = t + 80 * dur();
+  stampNext = t + 60 * dur();
   stampEnd = Math.max(stampEnd, t + STAMP * dur());
   for (const v of views) redrawFor(v, stampEnd - now + 32);
 }
@@ -117,7 +117,7 @@ function stampTag(g: CanvasRenderingContext2D, th: Theme, text: string, x: numbe
   g.save();
   g.font = `600 ${7 * th.scale}px ${th.mono}`;
   const w = g.measureText(text).width + 6, h = Math.round(10 * th.scale);
-  const x0 = align === "right" ? x - w : x, p = 1.5 + 9 * k, l = 3.5;
+  const x0 = align === "right" ? x - w : x, p = 1.5 + 4 * k, l = 3;
   g.strokeStyle = alpha(sevTone(th, sev), 0.3 + 0.7 * k);
   g.lineWidth = 1;
   g.beginPath();
@@ -281,9 +281,9 @@ export class Listing extends AxCanvas {
       const lit = hub.isLit(`ins:${ins.a}`) || (hoverLine != null && ins.l === hoverLine) || (hoverRef != null && ins.ref === hoverRef);
       const tr = trail.get(ins.a);
       if (tr && !sel) {
-        g.strokeStyle = alpha(th.accent, tr);
+        g.strokeStyle = alpha(th.accent, 0.6 * tr);
         g.lineWidth = 1;
-        g.strokeRect(42.5, y - ROW / 2 + 0.5, this.w - 46, ROW - 1);
+        g.strokeRect(42.5, y - ROW / 2 + 0.5, 132, ROW - 1);
       }
       if (sel || lit) {
         g.fillStyle = alpha(sel ? th.accent : th.text, sel ? 0.16 : 0.07);
@@ -544,19 +544,20 @@ export class CfgView extends AxCanvas {
         for (let k = 2; k < pts.length; k += 2) len += Math.hypot(pts[k] - pts[k - 2], pts[k + 1] - pts[k - 1]);
         this.edges.push({ a: n, b: m, kind: isBack ? "back" : kind, pts, len, t: 0, d: TRACE });
       }
-    // the edges into a block start tracing 60 ms after their source lights, and the block lights when they finish
+    // a block lights TRACE after its last source lights plus 60 ms, and every edge into it traces over the TRACE
+    // just before, so all of them reach the block as it lights
     for (const n of [...this.nodes].sort((p, q) => p.layer - q.layer)) {
       const into = this.edges.filter((e) => e.b === n && e.kind !== "back");
-      for (const e of into) e.t = e.a.t + 60;
-      n.t = into.length ? Math.max(...into.map((e) => e.t + TRACE)) : 0;
+      n.t = into.length ? Math.max(...into.map((e) => e.a.t + 60 + TRACE)) : 0;
+      for (const e of into) e.t = n.t - TRACE;
     }
     for (const e of this.edges) if (e.kind === "back") e.t = Math.max(e.a.t, e.b.t) + 60;
     const last = Math.max(1, ...this.nodes.map((n) => n.t), ...this.edges.map((e) => e.t + TRACE));
     const k = Math.min(1, (IGNITE - SETTLE) / last);
     for (const n of this.nodes) n.t *= k;
     for (const e of this.edges) {
-      e.t *= k;
       e.d = Math.max(70, TRACE * k);
+      e.t = e.kind === "back" ? e.t * k : e.b.t - e.d;
       if (e.kind === "back") e.b.blink = Math.max(e.b.blink, e.t + e.d);
     }
     this.span = Math.max(...this.nodes.map((n) => n.t + Math.max(FLASH, SETTLE)), ...this.edges.map((e) => e.t + e.d), ...this.nodes.map((n) => n.blink + 160));
@@ -675,9 +676,10 @@ export class CfgView extends AxCanvas {
       const u = steps(clamp((tau - e.t) / e.d));
       if (u <= 0) continue;
       const hot = e.a === sel || e.b === sel || e.a === hov || e.b === hov;
-      const rip = inRipple(e.a) && inRipple(e.b) ? 2 * Math.max(this.rip(e.a, now), this.rip(e.b, now)) : 0;
-      const ink = edgeInk(th, e.kind);
-      g.strokeStyle = g.fillStyle = alpha(ink, hot || u < 1 ? 1 : Math.max(rip, e.kind === "back" ? 0.6 : 0.45));
+      const ringed = inRipple(e.a) && inRipple(e.b);
+      const rip = ringed ? 2 * Math.max(this.rip(e.a, now), this.rip(e.b, now)) : 0;
+      const rest = now < this.rippleEnd && !ringed ? 0.2 : e.kind === "back" ? 0.6 : 0.45;
+      g.strokeStyle = g.fillStyle = alpha(edgeInk(th, e.kind), hot || u < 1 ? 1 : Math.max(rip, rest));
       g.lineWidth = lw + (rip > 0 ? 0.6 * rip : 0);
       g.setLineDash(DASH[e.kind]);
       g.lineDashOffset = off(e);
@@ -1288,7 +1290,7 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   hub.addEventListener("change", sync, { signal: hub.signal });
 
   stamps.clear();
-  stampNext = performance.now() + 500 * dur();
+  stampNext = performance.now() + 400 * dur();
   stampEnd = 0;
   const views = [...stage.querySelectorAll<AxCanvas>("re-list, re-cfg")];
   hub.addEventListener("finding", (e) => {

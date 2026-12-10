@@ -154,7 +154,7 @@ re-list, re-cfg { outline: none; }
 .re-src__a { font-size: var(--ax-t5); color: var(--ax-t45); }
 .re-src__c { height: 5px; width: calc(min(var(--n, 0), 10) * 4px); background: repeating-linear-gradient(90deg, var(--ax-t45) 0 2px, transparent 2px 4px); }
 .re-src__f { align-self: end; margin: 0 0 5px 8px; min-width: 8px; }
-.re-src__f:has(+ .re-src__g[data-sev]) { border-bottom: 1px dotted var(--ax-t22); }
+.re-src__f:has(+ .re-src__g[data-sev]) { border-bottom: 1px dotted var(--ax-t08); }
 .re-src__t { color: var(--ax-t70); white-space: pre; }
 .re-src__g { position: sticky; right: 0; font: 600 calc(7px * var(--ax-scale)) / 1.5 var(--ax-m); letter-spacing: 0.06em; white-space: nowrap; }
 .re-src__g[data-sev] { --sev: var(--ax-accent); padding: 0 3px; color: var(--sev); background: color-mix(in srgb, var(--sev) 14%, var(--ax-void)); box-shadow: inset 1.5px 0 0 var(--sev); }
@@ -163,7 +163,7 @@ re-list, re-cfg { outline: none; }
 .re-k { color: var(--ax-text); }
 .re-y { color: var(--ax-s1); }
 .re-s { color: var(--ax-s3); }
-.re-d { color: color-mix(in srgb, var(--ax-s4) 75%, transparent); }
+.re-d { color: color-mix(in srgb, var(--ax-s4) 60%, transparent); }
 .re-c { color: var(--ax-t45); }
 .re-src__l.is-lit { background: var(--ax-t08); }
 .re-src__l.is-lit .re-src__t { color: var(--ax-text); }
