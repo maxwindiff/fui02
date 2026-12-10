@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, alpha, el, fmt, reducedMotion, store, type Theme, hub, within, type Finding, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "../ax";
+import { AxCanvas, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "../ax";
 
 interface Ins { a: number; b: string; m: string; o: string; c: string; l: number | null; ref?: string; t?: number }
 interface Block { id: number; start: number; end: number; n: number; succ: [number, string][] }
@@ -29,12 +29,128 @@ function select(addr: number, from: Element | null = null) {
   document.dispatchEvent(new Event("re-sel"));
 }
 
+/* motion -------------------------------------------------------------------------------------------------------- */
+
+const dur = () => DIALECTS[store.s.dialect].dur;
+const clamp = (u: number) => (u < 0 ? 0 : u > 1 ? 1 : u);
+/** Progress `u` in five steps under the stepped dialect. */
+const steps = (u: number) => (store.s.dialect === "stepped" ? Math.ceil(u * 5) / 5 : u);
+const out4 = (u: number) => 1 - (1 - u) ** 4;
+
+/**
+ * Eases from 0 to 1 over `ms` times the dialect's duration and calls `step` with the eased value on each ticker
+ * frame. Once `mine()` turns false, a newer motion has taken over and this one stops where it stands. With reduced
+ * motion, `step(1)` runs at once.
+ */
+function tween(ms: number, step: (e: number) => void, mine: () => boolean) {
+  if (reducedMotion.matches) return step(1);
+  const span = ms * dur(), t0 = performance.now();
+  const off = ticker.add((_, now) => {
+    if (!mine()) return void off();
+    const u = clamp((now - t0) / span);
+    step(out4(steps(u)));
+    if (u >= 1) off();
+  });
+}
+
+const runs = new Map<AxCanvas, number>();
+let stopRuns: (() => void) | null = null;
+
+/** Redraws `c` on every ticker frame for the next `ms`, for views that compute their motion from the clock in `draw()`. */
+function redrawFor(c: AxCanvas, ms: number) {
+  const until = performance.now() + ms;
+  if ((runs.get(c) ?? 0) < until) runs.set(c, until);
+  stopRuns ??= ticker.add((_, now) => {
+    for (const [v, t] of runs) {
+      v.invalidate();
+      if (now > t) runs.delete(v);
+    }
+    if (!runs.size) {
+      stopRuns!();
+      stopRuns = null;
+    }
+  });
+}
+
+/*
+ * Findings land one at a time. Each record a finding cites gets a stamp time, 18 ms after the record before it and
+ * 70 ms after the previous finding's last record. The listing and the CFG hide a record's mark until its stamp time,
+ * then draw corner brackets closing on its tag.
+ */
+const stamps = new Map<string, number>();
+let stampNext = 0;
+let stampEnd = 0;
+const STAMP = 180;
+
+function stampFinding(f: Finding, views: AxCanvas[]) {
+  if (reducedMotion.matches || store.s.updates === "off") return;
+  const now = performance.now();
+  let t = Math.max(now, stampNext);
+  for (const id of new Set([...f.evidence, ...Object.keys(f.notes ?? {})])) {
+    if (stamps.has(id)) continue;
+    stamps.set(id, t);
+    t += 18 * dur();
+  }
+  stampNext = t + 70 * dur();
+  stampEnd = Math.max(stampEnd, t + STAMP * dur());
+  for (const v of views) redrawFor(v, stampEnd - now + 32);
+}
+
+/** -1 before the record's stamp lands, then from 1 down to 0 over the landing, and 0 after it or without a stamp. */
+function stampAt(id: string, now: number) {
+  const t = stamps.get(id);
+  if (t == null) return 0;
+  if (now < t) return -1;
+  return 1 - steps(clamp((now - t) / (STAMP * dur())));
+}
+
+/** `noteTag()` with corner brackets closing in on the tag while its stamp `k` runs from 1 to 0. */
+function stampTag(g: CanvasRenderingContext2D, th: Theme, text: string, x: number, y: number, sev: Severity, align: "left" | "right", strong: boolean, k: number) {
+  noteTag(g, th, text, x, y, sev, align, strong || k > 0.4);
+  if (k <= 0) return;
+  g.save();
+  g.font = `600 ${7 * th.scale}px ${th.mono}`;
+  const w = g.measureText(text).width + 6, h = Math.round(10 * th.scale);
+  const x0 = align === "right" ? x - w : x, p = 1.5 + 6 * k, l = 3;
+  g.strokeStyle = alpha(sevTone(th, sev), 0.4 + 0.6 * k);
+  g.lineWidth = 1;
+  g.beginPath();
+  for (const [cx, cy, sx, sy] of [[x0 - p, y - h / 2 - p, 1, 1], [x0 + w + p, y - h / 2 - p, -1, 1], [x0 - p, y + h / 2 + p, 1, -1], [x0 + w + p, y + h / 2 + p, -1, -1]]) {
+    g.moveTo(cx + sx * l, cy);
+    g.lineTo(cx, cy);
+    g.lineTo(cx, cy + sy * l);
+  }
+  g.stroke();
+  g.restore();
+}
+
 /* linear listing ---------------------------------------------------------------------------------------------- */
 
 const ROW = 12;
+const TRAIL = [0.5, 0.3, 0.15];
+
+type OpKind = "reg" | "imm" | "addr" | "sym" | "dim";
+const OPS = /(#-?(?:0x[0-9a-f]+|\d+))|\b([wx](?:\d+|zr)|sp|lr|fp)\b|\b(0x[0-9a-f]+|\d+)\b|(_\w+)|([a-z]\w*)/g;
+const opCache = new Map<string, { rest: string; toks: [number, string, OpKind][] }>();
+
+/**
+ * Splits an operand string into registers, immediates, addresses and symbols with their offsets. `rest` keeps the
+ * punctuation and shift words in place, with the tokens blanked out.
+ */
+function operands(o: string) {
+  let t = opCache.get(o);
+  if (t) return t;
+  const toks = [...o.matchAll(OPS)].map((m) => [m.index!, m[0], m[1] ? "imm" : m[2] ? "reg" : m[3] ? "addr" : m[4] ? "sym" : "dim"] as [number, string, OpKind]);
+  let rest = o;
+  for (const [i, s, kind] of toks) if (kind !== "dim") rest = rest.slice(0, i) + " ".repeat(s.length) + rest.slice(i + s.length);
+  opCache.set(o, (t = { rest, toks }));
+  return t;
+}
 
 export class Listing extends AxCanvas {
   private top = 0;
+  private glide = 0;
+  private trail: { a: number; t: number }[] = [];
 
   protected setup() {
     this.tabIndex = 0;
@@ -51,17 +167,18 @@ export class Listing extends AxCanvas {
     hub.anchor((id) => this.anchorOf(id));
     this.cv.addEventListener("wheel", (e) => {
       e.preventDefault();
-      this.top = Math.max(0, Math.min(bin.lines.length - 4, this.top + Math.round(e.deltaY / ROW)));
+      this.glide++;
+      this.top = Math.max(0, Math.min(bin.lines.length - 4, Math.round(this.top) + Math.round(e.deltaY / ROW)));
       this.invalidate();
     }, { passive: false });
     this.cv.addEventListener("pointermove", () => {
-      const ln = bin.lines[this.top + Math.floor((this.hover!.y - 4) / ROW)];
+      const ln = this.lineAt();
       const r = ln?.ins?.ref;
       hub.setHover(ln?.ins ? (r && this.hover!.x > 330 ? `ref:${r}` : ln.ins.l ? `line:${ln.ins.l}` : `ins:${ln.ins.a}`) : null);
     });
     this.cv.addEventListener("pointerleave", () => hub.setHover(null));
     this.cv.addEventListener("click", () => {
-      const ln = bin.lines[this.top + Math.floor((this.hover!.y - 4) / ROW)];
+      const ln = this.lineAt();
       if (!ln?.ins) return;
       if (ln.ins.t != null && this.hover!.x > 200) select(ln.ins.t);
       else if (ln.ins.ref?.startsWith("_") && this.hover!.x > 200) {
@@ -83,14 +200,30 @@ export class Listing extends AxCanvas {
       } else return;
       e.preventDefault();
       while (bin.lines[j] && !bin.lines[j].ins) j += j > i ? 1 : -1;
-      if (bin.lines[j]?.ins) select(bin.lines[j].ins!.a);
+      if (!bin.lines[j]?.ins) return;
+      if (i >= 0 && !reducedMotion.matches) {
+        this.trail = [{ a: bin.ins, t: performance.now() }, ...this.trail.filter((p) => p.a !== bin.lines[j].ins!.a)].slice(0, 3);
+        redrawFor(this, 450 * dur());
+      }
+      select(bin.lines[j].ins!.a);
     });
   }
 
+  private lineAt() {
+    return bin.lines[Math.floor(this.top + (this.hover!.y - 4) / ROW)];
+  }
+
+  /** Glides the listing so the selected instruction sits a third of the way down, when it is out of view. */
   private scrollToSel() {
     const i = bin.lines.findIndex((l) => l.ins?.a === bin.ins);
     const rows = Math.floor((this.h - 8) / ROW);
-    if (i >= 0 && (i < this.top || i >= this.top + rows)) this.top = Math.max(0, i - Math.floor(rows / 3));
+    if (i >= 0 && (i < this.top || i >= this.top + rows)) {
+      const from = this.top, to = Math.max(0, i - Math.floor(rows / 3)), my = ++this.glide;
+      tween(320, (e) => {
+        this.top = from + (to - from) * e;
+        this.invalidate();
+      }, () => my === this.glide);
+    }
     this.invalidate();
   }
 
@@ -109,49 +242,73 @@ export class Listing extends AxCanvas {
   protected draw(th: Theme) {
     if (!bin.d) return;
     const g = this.g;
-    const rows = Math.ceil((this.h - 4) / ROW);
+    const now = performance.now();
+    const first = Math.floor(this.top), dy = (this.top - first) * ROW;
+    const rows = Math.ceil((this.h - 4) / ROW) + 1;
+    const rail = Math.max(300, this.w - 124);
     const hoverLine = hub.hover?.startsWith("line:") ? Number(hub.hover.slice(5)) : null;
     const hoverRef = hub.hover?.startsWith("ref:") ? hub.hover.slice(4) : null;
+    const trail = new Map<number, number>();
+    this.trail = this.trail.filter((p) => now - p.t < 450 * dur());
+    this.trail.forEach((p, k) => trail.set(p.a, TRAIL[k] * (1 - (now - p.t) / (450 * dur()))));
+    this.font(8.5);
+    const cw = g.measureText("0").width;
+    const ink: Record<OpKind, string> = { reg: alpha(th.text, 0.9), imm: th.s4, addr: th.s1, sym: th.s2, dim: alpha(th.text, 0.45) };
     const pos = new Map<number, number>();
     for (let r = 0; r < rows; r++) {
-      const ln = bin.lines[this.top + r];
+      const ln = bin.lines[first + r];
       if (!ln) break;
-      const y = 4 + r * ROW + ROW / 2;
+      const y = 4 + r * ROW + ROW / 2 - dy;
       if (ln.head) {
         g.fillStyle = alpha(th.band, 0.6);
         g.fillRect(0, y - ROW / 2, this.w, ROW);
         const f = ln.fn!;
         this.label(`${ln.head}`, 48, y, hub.isLit(`fn:${ln.head}`) ? th.accent : th.s2, 8.5, "left", 1, true, 700);
         this.label(`${hx(f.start)} · ${f.insns.length} INS · ${f.blocks.length} BLK · ${f.end - f.start} B`, 170, y, alpha(th.text, 0.45), 7.5);
-        const fm = hub.mark(`fn:${ln.head}`);
-        if (fm?.notes.length) noteTag(g, th, fm.notes.join(" "), this.w - 34, y, fm.sev, "right");
+        const fm = hub.mark(`fn:${ln.head}`), k = stampAt(`fn:${ln.head}`, now);
+        if (fm?.notes.length && k >= 0) this.rail(fm.notes.join(" "), rail, y, fm.sev, false, k);
         continue;
       }
       const ins = ln.ins!;
       pos.set(ins.a, y);
       const sel = ins.a === bin.ins;
       const lit = hub.isLit(`ins:${ins.a}`) || (hoverLine != null && ins.l === hoverLine) || (hoverRef != null && ins.ref === hoverRef);
+      const tr = trail.get(ins.a);
+      if (tr && !sel) {
+        g.fillStyle = alpha(th.accent, 0.16 * tr);
+        g.fillRect(36, y - ROW / 2, this.w, ROW);
+        g.fillStyle = alpha(th.accent, tr);
+        g.fillRect(36, y - ROW / 2, 2, ROW);
+      }
       if (sel || lit) {
         g.fillStyle = alpha(sel ? th.accent : th.text, sel ? 0.16 : 0.07);
         g.fillRect(36, y - ROW / 2, this.w, ROW);
       }
-      const mk = hub.mark(`ins:${ins.a}`);
-      if (mk) {
-        g.fillStyle = alpha(sevTone(th, mk.sev), hub.inspect?.evidence.includes(`ins:${ins.a}`) ? 1 : 0.55);
+      const mk = hub.mark(`ins:${ins.a}`), k = stampAt(`ins:${ins.a}`, now);
+      if (mk && k >= 0) {
+        g.fillStyle = alpha(sevTone(th, mk.sev), hub.inspect?.evidence.includes(`ins:${ins.a}`) || k > 0 ? 1 : 0.55);
         g.fillRect(36, y - ROW / 2 + 1, 2, ROW - 2);
       }
       this.label(hx(ins.a), 44, y, alpha(th.text, 0.4), 8);
       this.label(ins.b, 112, y, alpha(th.text, 0.25), 7.5);
       const cls = /^(b|bl|br|ret|cb|tb)/.test(ins.m) ? th.s4 : /^(ldr|str|ldp|stp|ldrb|strb|adrp)/.test(ins.m) ? th.s1 : /^(cmp|tst|ccmp)/.test(ins.m) ? th.s2 : th.text;
       this.label(ins.m, 180, y, cls, 8.5);
-      this.label(ins.o, 222, y, alpha(th.text, 0.85), 8.5);
+      const op = operands(ins.o);
+      this.label(op.rest, 222, y, ink.dim, 8.5);
+      for (const [i, s, kind] of op.toks) if (kind !== "dim") this.label(s, 222 + i * cw, y, ink[kind], 8.5);
       if (ins.c || ins.ref) {
         const txt = ins.ref && !ins.ref.startsWith("_") ? `"${ins.ref}"` : ins.ref ?? ins.c;
+        g.save();
+        g.beginPath();
+        g.rect(390, y - ROW / 2, rail - 396, ROW);
+        g.clip();
         this.label(`; ${txt}`, 390, y, ins.ref?.startsWith("_") ? th.s2 : alpha(th.s3, 0.65), 8);
+        g.restore();
       }
       if (ins.l) this.label(`:${ins.l}`, this.w - 6, y, alpha(th.text, hoverLine === ins.l ? 0.9 : 0.3), 7.5, "right");
-      if (mk?.notes.length) noteTag(g, th, mk.notes.join(" "), this.w - 34, y, mk.sev, "right", lit);
+      if (mk?.notes.length && k >= 0) this.rail(mk.notes.join(" "), rail, y, mk.sev, lit, k);
     }
+    this.hair(rail, 0, rail, this.h, th.text, 0.1);
     const f = bin.d.functions.find((x) => x.name === bin.fn);
     let lane = 0;
     const lanes = 6;
@@ -183,26 +340,85 @@ export class Listing extends AxCanvas {
     g.fillStyle = alpha(th.text, 0.18);
     g.fillRect(this.w - 2, k * this.h, 2, Math.max(10, (rows / bin.lines.length) * this.h));
   }
+
+  /** A note tag in the rail between the comments and the line numbers, clipped to the rail. */
+  private rail(text: string, x: number, y: number, sev: Severity, strong: boolean, k: number) {
+    const g = this.g;
+    g.save();
+    g.beginPath();
+    g.rect(x + 1, y - ROW, this.w - 34 - x, ROW * 2);
+    g.clip();
+    stampTag(g, this.store.theme(), text, x + 9, y, sev, "left", strong, k);
+    g.restore();
+  }
 }
 
 /* control-flow graph ---------------------------------------------------------------------------------------- */
 
-interface Node { b: Block; x: number; y: number; w: number; h: number; layer: number }
+interface Node { b: Block; x: number; y: number; w: number; h: number; layer: number; ins: Ins[]; t: number; blink: number }
+interface Edge { a: Node; b: Node; kind: string; pts: number[]; len: number; t: number; d: number }
+
+/* Ignition timing in milliseconds before the dialect scales it. Blocks light after the edges into them trace, and
+ * the whole wave fits in IGNITE. */
+const IGNITE = 900, TRACE = 140, FLASH = 220, REVEAL = 180, FLOW = 600;
+const DASH: Record<string, number[]> = { taken: [4, 3], fall: [8, 4], jump: [1.5, 3], back: [6, 2.5, 1.5, 2.5] };
+const edgeInk = (th: Theme, kind: string) => (kind === "taken" ? th.ok : kind === "fall" ? th.alert : kind === "back" ? th.warn : th.s1);
+const inBlock = (n: Node, a: number) => a >= n.b.start && a < n.b.end;
+
+/** Strokes the first `len` units of the polyline `pts`. */
+function trace(g: CanvasRenderingContext2D, pts: number[], len: number) {
+  g.beginPath();
+  g.moveTo(pts[0], pts[1]);
+  for (let k = 2; k < pts.length; k += 2) {
+    const dx = pts[k] - pts[k - 2], dy = pts[k + 1] - pts[k - 1], s = Math.hypot(dx, dy);
+    if (len >= s) {
+      g.lineTo(pts[k], pts[k + 1]);
+      len -= s;
+    } else {
+      g.lineTo(pts[k - 2] + (dx * len) / s, pts[k - 1] + (dy * len) / s);
+      break;
+    }
+  }
+  g.stroke();
+}
 
 export class CfgView extends AxCanvas {
   private nodes: Node[] = [];
+  private edges: Edge[] = [];
   private laid = "";
   private pan = { x: 0, y: 0, k: 1 };
   private drag: { x: number; y: number; px: number; py: number } | null = null;
   private glide = 0;
+  /** When the ignition wave started, and how long it runs before the dialect scales it. */
+  private lit0 = 0;
+  private span = 0;
+  private ripple = new Map<number, number>();
+  private rippleEnd = 0;
+  private selId = -1;
+  private hovId = -1;
+  private flowUntil = 0;
+  private flowPos = 0;
+  private flowAt = 0;
+  private amb = 0;
+  private ver = 0;
 
   protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
+    this.listen(hub, "change", () => {
+      this.ver++;
+      this.invalidate();
+    });
     this.addEventListener("reveal", () => this.laid === bin.fn && this.centerOn(false, true));
+    this.whileConnected(() => {
+      const off = ambientLoop(2.4, (p) => {
+        this.amb = p;
+        if (this.edges.some((e) => e.kind === "back")) this.invalidate();
+      }, 20);
+      return () => void off();
+    });
     hub.anchor((id) => {
       if (!this.isConnected || !id.startsWith("ins:")) return null;
       const a = Number(id.slice(4));
-      const n = this.nodes.find((x) => a >= x.b.start && a < x.b.end);
+      const n = this.nodes.find((x) => inBlock(x, a));
       if (!n || fnOf(a)?.name !== this.laid) return null;
       const rc = this.cv.getBoundingClientRect();
       const p = { x: rc.left + this.tx(n.x), y: rc.top + this.ty(n.y + 6) };
@@ -235,13 +451,10 @@ export class CfgView extends AxCanvas {
       const d = this.drag;
       this.drag = null;
       if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 3) {
-        const x = (e.offsetX - this.pan.x) / this.pan.k, y = (e.offsetY - this.pan.y) / this.pan.k;
-        const n = this.nodes.find((q) => x >= q.x - q.w / 2 && x <= q.x + q.w / 2 && y >= q.y && y <= q.y + q.h);
+        const n = this.nodeAt(e.offsetX, e.offsetY);
         if (n) {
-          const f = bin.d!.functions.find((q) => q.name === this.laid)!;
-          const row = Math.floor((y - n.y - 12) / 9.5);
-          const ins = f.insns.filter((i) => i.a >= n.b.start && i.a < n.b.end);
-          select(ins[Math.max(0, Math.min(ins.length - 1, row))]?.a ?? n.b.start, this);
+          const row = Math.floor(((e.offsetY - this.pan.y) / this.pan.k - n.y - 12) / 9.5);
+          select(n.ins[Math.max(0, Math.min(n.ins.length - 1, row))]?.a ?? n.b.start, this);
         }
       }
     });
@@ -253,6 +466,11 @@ export class CfgView extends AxCanvas {
 
   private ty(y: number) {
     return this.pan.y + y * this.pan.k;
+  }
+
+  private nodeAt(px: number, py: number) {
+    const x = (px - this.pan.x) / this.pan.k, y = (py - this.pan.y) / this.pan.k;
+    return this.nodes.find((q) => x >= q.x - q.w / 2 && x <= q.x + q.w / 2 && y >= q.y && y <= q.y + q.h) ?? null;
   }
 
   private layoutFn(f: Fn) {
@@ -284,26 +502,61 @@ export class CfgView extends AxCanvas {
         byLayer[L]?.sort((a, b) => bc(a) - bc(b)).forEach((id, k) => order.set(id, k));
       }
     const W = 170, GX = 24, GY = 30;
+    const bh = (b: Block) => 14 + Math.min(b.n, 8) * 9.5 + (b.n > 8 ? 9 : 0);
     this.nodes = [];
     let y = 0;
     byLayer.forEach((ids) => {
-      const hMax = Math.max(...ids.map((id) => 14 + Math.min(B[id].n, 8) * 9.5 + (B[id].n > 8 ? 9 : 0)));
       const tot = ids.length * W + (ids.length - 1) * GX;
-      ids.forEach((id, k) => this.nodes.push({ b: B[id], x: -tot / 2 + k * (W + GX) + W / 2, y, w: W, h: 14 + Math.min(B[id].n, 8) * 9.5 + (B[id].n > 8 ? 9 : 0), layer: layer[id] }));
-      y += hMax + GY;
+      ids.forEach((id, k) => {
+        const b = B[id];
+        this.nodes.push({ b, x: -tot / 2 + k * (W + GX) + W / 2, y, w: W, h: bh(b), layer: layer[id], ins: f.insns.filter((i) => i.a >= b.start && i.a < b.end), t: 0, blink: -1 });
+      });
+      y += Math.max(...ids.map((id) => bh(B[id]))) + GY;
     });
-    (this as any).back = back;
+    const byId = new Map(this.nodes.map((n) => [n.b.id, n]));
+    this.edges = [];
+    for (const n of this.nodes)
+      for (const [j, kind] of n.b.succ) {
+        const m = byId.get(j)!;
+        const sx = n.x + (kind === "taken" ? 18 : kind === "fall" ? -18 : 0), sy = n.y + n.h;
+        const isBack = back.has(`${n.b.id}:${j}`);
+        const lx = Math.min(n.x, m.x) - n.w / 2 - 16 - n.layer * 2;
+        const pts = isBack ? [sx, sy, sx, sy + 8, lx, sy + 8, lx, m.y - 8, m.x - 20, m.y - 8, m.x - 20, m.y] : [sx, sy, sx, sy + 10, m.x, m.y - 10, m.x, m.y];
+        let len = 0;
+        for (let k = 2; k < pts.length; k += 2) len += Math.hypot(pts[k] - pts[k - 2], pts[k + 1] - pts[k - 1]);
+        this.edges.push({ a: n, b: m, kind: isBack ? "back" : kind, pts, len, t: 0, d: TRACE });
+      }
+    // the edges into a block start tracing 60 ms after their source lights, and the block lights when they finish
+    for (const n of [...this.nodes].sort((p, q) => p.layer - q.layer)) {
+      const into = this.edges.filter((e) => e.b === n && e.kind !== "back");
+      for (const e of into) e.t = e.a.t + 60;
+      n.t = into.length ? Math.max(...into.map((e) => e.t + TRACE)) : 0;
+    }
+    for (const e of this.edges) if (e.kind === "back") e.t = Math.max(e.a.t, e.b.t) + 60;
+    const last = Math.max(1, ...this.nodes.map((n) => n.t), ...this.edges.map((e) => e.t + TRACE));
+    const k = Math.min(1, (IGNITE - FLASH) / last);
+    for (const n of this.nodes) n.t *= k;
+    for (const e of this.edges) {
+      e.t *= k;
+      e.d = Math.max(70, TRACE * k);
+      if (e.kind === "back") e.b.blink = Math.max(e.b.blink, e.t + e.d);
+    }
+    this.span = Math.max(...this.nodes.map((n) => n.t + Math.max(FLASH, 40 + REVEAL)), ...this.edges.map((e) => e.t + e.d), ...this.nodes.map((n) => n.blink + 160));
+    this.lit0 = reducedMotion.matches ? -Infinity : performance.now();
+    if (!reducedMotion.matches) redrawFor(this, this.span * dur() + 32);
+    this.ripple.clear();
+    this.selId = this.hovId = -1;
     this.laid = f.name;
     this.centerOn(true);
   }
 
   /** Pans to the block holding the selected instruction. With `animate`, the pan eases there over a few frames. */
   private centerOn(reset = false, animate = false) {
-    const n = this.nodes.find((q) => bin.ins >= q.b.start && bin.ins < q.b.end) ?? this.nodes[0];
+    const n = this.nodes.find((q) => inBlock(q, bin.ins)) ?? this.nodes[0];
     if (!n) return;
     if (reset) this.pan.k = 0.9;
     const tx = this.w / 2 - n.x * this.pan.k;
-    const ty = Math.min(16, this.h / 3 - n.y * this.pan.k);
+    const ty = Math.min(28, this.h / 3 - n.y * this.pan.k);
     const my = ++this.glide;
     if (!animate || reducedMotion.matches) {
       this.pan.x = tx;
@@ -311,17 +564,55 @@ export class CfgView extends AxCanvas {
       this.invalidate();
       return;
     }
-    const x0 = this.pan.x, y0 = this.pan.y, t0 = performance.now();
-    const dur = 420 * DIALECTS[store.s.dialect].dur;
-    const step = (now: number) => {
-      if (my !== this.glide) return;
-      const u = Math.min(1, (now - t0) / dur), e = 1 - (1 - u) ** 4;
+    const x0 = this.pan.x, y0 = this.pan.y;
+    tween(420, (e) => {
       this.pan.x = x0 + (tx - x0) * e;
       this.pan.y = y0 + (ty - y0) * e;
       this.invalidate();
-      if (u < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+    }, () => my === this.glide);
+  }
+
+  /**
+   * Starts the edge flow when the selected or hovered block changes, and a ripple through the selected block's
+   * ancestors and descendants when the selection moves to another block of the same function.
+   */
+  private track(sel: Node | null, hov: Node | null, now: number) {
+    const s = sel?.b.id ?? -1, h = hov?.b.id ?? -1;
+    if (s === this.selId && h === this.hovId) return;
+    const moved = s !== this.selId && this.selId >= 0;
+    this.selId = s;
+    this.hovId = h;
+    if (reducedMotion.matches) return;
+    this.flowUntil = now + FLOW * dur();
+    redrawFor(this, FLOW * dur() + 32);
+    if (!moved || !sel) return;
+    const dist = new Map<Node, number>([[sel, 0]]);
+    for (const dir of [1, -1]) {
+      let ring = [sel];
+      for (let d = 1; ring.length; d++) {
+        const next: Node[] = [];
+        for (const n of ring)
+          for (const e of this.edges)
+            if (e.kind !== "back" && (dir > 0 ? e.a : e.b) === n) {
+              const m = dir > 0 ? e.b : e.a;
+              if (!dist.has(m)) dist.set(m, d), next.push(m);
+            }
+        ring = next;
+      }
+    }
+    this.ripple.clear();
+    for (const [n, d] of dist) if (d > 0) this.ripple.set(n.b.id, now + (d - 1) * 60 * dur());
+    this.rippleEnd = Math.max(now, ...this.ripple.values()) + FLASH * dur();
+    redrawFor(this, this.rippleEnd - now + 32);
+  }
+
+  private hovered() {
+    if (this.hover && !this.drag) return this.nodeAt(this.hover.x, this.hover.y);
+    if (hub.hover?.startsWith("ins:")) {
+      const a = Number(hub.hover.slice(4));
+      return this.nodes.find((n) => inBlock(n, a)) ?? null;
+    }
+    return null;
   }
 
   protected draw(th: Theme) {
@@ -329,87 +620,146 @@ export class CfgView extends AxCanvas {
     const f = bin.d.functions.find((x) => x.name === bin.fn);
     if (!f) return;
     if (this.laid !== f.name) this.layoutFn(f);
+    const now = performance.now();
+    const tau = (now - this.lit0) / dur();
+    const sel = this.nodes.find((n) => inBlock(n, bin.ins)) ?? null;
+    const hov = this.hovered();
+    this.track(sel, hov, now);
+    const ambient = store.s.live && !reducedMotion.matches;
+    const flowing = now < this.flowUntil;
+    const near = (e: Edge) => e.a === sel || e.b === sel || (hov != null && (e.a === hov || e.b === hov));
+    const moving = (e: Edge) => (flowing && near(e)) || (ambient && e.kind === "back");
+    if (flowing) this.flowPos += Math.min(50, now - this.flowAt) * 0.03 * clamp((this.flowUntil - now) / (250 * dur()));
+    this.flowAt = now;
+    const busy = tau < this.span || now < this.rippleEnd || now < stampEnd;
+    const key = busy ? String(now) : [this.laid, this.pan.x, this.pan.y, this.pan.k, bin.ins, hov?.b.id, this.ver, flowing, ambient, document.fonts?.status].join();
+    this.layer("edges", key, () => this.paintEdges(th, tau, (e) => !moving(e), sel, hov));
+    this.paintEdges(th, tau, moving, sel, hov, (e) => -(flowing && near(e) ? this.flowPos : 0) - (e.kind === "back" ? this.amb * 25 : 0));
+    this.layer("blocks", key, () => this.paintBlocks(th, f, tau, now));
+  }
+
+  private paintEdges(th: Theme, tau: number, pick: (e: Edge) => boolean, sel: Node | null, hov: Node | null, off: (e: Edge) => number = () => 0) {
     const g = this.g;
-    const back: Set<string> = (this as any).back ?? new Set();
     g.save();
     g.translate(this.pan.x, this.pan.y);
     g.scale(this.pan.k, this.pan.k);
-    const byId = new Map(this.nodes.map((n) => [n.b.id, n]));
-    for (const n of this.nodes)
-      for (const [j, kind] of n.b.succ) {
-        const m = byId.get(j)!;
-        const isBack = back.has(`${n.b.id}:${j}`);
-        g.strokeStyle = alpha(kind === "taken" ? th.ok : kind === "fall" ? th.alert : th.s1, 0.7);
-        g.lineWidth = 1 / this.pan.k + 0.3;
+    g.lineWidth = 1 / this.pan.k + 0.3;
+    for (const e of this.edges) {
+      if (!pick(e)) continue;
+      const u = steps(clamp((tau - e.t) / e.d));
+      if (u <= 0) continue;
+      const hot = e.a === sel || e.b === sel || e.a === hov || e.b === hov;
+      g.strokeStyle = g.fillStyle = alpha(edgeInk(th, e.kind), hot ? 1 : e.kind === "back" ? 0.8 : 0.7);
+      g.setLineDash(DASH[e.kind]);
+      g.lineDashOffset = off(e);
+      trace(g, e.pts, u * e.len);
+      g.setLineDash([]);
+      if (u < 1) continue;
+      const [ax, ay] = e.pts.slice(-2);
+      g.beginPath();
+      g.moveTo(ax, ay);
+      g.lineTo(ax - 3, ay - 5);
+      g.lineTo(ax + 3, ay - 5);
+      g.fill();
+      if (e.kind === "back") {
+        const cx = e.pts[4], cy = e.pts[5] - 9;
         g.beginPath();
-        const sx = n.x + (kind === "taken" ? 18 : kind === "fall" ? -18 : 0), sy = n.y + n.h;
-        if (isBack) {
-          const lx = Math.min(n.x, m.x) - n.w / 2 - 16 - n.layer * 2;
-          g.moveTo(sx, sy);
-          g.lineTo(sx, sy + 8);
-          g.lineTo(lx, sy + 8);
-          g.lineTo(lx, m.y - 8);
-          g.lineTo(m.x - 20, m.y - 8);
-          g.lineTo(m.x - 20, m.y);
-          g.strokeStyle = alpha(th.warn, 0.8);
-        } else {
-          const my = sy + 10;
-          g.moveTo(sx, sy);
-          g.lineTo(sx, my);
-          g.lineTo(m.x, m.y - 10);
-          g.lineTo(m.x, m.y);
-        }
+        g.moveTo(cx - 3.5, cy + 3.5);
+        g.lineTo(cx, cy);
+        g.lineTo(cx + 3.5, cy + 3.5);
         g.stroke();
-        g.fillStyle = g.strokeStyle;
-        const ax = isBack ? m.x - 20 : m.x;
-        g.beginPath();
-        g.moveTo(ax, m.y);
-        g.lineTo(ax - 3, m.y - 5);
-        g.lineTo(ax + 3, m.y - 5);
-        g.fill();
       }
+    }
+    g.restore();
+  }
+
+  private paintBlocks(th: Theme, f: Fn, tau: number, now: number) {
+    const g = this.g;
+    g.save();
+    g.translate(this.pan.x, this.pan.y);
+    g.scale(this.pan.k, this.pan.k);
     for (const n of this.nodes) {
-      const ins = f.insns.filter((i) => i.a >= n.b.start && i.a < n.b.end);
-      const sel = bin.ins >= n.b.start && bin.ins < n.b.end;
-      const ev = ins.some((i) => hub.inspect?.evidence.includes(`ins:${i.a}`));
-      const marks = ins.map((i) => hub.mark(`ins:${i.a}`)).filter((m) => m != null);
+      const v = tau - n.t;
+      if (v < 0) continue;
+      const sel = inBlock(n, bin.ins);
+      const ev = n.ins.some((i) => hub.inspect?.evidence.includes(`ins:${i.a}`));
+      let k = 0;
+      const marks = n.ins.flatMap((i) => {
+        const m = hub.mark(`ins:${i.a}`), s = stampAt(`ins:${i.a}`, now);
+        if (!m || s < 0) return [];
+        k = Math.max(k, s);
+        return [m];
+      });
       const top = marks.sort((a, b) => (b.sev === "alert" ? 2 : b.sev === "warn" ? 1 : 0) - (a.sev === "alert" ? 2 : a.sev === "warn" ? 1 : 0))[0];
+      const rt = this.ripple.get(n.b.id);
+      const rip = rt != null && now >= rt ? 0.5 * (1 - steps(clamp((now - rt) / (FLASH * dur())))) : 0;
+      const fl = Math.max(1 - steps(clamp(v / FLASH)), rip);
+      const x0 = n.x - n.w / 2;
       g.fillStyle = alpha(th.panel, 0.95);
-      g.fillRect(n.x - n.w / 2, n.y, n.w, n.h);
-      g.strokeStyle = sel ? th.accent : ev && top ? sevTone(th, top.sev) : top ? alpha(sevTone(th, top.sev), 0.5) : alpha(th.line, 1);
-      g.lineWidth = sel || ev ? 1.5 : 1;
-      g.strokeRect(n.x - n.w / 2 + 0.5, n.y + 0.5, n.w - 1, n.h - 1);
+      g.fillRect(x0, n.y, n.w, n.h);
+      if (fl > 0) {
+        g.fillStyle = alpha(th.accent, 0.25 * fl);
+        g.fillRect(x0, n.y, n.w, n.h);
+      }
+      const blink = n.blink >= 0 && tau >= n.blink && tau < n.blink + 160;
+      g.strokeStyle = blink ? th.warn : sel ? th.accent : fl > 0 ? alpha(th.accent, 0.3 + 0.7 * fl) : ev && top ? sevTone(th, top.sev) : top ? alpha(sevTone(th, top.sev), 0.5) : alpha(th.line, 1);
+      g.lineWidth = (sel || ev ? 1.5 : 1) + 0.5 * fl;
+      g.strokeRect(x0 + 0.5, n.y + 0.5, n.w - 1, n.h - 1);
       g.fillStyle = alpha(sel ? th.accent : th.band, sel ? 0.25 : 0.8);
-      g.fillRect(n.x - n.w / 2 + 1, n.y + 1, n.w - 2, 10);
-      this.label(`BLK ${n.b.id}  ${hx(n.b.start, 4).slice(-4)}`, n.x - n.w / 2 + 4, n.y + 6, alpha(th.text, 0.7), 7);
+      g.fillRect(x0 + 1, n.y + 1, n.w - 2, 10);
+      const rv = steps(clamp((v - 40) / REVEAL));
+      if (rv <= 0) continue;
+      g.save();
+      g.beginPath();
+      g.rect(x0, n.y, Math.ceil((rv * n.w) / 8) * 8, n.h + 1);
+      g.clip();
+      this.label(`BLK ${n.b.id}  ${hx(n.b.start, 4).slice(-4)}`, x0 + 4, n.y + 6, alpha(th.text, 0.7), 7);
       this.label(`${n.b.n}`, n.x + n.w / 2 - 4, n.y + 6, alpha(th.text, 0.45), 7, "right");
-      ins.slice(0, 8).forEach((i, k) => {
+      n.ins.slice(0, 8).forEach((i, k) => {
         const y = n.y + 17 + k * 9.5;
         if (i.a === bin.ins) {
           g.fillStyle = alpha(th.accent, 0.2);
-          g.fillRect(n.x - n.w / 2 + 1, y - 4.5, n.w - 2, 9.5);
+          g.fillRect(x0 + 1, y - 4.5, n.w - 2, 9.5);
         }
-        this.label(i.m, n.x - n.w / 2 + 4, y, /^(b|cb|tb|ret)/.test(i.m) ? th.s4 : th.s1, 7.5);
+        this.label(i.m, x0 + 4, y, /^(b|cb|tb|ret)/.test(i.m) ? th.s4 : th.s1, 7.5);
         g.save();
         g.beginPath();
-        g.rect(n.x - n.w / 2, y - 5, n.w - 3, 10);
+        g.rect(x0, y - 5, n.w - 3, 10);
         g.clip();
-        this.label(i.ref && !i.ref.startsWith("_") ? `"${i.ref.slice(0, 18)}"` : i.ref ?? i.o, n.x - n.w / 2 + 32, y, i.ref ? th.s2 : alpha(th.text, 0.75), 7.5);
+        this.label(i.ref && !i.ref.startsWith("_") ? `"${i.ref.slice(0, 18)}"` : i.ref ?? i.o, x0 + 32, y, i.ref ? th.s2 : alpha(th.text, 0.75), 7.5);
         g.restore();
       });
-      if (n.b.n > 8) this.label(`+${n.b.n - 8}`, n.x - n.w / 2 + 4, n.y + n.h - 5, alpha(th.text, 0.4), 7);
+      if (n.b.n > 8) this.label(`+${n.b.n - 8}`, x0 + 4, n.y + n.h - 5, alpha(th.text, 0.4), 7);
+      g.restore();
       const tags = [...new Set(marks.flatMap((m) => m.notes))];
-      if (top && tags.length) noteTag(g, th, tags.slice(0, 2).join(" ") + (tags.length > 2 ? ` +${tags.length - 2}` : ""), n.x + n.w / 2, n.y - 6, top.sev, "right", ev);
+      if (top && tags.length) stampTag(g, th, tags.slice(0, 2).join(" ") + (tags.length > 2 ? ` +${tags.length - 2}` : ""), n.x + n.w / 2, n.y - 6, top.sev, "right", ev, k);
     }
     g.restore();
-    this.label(`${f.name}  ${f.blocks.length} BLOCKS · ${f.blocks.reduce((a, b) => a + b.succ.length, 0)} EDGES · ${back.size} BACK`, 4, 6, alpha(th.text, 0.5), 7.5);
-    const legend: [string, string][] = [["TAKEN", th.ok], ["FALL", th.alert], ["JUMP", th.s1], ["LOOP", th.warn]];
+    const nBack = this.edges.filter((e) => e.kind === "back").length;
+    const head = `${f.name}  ${f.blocks.length} BLOCKS · ${this.edges.length} EDGES · ${nBack} BACK`;
+    this.font(7.5);
+    g.fillStyle = th.panel;
+    g.fillRect(0, 0, g.measureText(head).width + 8, 12);
+    this.label(head, 4, 6, alpha(th.text, 0.5), 7.5);
+    const legend: [string, string][] = [["TAKEN", "taken"], ["FALL", "fall"], ["JUMP", "jump"], ["LOOP", "back"]];
     let lx = this.w - 4;
-    for (const [t, c] of legend.reverse()) {
+    this.font(7);
+    g.fillStyle = th.panel;
+    g.fillRect(this.w - legend.reduce((a, [t]) => a + g.measureText(t).width + 30, 8), 0, this.w, 12);
+    for (const [t, kind] of legend.reverse()) {
+      lx -= g.measureText(t).width;
+      this.label(t, lx, 6, edgeInk(th, kind), 7);
+      lx -= 20;
+      g.strokeStyle = edgeInk(th, kind);
+      g.lineWidth = 1.3;
+      g.setLineDash(DASH[kind]);
+      g.beginPath();
+      g.moveTo(lx, 6.5);
+      g.lineTo(lx + 14, 6.5);
+      g.stroke();
+      g.setLineDash([]);
+      lx -= 10;
       this.font(7);
-      lx -= this.g.measureText(t).width;
-      this.label(t, lx, 6, c, 7);
-      lx -= 14;
     }
   }
 }
@@ -417,6 +767,11 @@ export class CfgView extends AxCanvas {
 /* hex ------------------------------------------------------------------------------------------------------- */
 
 export class HexView extends AxCanvas {
+  private shown = 0;
+  private goal = -1;
+  private sec = "";
+  private glide = 0;
+
   protected setup() {
     this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
@@ -427,7 +782,7 @@ export class HexView extends AxCanvas {
       const off = a - sec.base;
       const rc = this.cv.getBoundingClientRect();
       const cw = Math.max(13, Math.min(19, (this.w - 70 - 16 * 6 - 12) / 16));
-      const p = { x: rc.left + 76 + (off % 16) * cw, y: rc.top + 14 + Math.floor(off / 16) * ROW + ROW / 2 - this.scrollRows() * ROW };
+      const p = { x: rc.left + 76 + (off % 16) * cw, y: rc.top + 14 + Math.floor(off / 16) * ROW + ROW / 2 - this.shown * ROW };
       return within(this, p) ? p : null;
     });
   }
@@ -450,6 +805,24 @@ export class HexView extends AxCanvas {
     return Math.max(0, row - Math.floor(rows / 2));
   }
 
+  /** The first row in view, gliding toward the row that centers the focus, and jumping when the section changes. */
+  private rowTop(key: string) {
+    const to = this.scrollRows();
+    if (key !== this.sec || reducedMotion.matches) {
+      this.sec = key;
+      this.goal = this.shown = to;
+      this.glide++;
+    } else if (to !== this.goal) {
+      const from = this.shown, my = ++this.glide;
+      this.goal = to;
+      tween(300, (e) => {
+        this.shown = from + (to - from) * e;
+        this.invalidate();
+      }, () => my === this.glide);
+    }
+    return this.shown;
+  }
+
   protected draw(th: Theme) {
     if (!bin.d) return;
     const s = this.section();
@@ -457,16 +830,21 @@ export class HexView extends AxCanvas {
     const g = this.g;
     this.label(s.key.split("@")[0], 0, 5, th.s2, 7.5);
     this.label(`${fmt(s.bytes.trim().length / 2)} B`, this.w - 2, 5, alpha(th.text, 0.45), 7.5, "right");
-    const rows = Math.floor((this.h - 16) / ROW);
-    const top = this.scrollRows();
+    const shown = this.rowTop(s.key);
+    const top = Math.floor(shown), dy = (shown - top) * ROW;
+    const rows = Math.floor((this.h - 16) / ROW) + 1;
     const cw = Math.max(13, Math.min(19, (this.w - 70 - 16 * 6 - 12) / 16));
     const ax0 = 70 + 16 * cw + 10;
     const ins = insAt(bin.ins);
     const strHover = hub.hover?.startsWith("str:") ? bin.d.strings.find((x) => x.addr === Number(hub.hover!.slice(4))) : null;
+    g.save();
+    g.beginPath();
+    g.rect(0, 10, this.w, this.h - 10);
+    g.clip();
     for (let r = 0; r < rows; r++) {
       const off = (top + r) * 16;
       if (off * 2 >= s.bytes.length) break;
-      const y = 14 + r * ROW + ROW / 2;
+      const y = 14 + r * ROW + ROW / 2 - dy;
       this.label(hx(s.base + off), 0, y, alpha(th.text, 0.35), 7.5);
       for (let c = 0; c < 16; c++) {
         const byte = s.bytes.slice((off + c) * 2, (off + c) * 2 + 2);
@@ -485,6 +863,7 @@ export class HexView extends AxCanvas {
         this.label(ch, ax0 + c * 6, y, v >= 0x20 && v < 0x7f ? alpha(th.text, 0.8) : alpha(th.text, 0.25), 8);
       }
     }
+    g.restore();
   }
 }
 
@@ -682,6 +1061,28 @@ function binJobs(): Job[] {
   return jobs;
 }
 
+/* source ----------------------------------------------------------------------------------------------------- */
+
+const C_KW = new Set(["if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "return", "static", "const", "struct", "enum", "sizeof", "typedef", "extern", "inline", "__attribute__"]);
+const C_TY = /^(?:u?int(?:8|16|32|64)_t|size_t|char|int|long|short|void|float|double|unsigned|signed)$/;
+const C_LEX = /(#\s*[a-z]+)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|<[\w./]+\.h>)|\b(0x[0-9a-fA-F]+u?|\d+u?)\b|([A-Za-z_]\w*)|(\/\/.*)/g;
+
+/** Paints a line of C into `out` as text with spans for keywords, types, literals, numbers and comments. */
+function lexC(line: string, out: HTMLElement) {
+  let at = 0, prev = "";
+  for (const m of line.matchAll(C_LEX)) {
+    const w = m[4];
+    const cls = m[1] ? "re-k" : m[2] ? "re-s" : m[3] ? "re-d" : m[5] ? "re-c" : C_KW.has(w) ? "re-k" : C_TY.test(w) || prev === "struct" || prev === "enum" ? "re-y" : "";
+    if (w) prev = w;
+    if (!cls) continue;
+    if (m.index! > at) out.append(line.slice(at, m.index));
+    out.append(el("span", cls, m[0]));
+    at = m.index! + m[0].length;
+  }
+  if (at < line.length) out.append(line.slice(at));
+  if (!line) out.append(" ");
+}
+
 /* page ------------------------------------------------------------------------------------------------------- */
 
 export async function loadBinary() {
@@ -774,19 +1175,43 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     });
     imps.append(r);
   }
-  const src = stage.querySelector("#re-src")!;
+
+  // each source line shows its first instruction's address, a bar with one cell per instruction, and the notes
+  // of the findings that cite those instructions
+  const src = stage.querySelector<HTMLElement>("#re-src")!;
+  const byLine = new Map<number, Ins[]>();
+  for (const f of d.functions) for (const i of f.insns) if (i.l) byLine.set(i.l, [...(byLine.get(i.l) ?? []), i]);
+  const tags = new Map<number, HTMLElement>();
   d.source.split("\n").forEach((line, i) => {
+    const l = i + 1, ins = byLine.get(l);
     const r = el("div", "re-src__l");
-    r.dataset.l = String(i + 1);
-    r.append(el("span", "re-src__n", String(i + 1)), el("span", "re-src__t", line || " "));
-    r.addEventListener("pointerenter", () => hub.setHover(`line:${i + 1}`));
+    r.dataset.l = String(l);
+    const code = el("span", "re-src__t");
+    lexC(line, code);
+    const bar = el("span", "re-src__c");
+    const tag = el("span", "re-src__g");
+    if (ins) {
+      bar.style.setProperty("--n", String(ins.length));
+      bar.title = `${ins.length} instruction${ins.length === 1 ? "" : "s"}`;
+      tags.set(l, tag);
+    }
+    r.append(el("span", "re-src__n", String(l)), el("span", "re-src__a", ins ? hx(Math.min(...ins.map((x) => x.a))).slice(-4) : ""), bar, code, tag);
+    r.addEventListener("pointerenter", () => hub.setHover(`line:${l}`));
     r.addEventListener("pointerleave", () => hub.setHover(null));
-    r.addEventListener("click", () => {
-      const ins = d.functions.flatMap((f) => f.insns).find((x) => x.l === i + 1);
-      if (ins) select(ins.a);
-    });
+    r.addEventListener("click", () => ins && select(ins[0].a));
     src.append(r);
   });
+  const tagLines = () => {
+    for (const [l, tag] of tags) {
+      const marks = byLine.get(l)!.map((i) => hub.mark(`ins:${i.a}`)).filter((m) => m != null);
+      const notes = [...new Set(marks.flatMap((m) => m.notes))];
+      tag.textContent = notes.join(" ");
+      const sev = marks.find((m) => m.sev === "alert")?.sev ?? marks.find((m) => m.sev === "warn")?.sev ?? marks[0]?.sev;
+      if (notes.length && sev) tag.dataset.sev = sev;
+      else delete tag.dataset.sev;
+    }
+  };
+
   const sync = () => {
     const ins = insAt(bin.ins);
     for (const r of src.querySelectorAll<HTMLElement>(".re-src__l")) {
@@ -804,16 +1229,30 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
       else delete n.dataset.note;
     }
   };
+  let srcGlide = 0;
+  src.addEventListener("wheel", () => srcGlide++, { passive: true, signal: hub.signal });
   document.addEventListener("re-sel", () => {
     sync();
     const ins = insAt(bin.ins);
     const r = ins?.l ? src.querySelector<HTMLElement>(`[data-l="${ins.l}"]`) : null;
-    if (r) {
-      const c = src.getBoundingClientRect(), b = r.getBoundingClientRect();
-      if (b.top < c.top || b.bottom > c.bottom) src.scrollTop += b.top - c.top - c.height / 3;
-    }
+    if (!r) return;
+    const c = src.getBoundingClientRect(), b = r.getBoundingClientRect();
+    if (b.top >= c.top && b.bottom <= c.bottom) return;
+    const from = src.scrollTop, to = from + b.top - c.top - c.height / 3, my = ++srcGlide;
+    tween(320, (e) => (src.scrollTop = from + (to - from) * e), () => my === srcGlide);
   }, { signal: hub.signal });
   hub.addEventListener("change", sync, { signal: hub.signal });
+
+  stamps.clear();
+  stampNext = performance.now() + 500 * dur();
+  stampEnd = 0;
+  const views = [...stage.querySelectorAll<AxCanvas>("re-list, re-cfg")];
+  hub.addEventListener("finding", (e) => {
+    stampFinding((e as CustomEvent<Finding>).detail, views);
+    tagLines();
+  }, { signal: hub.signal });
+  hub.addEventListener("findings-reset", tagLines, { signal: hub.signal });
+
   hub.anchor((id) => {
     if (id.startsWith("fn:") || id.startsWith("str:") || id.startsWith("ref:")) {
       const r = stage.querySelector<HTMLElement>(`.re-row[data-id="${id}"]`);
