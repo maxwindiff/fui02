@@ -70,11 +70,17 @@ function animate(ms: number) {
 const flight = { from: 0, to: 0, t0: -1e9, ms: 0, on: false };
 const GHOST = 70;
 
-/** Moves the playhead to frame `f` in a flight that lasts longer the farther it goes, at most 600 ms. */
-function flyTo(f: number, ms?: number) {
-  const n = E().frames.length;
-  f = Math.max(0, Math.min(n - 1, Math.round(f)));
-  if (reducedMotion.matches) {
+/** How far the playhead flies, in seconds of replay time. A seek farther than this jumps. */
+const NEAR = 5;
+const near = (f: number) => Math.abs(f - sim.pos) * D().dt <= NEAR;
+
+/**
+ * Moves the playhead to frame `f`. Within NEAR seconds of replay time it flies there in 180 to 300 ms, longer the
+ * farther it goes. Farther away, a flight would race through unrelated motion, so the playhead jumps instead.
+ */
+function flyTo(f: number) {
+  f = Math.max(0, Math.min(E().frames.length - 1, Math.round(f)));
+  if (reducedMotion.matches || !near(f) || f === sim.f) {
     flight.on = false;
     seek(f);
     return refresh();
@@ -82,7 +88,7 @@ function flyTo(f: number, ms?: number) {
   flight.from = sim.pos;
   flight.to = f;
   flight.t0 = performance.now();
-  flight.ms = ms ?? Math.min(600, 240 + (600 * Math.abs(f - sim.pos)) / n);
+  flight.ms = 180 + (120 * Math.abs(f - sim.pos) * D().dt) / NEAR;
   flight.on = true;
   animate(flight.ms * dur() + 2 * GHOST + 40);
 }
@@ -98,7 +104,8 @@ function ghosts(now: number): [number, number][] {
 /**
  * Opening a finding locks the views onto its evidence. The camera eases toward the evidence while a reticle closes on
  * it. Then the playhead flies to a second before the pass, the pass replays once at 1x, and the replay holds on its
- * last frame. The stages run 0 camera, 1 playhead flight, 2 replay, 3 hold.
+ * last frame. When the pass lies far from the playhead, the playhead jumps to it before the camera moves. The stages
+ * run 0 camera, 1 playhead flight, 2 replay, 3 hold.
  */
 interface Lock { id: string; ep: number; f0: number; f1: number; aim: "rock" | "truck" | "tip"; tip: number; t0: number; stage: 0 | 1 | 2 | 3; go: number }
 let lock: Lock | null = null;
@@ -116,14 +123,15 @@ function advance(now: number) {
     lock.stage = 1;
     flyTo(store.s.live ? lock.f0 : lock.f1);
   }
-  if (!flight.on) return;
-  if (lin(now, flight.t0, flight.ms) < 1) {
-    sim.pos = flown(now);
-    sim.f = Math.round(sim.pos);
-    return;
+  if (flight.on) {
+    if (lin(now, flight.t0, flight.ms) < 1) {
+      sim.pos = flown(now);
+      sim.f = Math.round(sim.pos);
+      return;
+    }
+    flight.on = false;
+    seek(flight.to);
   }
-  flight.on = false;
-  seek(flight.to);
   if (lock?.stage === 1) {
     lock.stage = store.s.live ? 2 : 3;
     lock.go = now + HOLD * dur();
@@ -1642,22 +1650,26 @@ function buildArt() {
 const isCur = (ei: number, k: number) => ei === sim.ep && k === F().pass;
 
 /**
- * Wraps a painter so that it draws in fixed units: 150 by 54 for the diagram of an opened finding, 26 by 14 for the
- * glyph on its row, scaled to the element.
+ * Wraps a painter so that it draws in fixed units: 150 by 54 for the diagram of an opened finding, 96 by 22 for the
+ * glyph on its row, scaled to the element. The glyph also writes the finding's location, such as its trucks, since
+ * the row has no text column for it.
  */
-function painter(fn: (g: CanvasRenderingContext2D, big: boolean, k: number, th: Theme) => void): ArtPainter {
-  return (g, w, h, k) => {
-    const big = h > 30;
+function painter(fn: (g: CanvasRenderingContext2D, big: boolean, k: number, th: Theme, f: Finding) => void): ArtPainter {
+  return (g, w, h, k, f) => {
+    const th = theme(), big = h / th.scale > 40;
     g.save();
-    g.scale(w / (big ? 150 : 26), h / (big ? 54 : 14));
+    g.scale(w / (big ? 150 : 96), h / (big ? 54 : 22));
     g.lineWidth = 1;
     try {
-      fn(g, big, k, theme());
+      fn(g, big, k, th, f);
     } finally {
       g.restore();
     }
   };
 }
+
+/** Writes a glyph's location label at the size of the row's text. Labels show at once, while the marks play. */
+const where = (g: CanvasRenderingContext2D, th: Theme, s: string, x: number, y: number, c: string) => txt(g, th, s.toUpperCase(), x, y, c, 8);
 
 function txt(g: CanvasRenderingContext2D, th: Theme, s: string, x: number, y: number, c: string, px = 7.5, align: CanvasTextAlign = "left", weight = 500) {
   g.font = `${weight} ${px}px ${th.mono}`;
@@ -1679,7 +1691,7 @@ function stroke(g: CanvasRenderingContext2D, c: string, w: number, pts: number[]
 function simArt(): Record<string, ArtPainter> {
   return {
     // the dig face from above: the hard patch, a point per pass, and stall ticks where the cylinders hit relief
-    rock: painter((g, big, k, th) => {
+    rock: painter((g, big, k, th, f) => {
       const A = artData(), [rx, ry, rr] = D().rock;
       const hardC = mean(A.all.filter((x) => x.p.hard > 0.3).map((x) => x.p.cycle)), softC = mean(A.all.filter((x) => x.p.hard <= 0.3 && x.p.swing < 100).map((x) => x.p.cycle));
       const u0 = out3(seg(k, 0, 0.35)), ub = out3(seg(k, 0.45, 0.95));
@@ -1692,12 +1704,15 @@ function simArt(): Record<string, ArtPainter> {
         g.setLineDash([]);
       };
       if (!big) {
-        disc(6.5, 7, 4.5);
-        [-0.6, 0.7, 2.1].forEach((a, i) => k > 0.4 + i * 0.15 && stroke(g, th.alert, 1.2, [6.5 + Math.cos(a) * 4.5, 7 + Math.sin(a) * 4.5, 6.5 + Math.cos(a) * 7, 7 + Math.sin(a) * 7]));
+        // the patch with its stall ticks, cycles in soil and in hard ground as bars, and the trucks loaded meanwhile
+        disc(10, 11, 6.5);
+        [-0.6, 0.7, 2.1].forEach((a, i) => k > 0.4 + i * 0.15 && stroke(g, th.alert, 1.2, [10 + Math.cos(a) * 6.5, 11 + Math.sin(a) * 6.5, 10 + Math.cos(a) * 10, 11 + Math.sin(a) * 10]));
         g.fillStyle = alpha(th.text, 0.5);
-        g.fillRect(15, 3.5, 9 * (softC / hardC) * ub, 2);
+        g.fillRect(22, 6, 22 * (softC / hardC) * ub, 2.5);
         g.fillStyle = th.alert;
-        g.fillRect(15, 8.5, 9 * ub, 2);
+        g.fillRect(22, 13.5, 22 * ub, 2.5);
+        const ids = (f.where ?? "").split(" ");
+        ids.slice(0, 2).forEach((id, i) => where(g, th, i && ids.length > 2 ? `${id} +${ids.length - 2}` : id, 52, ids.length > 1 ? 6.5 + i * 9 : 11, th.alert));
         return;
       }
       // the map spans the patch and a ring of soil around it, so only the passes that dug near it show
@@ -1724,16 +1739,15 @@ function simArt(): Record<string, ArtPainter> {
         const dx = p.tip![0] - rx, dy = p.tip![1] - ry, l = Math.hypot(dx, dy) || 1;
         stroke(g, th.alert, 1.2, [x + (dx / l) * 2.5, y - (dy / l) * 2.5, x + (dx / l) * 6.5, y - (dy / l) * 6.5]);
       });
-      if (k < 0.85) return;
       txt(g, th, `${A.relief.size} PASSES STALLED`, 66, 10, th.alert);
       txt(g, th, "AT RELIEF", 66, 21, alpha(th.alert, 0.7));
       txt(g, th, "8× HARDNESS", 66, 38, alpha(th.text, 0.5));
     }),
 
     // the swing wedge: dig heading, the median truck's heading, and this truck's wider one
-    spot: painter((g, big, k, th) => {
+    spot: painter((g, big, k, th, f) => {
       const A = artData(), e = sim.trucks[A.far], sw = A.sw[A.far], med = A.medSw;
-      const [cx, cy, R] = big ? [30, 50, 44] : [3, 13, 11.5];
+      const [cx, cy, R] = big ? [30, 50, 44] : [16, 20, 18];
       const P = (a: number, r: number) => [cx + r * Math.cos((a * Math.PI) / 180), cy - r * Math.sin((a * Math.PI) / 180)];
       const u1 = out3(seg(k, 0, 0.3)), u2 = out3(seg(k, 0.3, 0.8));
       const ray = (a: number, c: string, w: number, dash: number[] = []) => {
@@ -1752,14 +1766,14 @@ function simArt(): Record<string, ArtPainter> {
       ray(0, alpha(th.text, 0.7), 1);
       ray(med, alpha(th.text, 0.55), 1, [2, 2]);
       ray(sw, th.warn, big ? 1.3 : 1);
-      if (!big) return;
+      // the truck's id sits beside the tips of the median and wide rays
+      if (!big) return where(g, th, f.where ?? "", 21, 6, th.warn);
       if (k > 0.7)
         for (const p of e.passes) {
           const cur = isCur(A.far, p.k);
           stroke(g, cur ? th.text : alpha(th.warn, 0.6), cur ? 1.6 : 1, [...P(p.swing, cur ? R - 10 : R + 2), ...P(p.swing, R + (cur ? 7 : 5))]);
         }
-      if (k > 0.3) txt(g, th, "DIG", cx + R, cy - 4, alpha(th.text, 0.55), 7.5, "right");
-      if (k < 0.8) return;
+      txt(g, th, "DIG", cx + R, cy - 4, alpha(th.text, 0.55), 7.5, "right");
       txt(g, th, `+${Math.round(sw - med)}°`, 98, 11, th.warn, 10, "left", 600);
       txt(g, th, `MEDIAN ${med.toFixed(0)}°`, 98, 27, alpha(th.text, 0.55));
       txt(g, th, `${e.id} ${sw.toFixed(0)}°`, 98, 37, th.warn);
@@ -1767,9 +1781,9 @@ function simArt(): Record<string, ArtPainter> {
     }),
 
     // the exchange: from the last truck out to the late truck spotted, the gap past the median hatched
-    wait: painter((g, big, k, th) => {
+    wait: painter((g, big, k, th, f) => {
       const A = artData(), T = Math.max(...A.arrive) * 1.12, late = A.arrive[A.late], med = A.medArrive;
-      const [x0, x1, by] = big ? [8, 142, 32] : [2, 24, 10];
+      const [x0, x1, by] = big ? [8, 142, 32] : [2, 68, 15];
       const X = (t: number) => x0 + (t / T) * (x1 - x0);
       const u0 = out3(seg(k, 0, 0.25)), u1 = out3(seg(k, 0.2, 0.65)), u2 = out3(seg(k, 0.4, 0.9));
       const gh = big ? 6 : 4;
@@ -1781,7 +1795,8 @@ function simArt(): Record<string, ArtPainter> {
       if (!big) {
         stroke(g, alpha(th.text, 0.8), 1, [X(med), by - 6, X(med), by + 2]);
         if (k > 0.6) stroke(g, th.warn, 1.3, [X(late), by - 8, X(late), by + 3]);
-        return;
+        const ids = (f.where ?? "").split(" ");
+        return where(g, th, ids.length > 1 ? `${ids[0]} +${ids.length - 1}` : ids[0], X(late) + 3, by - 3, th.warn);
       }
       if (k > 0.15)
         A.arrive.forEach((t, i) => {
@@ -1790,11 +1805,9 @@ function simArt(): Record<string, ArtPainter> {
         });
       stroke(g, alpha(th.text, 0.85), 1, [X(med), by - 10, X(med), by + 4]);
       txt(g, th, `MEDIAN ${med.toFixed(0)} S`, X(med) - 2, by + 12, alpha(th.text, 0.6), 7.5);
-      if (k > 0.6) {
-        stroke(g, th.warn, 1.4, [X(late), by - 12, X(late), by + 6]);
-        txt(g, th, `${sim.trucks[A.late].id} ${late.toFixed(0)} S`, X(late) + 3, by - 15, th.warn, 7.5, "right");
-      }
-      if (k >= 1) txt(g, th, `+${(late - med).toFixed(0)} S`, X(late) - 14, by + 12, th.warn, 7.5, "right", 600);
+      if (k > 0.6) stroke(g, th.warn, 1.4, [X(late), by - 12, X(late), by + 6]);
+      txt(g, th, `${sim.trucks[A.late].id} ${late.toFixed(0)} S`, X(late) + 3, by - 15, th.warn, 7.5, "right");
+      txt(g, th, `+${(late - med).toFixed(0)} S`, X(late) - 14, by + 12, th.warn, 7.5, "right", 600);
       // the late truck slides into its spot along the bar
       const tx = x0 + (X(late) - 11 - x0) * u2;
       g.strokeStyle = th.warn;
@@ -1808,9 +1821,9 @@ function simArt(): Record<string, ArtPainter> {
     }),
 
     // each truck's payload as a column with a fill tick at each dump, against the rated line and the 92 to 105 % band
-    payload: painter((g, big, k, th) => {
+    payload: painter((g, big, k, th, f) => {
       const d = D(), rated = d.truck.rated, top = 46, fr = F();
-      const [cx0, step, base, hh] = big ? [8, 8, 50, 46] : [2.5, 2.3, 13.5, 12.5];
+      const [cx0, step, base, hh] = big ? [8, 8, 50, 46] : [4, 4, 20, 18];
       const Y = (v: number) => base - (v / top) * hh;
       const xr = cx0 + step * (sim.trucks.length - 1);
       g.fillStyle = alpha(th.text, 0.16);
@@ -1835,18 +1848,18 @@ function simArt(): Record<string, ArtPainter> {
         }
         if (cur) stroke(g, th.text, 1, [x - 3, base + 2.5, x + 3, base + 2.5]);
       });
-      if (!big || k < 0.8) return;
       const off = sim.trucks.filter((t) => t.payload / rated < 0.92 || t.payload / rated > 1.05).length;
+      if (!big) return where(g, th, f.where ?? "", 52, 11, off ? th.warn : alpha(th.text, 0.6));
       txt(g, th, `${rated} T RATED`, 94, 9, alpha(th.text, 0.6));
       txt(g, th, "92 TO 105 %", 94, 20, alpha(th.text, 0.45));
       txt(g, th, `${off} OFF`, 94, 31, off ? th.warn : alpha(th.text, 0.45));
     }),
 
     // a heaped bucket with material falling past the lip, and one tick per spilling pass sized by its volume
-    spill: painter((g, big, k, th) => {
+    spill: painter((g, big, k, th, f) => {
       const A = artData(), sp = A.all.filter((x) => x.p.spill > 0.05);
       const u0 = seg(k, 0, 0.3), u1 = seg(k, 0.2, 0.45);
-      const [s, ox, oy, gy] = big ? [1, 0, 0, 49] : [0.32, 0.5, 0.5, 13];
+      const [s, ox, oy, gy] = big ? [1, 0, 0, 49] : [0.42, 1, 1, 20];
       g.save();
       g.translate(ox, oy);
       g.scale(s, s);
@@ -1878,29 +1891,36 @@ function simArt(): Record<string, ArtPainter> {
           const x = lx + u * dx, y = ly + (gy - ly) * u * u, z = u >= 1 ? 1.2 : 1.6;
           g.fillRect(x - z / 2, y - z / 2, z, z);
         }
-      if (!big) return;
+      if (!big) {
+        // a tick per spilling pass, then the count
+        sp.forEach((x, i) => {
+          if (k < 0.6 + (0.3 * i) / sp.length) return;
+          const tx = 26 + (i * 20) / Math.max(1, sp.length - 1);
+          stroke(g, alpha(th.warn, 0.85), 1, [tx, 20, tx, 20 - 2 - (x.p.spill / 0.14) * 7]);
+        });
+        return where(g, th, f.where ?? "", 52, 11, alpha(th.text, 0.6));
+      }
       stroke(g, alpha(th.text, 0.3), 1, [40, 50.5, 146, 50.5]);
       sp.forEach((x, i) => {
         if (k < 0.6 + (0.3 * i) / sp.length) return;
         const tx = 72 + (i * 72) / sp.length, h = 3 + (x.p.spill / 0.14) * 10, cur = isCur(x.ei, x.p.k);
         stroke(g, cur ? th.text : alpha(th.warn, 0.8), cur ? 1.8 : 1.2, [tx, 50, tx, 50 - h]);
       });
-      if (k < 0.8) return;
       txt(g, th, "M³ SPILLED PER PASS", 146, 9, alpha(th.text, 0.55), 7.5, "right");
       txt(g, th, `MOST ${Math.max(...sp.map((x) => x.p.spill)).toFixed(2)}`, 146, 20, th.warn, 7.5, "right");
     }),
 
     // every pass's cycle time as a tick, stacked where they bunch, with the median
-    rate: painter((g, big, k, th) => {
+    rate: painter((g, big, k, th, f) => {
       const A = artData(), cs = A.all.map((x) => x.p.cycle), med = median(cs);
       const lo = Math.floor(Math.min(...cs)), hi = Math.ceil(Math.max(...cs));
-      const [x0, x1, by] = big ? [8, 142, 44] : [2, 24, 12];
+      const [x0, x1, by] = big ? [8, 142, 44] : [2, 44, 18];
       const X = (c: number) => x0 + ((c - lo) / (hi - lo)) * (x1 - x0);
       const shown = Math.floor(cs.length * out3(seg(k, 0, 0.7)));
       if (!big) {
-        for (let i = 0; i < Math.min(shown, cs.length); i += 6) stroke(g, alpha(th.text, 0.55), 1, [X(cs[i]), by - 5, X(cs[i]), by]);
-        if (k > 0.8) stroke(g, th.accent, 1.4, [X(med), by - 10, X(med), by + 1]);
-        return;
+        for (let i = 0; i < shown; i++) stroke(g, alpha(th.text, 0.3), 1, [X(cs[i]), by - 8, X(cs[i]), by]);
+        if (k > 0.8) stroke(g, th.accent, 1.4, [X(med), by - 15, X(med), by + 2]);
+        return where(g, th, f.where ?? "", 52, 11, alpha(th.text, 0.6));
       }
       // overlapping ticks build up where cycles bunch
       stroke(g, alpha(th.text, 0.3), 1, [x0, by + 0.5, x1, by + 0.5]);
@@ -1911,9 +1931,9 @@ function simArt(): Record<string, ArtPainter> {
       });
       txt(g, th, `${lo} S`, x0, by + 6, alpha(th.text, 0.45), 7.5);
       txt(g, th, `${hi} S`, x1, by + 6, alpha(th.text, 0.45), 7.5, "right");
+      txt(g, th, `MEDIAN ${med.toFixed(1)} S`, X(med) - 3, 14, th.accent, 7.5, "right");
       if (k < 0.8) return;
       stroke(g, th.accent, 1.2, [X(med), 12, X(med), by + 2]);
-      txt(g, th, `MEDIAN ${med.toFixed(1)} S`, X(med) - 3, 14, th.accent, 7.5, "right");
     }),
   };
 }
@@ -2105,10 +2125,12 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
     animate(INK + 100);
     const plan = lockPlan(f);
     if (!plan) return;
-    if (plan.ep !== sim.ep) {
+    // evidence in another episode or far from the playhead comes up at once, so the camera turns onto it
+    const at0 = store.s.live ? plan.f0 : plan.f1;
+    if (plan.ep !== sim.ep || !near(at0)) {
       sim.ep = plan.ep;
       flight.on = false;
-      seek(Math.min(sim.pos, E().frames.length - 1));
+      seek(at0);
     }
     sim.playing = false;
     lock = { id: f.id, ...plan, t0: performance.now(), stage: 0, go: 0 };

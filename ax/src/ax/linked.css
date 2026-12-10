@@ -64,9 +64,9 @@ ax-issues { display: flex; flex-direction: column; min-height: 0; flex: 1; outli
 .ax-issues__rule .ax-issues__k, .ax-issues__rule .ax-issues__v { color: var(--ax-t22); }
 
 /* finding diagrams, drawn by the painters an app registers on ax-issues */
-.ax-issues__line.has-art { grid-template-columns: 9px minmax(0, 1fr) auto calc(26px * var(--ax-scale)) minmax(0, max-content); }
+.ax-issues__line.has-art { grid-template-columns: 9px minmax(0, 1fr) auto calc(96px * var(--ax-scale)); height: calc(28px * var(--ax-scale)); }
 .ax-issues__mark, .ax-issues__art { position: relative; display: block; flex: none; }
-.ax-issues__mark { width: calc(26px * var(--ax-scale)); height: calc(14px * var(--ax-scale)); }
+.ax-issues__mark { width: calc(96px * var(--ax-scale)); height: calc(22px * var(--ax-scale)); }
 .ax-issues__open { display: flex; align-items: flex-start; }
 .ax-issues__open > .ax-issues__facts { flex: 1; min-width: 0; }
 .ax-issues__art { width: calc(150px * var(--ax-scale)); height: calc(54px * var(--ax-scale)); margin: 3px 8px 6px 0; }

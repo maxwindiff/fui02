@@ -124,6 +124,7 @@ export class AxIssues extends AxElement {
   /** Diagram painters keyed by a finding's `art`. */
   painters: Record<string, ArtPainter> = {};
   private glyphs = new Map<string, AxIssueArt>();
+  private hovered: string | null = null;
 
   protected init() {
     this.listEl = el("div", "ax-issues__list");
@@ -171,7 +172,8 @@ export class AxIssues extends AxElement {
     const b = r.getBoundingClientRect();
     const list = this.listEl.getBoundingClientRect();
     if (!b.width || b.top < list.top - 2 || b.top > list.bottom) return null;
-    return { x: b.left + 4, y: b.top + 9 };
+    const line = r.firstElementChild?.getBoundingClientRect();
+    return { x: b.left + 4, y: line ? line.top + line.height / 2 : b.top + 9 };
   }
 
   private order() {
@@ -208,8 +210,14 @@ export class AxIssues extends AxElement {
     if (!p) return null;
     const a = artEl("ax-issues__art");
     a.set(p, f);
-    if (fresh) a.play(ART_MS);
+    if (this.hovered === f.id) a.loop(true);
+    else if (fresh) a.play(ART_MS);
     return a;
+  }
+
+  /** The open diagram in a row, which replays while the pointer rests on the row. */
+  private openArt(row: HTMLElement) {
+    return row.querySelector<AxIssueArt>(".ax-issues__open > ax-issue-art");
   }
 
   private paint() {
@@ -223,10 +231,16 @@ export class AxIssues extends AxElement {
         r = el("div", "ax-issues__row");
         const id = f.id;
         r.addEventListener("pointerenter", () => {
+          this.hovered = id;
           if (!this.pinned) hub.open(hub.findings.find((x) => x.id === id) ?? null, true);
           this.glyphs.get(id)?.play(GLYPH_MS, 3);
+          this.openArt(r!)?.loop(true);
         });
-        r.addEventListener("pointerleave", () => !this.pinned && hub.open(null));
+        r.addEventListener("pointerleave", () => {
+          this.hovered = null;
+          this.openArt(r!)?.loop(false);
+          if (!this.pinned) hub.open(null);
+        });
         r.addEventListener("click", () => this.pin(this.pinned === id ? null : id));
         this.rows.set(id, r);
       }
@@ -234,9 +248,10 @@ export class AxIssues extends AxElement {
       r.classList.toggle("is-pinned", this.pinned === f.id);
       r.classList.toggle("is-open", hub.inspect?.id === f.id);
       const line = el("div", "ax-issues__line");
-      line.append(el("span", `ax-issues__glyph ${GLYPH[f.severity]}`), el("span", "ax-issues__title", f.title), el("span", "ax-issues__metric", f.metric ?? ""), el("span", "ax-issues__where", f.where ?? ""));
+      // a glyph draws the location itself, in place of the text column
       const glyph = this.glyphFor(r, f);
-      if (glyph) (line.classList.add("has-art"), line.lastElementChild!.before(glyph));
+      line.classList.toggle("has-art", !!glyph);
+      line.append(el("span", `ax-issues__glyph ${GLYPH[f.severity]}`), el("span", "ax-issues__title", f.title), el("span", "ax-issues__metric", f.metric ?? ""), glyph ?? el("span", "ax-issues__where", f.where ?? ""));
       const parts: HTMLElement[] = [line];
       if (this.pinned === f.id) {
         const facts = el("div", "ax-issues__facts");
@@ -285,11 +300,12 @@ export class AxIssues extends AxElement {
 /**
  * Draws a finding's diagram into `g`, which is `w` by `h` CSS px, cleared and scaled. `k` runs from 0 to 1 while the
  * diagram draws itself in, and stays at 1 after that. Rows draw a small glyph and an opened row a full diagram, so a
- * painter picks its form from the size.
+ * painter picks its form from the size. A row with a glyph leaves out the `where` column, so the glyph draws the
+ * finding's location, such as the trucks it names.
  */
 export type ArtPainter = (g: CanvasRenderingContext2D, w: number, h: number, k: number, f: Finding) => void;
 
-const GLYPH_MS = 300, ART_MS = 650;
+const GLYPH_MS = 300, ART_MS = 650, LOOP_HOLD = 1200;
 
 /** A finding's glyph or diagram. A hover or an opening plays the painter from 0 to 1, and any other redraw shows 1. */
 class AxIssueArt extends AxCanvas {
@@ -298,6 +314,8 @@ class AxIssueArt extends AxCanvas {
   private t0 = 0;
   private ms = 0;
   private steps = 0;
+  private looping = false;
+  private again = 0;
 
   protected setup() {
     // the class would make the issues panel count as a canvas panel for the lifted depth background
@@ -322,8 +340,28 @@ class AxIssueArt extends AxCanvas {
     this.invalidate();
   }
 
+  /**
+   * While `on`, plays the painter over and over, holding on the final frame for LOOP_HOLD ms between plays. Turning it
+   * off lands on the final frame at once.
+   */
+  loop(on: boolean) {
+    if (on === this.looping) return;
+    this.looping = on;
+    clearTimeout(this.again);
+    if (on) return this.play(ART_MS);
+    this.ms = 0;
+    this.invalidate();
+  }
+
+  protected disconnected() {
+    super.disconnected();
+    this.looping = false;
+    clearTimeout(this.again);
+  }
+
   protected describe() {
-    return this.finding?.title ?? "finding";
+    const f = this.finding;
+    return f ? [f.title, f.where].filter(Boolean).join(", ") : "finding";
   }
 
   protected draw() {
@@ -332,7 +370,10 @@ class AxIssueArt extends AxCanvas {
     if (this.steps) u = Math.ceil(u * this.steps) / this.steps;
     this.painter(this.g, this.w, this.h, this.store.s.dialect === "stepped" ? ease(u, this.store.s) : u, this.finding);
     if (u < 1) this.invalidate();
-    else this.ms = 0;
+    else if (this.ms) {
+      this.ms = 0;
+      if (this.looping) this.again = window.setTimeout(() => this.looping && this.play(ART_MS), LOOP_HOLD * DIALECTS[this.store.s.dialect].dur);
+    }
   }
 }
 
