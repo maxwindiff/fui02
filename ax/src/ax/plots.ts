@@ -115,7 +115,7 @@ export class AxLine extends AxCanvas {
       s.push(values[i]);
       s.shift();
     });
-    this.tween("slide", 220);
+    this.tween("slide", 180);
     this.changed();
   }
 
@@ -746,6 +746,9 @@ export class AxHeat extends AxCanvas {
         if (x === cols - 1 && land > 0) {
           g.fillStyle = alpha(th.text, 0.3 * land);
           g.fillRect(cx, cy, w, h);
+          // a hairline on the column's left edge marks where the new data starts
+          g.fillStyle = alpha(th.text, land);
+          g.fillRect(cx - 1, cy, 1, h + 1);
         }
         if (v < 0.2) {
           g.fillStyle = alpha(th.text, 0.18);
@@ -985,12 +988,16 @@ export class AxScatter extends AxCanvas {
         g.stroke();
       }
       const sz = out ? (k < 0.6 ? 3 : 2) : 2 - e;
+      const rx = Math.round(x), ry = Math.round(y);
+      if (out && k < 0.6) {
+        // a knockout square under the bracket lets it read inside a dense cluster of the same ink
+        g.fillStyle = alpha(th.void, 0.9);
+        g.fillRect(rx - 5, ry - 5, 10, 10);
+        g.strokeStyle = th.text;
+        g.strokeRect(rx - 4.5, ry - 4.5, 9, 9);
+      }
       g.fillStyle = out && k < 0.6 ? th.text : tone;
       g.fillRect(Math.round(x - sz / 2), Math.round(y - sz / 2), sz, sz);
-      if (out && k < 0.6) {
-        g.strokeStyle = th.text;
-        g.strokeRect(Math.round(x) - 3.5, Math.round(y) - 3.5, 7, 7);
-      }
     };
     fly(flying, this.progress("born"), true);
     fly(this.dying, this.progress("dying"), false);

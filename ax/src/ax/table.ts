@@ -266,12 +266,12 @@ export class AxTable extends AxElement {
       const old = before.get(k);
       if (old == null) tr.animate([{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { duration: ms * 0.6, delay: Math.min(fresh++, 12) * 12, easing: d.ease, fill: "backwards" });
       else if (Math.abs(old - r.top) > 0.5) {
-        // a row that travels past others fades out on leaving and back in on arriving, so the text of crossing rows
-        // never stacks up
+        // a row that travels past others dims to a ghost on leaving and comes back up on arriving, so the text of
+        // crossing rows never stacks at full strength and the table never empties
         const dy = old - r.top;
         const far = Math.abs(dy) > r.height * 0.9;
         const frames: Keyframe[] = far
-          ? [{ transform: `translateY(${dy}px)`, opacity: 1 }, { opacity: 0, offset: 0.15 }, { opacity: 0, offset: 0.7 }, { transform: "none", opacity: 1 }]
+          ? [{ transform: `translateY(${dy}px)`, opacity: 1 }, { opacity: 0.22, offset: 0.2 }, { opacity: 0.22, offset: 0.55 }, { transform: "none", opacity: 1 }]
           : [{ transform: `translateY(${dy}px)` }, { transform: "none" }];
         tr.animate(frames, { duration: ms, easing: d.ease });
       }

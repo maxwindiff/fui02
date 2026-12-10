@@ -465,6 +465,7 @@ ax-table { display: block; position: relative; overflow: auto; min-height: 0; sc
 .ax-tbl tr.is-rail[data-age="2"] { --rail-a: 0.3; }
 .ax-tbl tr.is-rail[data-age="1"] { --rail-a: 0.15; }
 @keyframes ax-rail { from { transform: scaleY(0); } }
+.ax-cell-status ax-pip.is-flash { animation-duration: calc(0.24s * var(--ax-mdur)); }
 .ax-cell-status { display: inline-flex; align-items: center; gap: 5px; font: 600 var(--ax-t5) var(--ax-f); letter-spacing: 0.14em; }
 .ax-cell-seg { display: flex; gap: 1px; width: calc(54px * var(--ax-scale)); height: calc(6px * var(--ax-scale)); margin-left: auto; }
 .ax-cell-seg i { flex: 1; background: var(--ax-t08); }
