@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, capture, pad, reducedMotion, seeded, ticker, toneColor, type Theme } from "./core";
+import { AxCanvas, alpha, capture, pad, reducedMotion, seeded, ticker, toneColor, type Listener, type ListenOpts, type Theme } from "./core";
 
 function mix(a: string, b: string, k: number) {
   const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
@@ -182,6 +182,13 @@ export abstract class AxView3D extends AxCanvas {
  * A heightfield rendered as a point cloud with mesh lines, a scan plane and a peak callout. It fires `scan` with
  * the height profile under the scan plane a few times a second.
  */
+/** Fires `scan` each time the scan line crosses a third column, with the height profile under it. */
+export interface AxTerrain {
+  addEventListener(type: "scan", fn: Listener<AxTerrain, CustomEvent<{ col: number; x: number; profile: number[] }>>, o?: ListenOpts): void;
+  addEventListener<K extends keyof HTMLElementEventMap>(type: K, fn: Listener<AxTerrain, HTMLElementEventMap[K]>, o?: ListenOpts): void;
+  addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
+}
+
 export class AxTerrain extends AxView3D {
   private n = 84;
   private hgt: Float32Array = new Float32Array(0);
@@ -722,6 +729,13 @@ export const ARCHS: Record<string, Arch> = {
  * the residual stream underneath, and the output head. A forward-pass pulse runs through the layers while live data
  * is on. Hover a slab for its shape; click it to fire `layer` with its index.
  */
+/** Fires `layer` with the index of a clicked layer. */
+export interface AxNetwork {
+  addEventListener(type: "layer", fn: Listener<AxNetwork, CustomEvent<number>>, o?: ListenOpts): void;
+  addEventListener<K extends keyof HTMLElementEventMap>(type: K, fn: Listener<AxNetwork, HTMLElementEventMap[K]>, o?: ListenOpts): void;
+  addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
+}
+
 export class AxNetwork extends AxView3D {
   arch: Arch = ARCHS.gpt2;
   private act: Float32Array[] = [];

@@ -1,3 +1,4 @@
+import "../ax/fonts";
 import { Zoom, defineAll, el, morph, mountDevPanel, onData, setText, ticker, hub, dropCard, Analyzer, type AxIssues, type AxLinks } from "../ax";
 import "./apps.css";
 

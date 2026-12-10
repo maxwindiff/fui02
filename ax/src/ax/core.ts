@@ -492,6 +492,19 @@ export function walk(n: number, seed: number, base = 0.5, amp = 0.25, rough = 0.
   return out;
 }
 
+/**
+ * A listener for one of an element's own events. Element classes with custom events merge an interface of the same
+ * name that adds a typed overload per event:
+ *
+ *     export interface AxTrack {
+ *       addEventListener(type: "brush", fn: Listener<AxTrack, CustomEvent<[number, number]>>, o?: ListenOpts): void;
+ *       addEventListener<K extends keyof HTMLElementEventMap>(type: K, fn: Listener<AxTrack, HTMLElementEventMap[K]>, o?: ListenOpts): void;
+ *       addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
+ *     }
+ */
+export type Listener<T, E> = (this: T, ev: E) => unknown;
+export type ListenOpts = boolean | AddEventListenerOptions;
+
 export abstract class AxElement extends HTMLElement {
   private ready = false;
 

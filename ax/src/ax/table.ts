@@ -1,4 +1,4 @@
-import { AxElement, el, every, fmt, signed } from "./core";
+import { AxElement, el, every, fmt, signed, type Listener, type ListenOpts } from "./core";
 
 export type ColType = "id" | "text" | "num" | "delta" | "seg" | "spark" | "status";
 
@@ -24,6 +24,13 @@ const STATUS: Record<string, string> = { ok: "ok", warn: "warn", alert: "alert",
  * A dense data grid. Set `columns` and `rows`; click a header to sort and a row to select it. With `live`, a random
  * visible row changes its `jitter` columns every few hundred milliseconds and the changed cells flash once.
  */
+/** Fires `select` with the clicked row, or null when the selection clears. */
+export interface AxTable {
+  addEventListener(type: "select", fn: Listener<AxTable, CustomEvent<Row | null>>, o?: ListenOpts): void;
+  addEventListener<K extends keyof HTMLElementEventMap>(type: K, fn: Listener<AxTable, HTMLElementEventMap[K]>, o?: ListenOpts): void;
+  addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
+}
+
 export class AxTable extends AxElement {
   private cols: Column[] = [];
   private data: Row[] = [];

@@ -1,4 +1,4 @@
-import { AxElement, alpha, el, onData, setText, theme, type Theme } from "./core";
+import { AxElement, alpha, el, onData, setText, theme, type Listener, type ListenOpts, type Theme } from "./core";
 import { unfold } from "./layout";
 import { hub, SEV_RANK, type Finding, type Severity } from "./hub";
 
@@ -106,6 +106,13 @@ const GLYPH = { alert: "is-alert", warn: "is-warn", info: "is-info" } as const;
  * Hovering a row lights its evidence in every view. Clicking a row pins it, selects its evidence, brings the
  * focus record into view and expands the row to its facts. The arrow keys move the pin.
  */
+/** Fires `counts` with the number of findings at each severity after every repaint. */
+export interface AxIssues {
+  addEventListener(type: "counts", fn: Listener<AxIssues, CustomEvent<Record<Severity, number>>>, o?: ListenOpts): void;
+  addEventListener<K extends keyof HTMLElementEventMap>(type: K, fn: Listener<AxIssues, HTMLElementEventMap[K]>, o?: ListenOpts): void;
+  addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
+}
+
 export class AxIssues extends AxElement {
   private listEl!: HTMLElement;
   private rows = new Map<string, HTMLElement>();
