@@ -1251,7 +1251,7 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     for (const [l, tag] of tags) {
       const marks = byLine.get(l)!.map((i) => hub.mark(`ins:${i.a}`)).filter((m) => m != null);
       const notes = [...new Set(marks.flatMap((m) => m.notes))];
-      tag.textContent = notes.join(" ");
+      tag.textContent = tag.title = notes.join(" ");
       const sev = marks.find((m) => m.sev === "alert")?.sev ?? marks.find((m) => m.sev === "warn")?.sev ?? marks[0]?.sev;
       if (notes.length && sev) tag.dataset.sev = sev;
       else delete tag.dataset.sev;

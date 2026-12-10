@@ -156,7 +156,7 @@ re-list, re-cfg { outline: none; }
 .re-src__f { align-self: end; margin: 0 0 5px 8px; min-width: 8px; }
 .re-src__f:has(+ .re-src__g[data-sev]) { border-bottom: 1px dotted var(--ax-t08); }
 .re-src__t { color: var(--ax-t70); white-space: pre; }
-.re-src__g { position: sticky; right: 0; font: 600 calc(7px * var(--ax-scale)) / 1.5 var(--ax-m); letter-spacing: 0.06em; white-space: nowrap; }
+.re-src__g { position: sticky; right: 0; max-width: calc(150px * var(--ax-scale)); overflow: hidden; text-overflow: ellipsis; font: 600 calc(7px * var(--ax-scale)) / 1.5 var(--ax-m); letter-spacing: 0.06em; white-space: nowrap; }
 .re-src__g[data-sev] { --sev: var(--ax-accent); padding: 0 3px; color: var(--sev); background: color-mix(in srgb, var(--sev) 14%, var(--ax-void)); box-shadow: inset 1.5px 0 0 var(--sev); }
 .re-src__g[data-sev="warn"] { --sev: var(--ax-warn); }
 .re-src__g[data-sev="alert"] { --sev: var(--ax-alert); }
