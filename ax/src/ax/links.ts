@@ -21,8 +21,8 @@ type Lead = { at: number; soft?: boolean; wave?: boolean; pulse?: boolean; faint
  * The stretches that cross a panel draw at 40% strength through a mask, so lines over plots and text stay quiet.
  *
  * With `persist` set, as in an orbit layout, faint leaders at about 12% strength keep joining the views that show
- * the selection once the ripple's own leaders have faded. They run from the point nearest the middle of the screen,
- * where an orbit keeps the work. Opening a finding draws its own leaders at full strength in their place.
+ * the selection once the ripple's own leaders have faded. They run from the view whose panel sits nearest the middle
+ * of the screen, where an orbit keeps the work. Opening a finding draws its own leaders at full strength in their place.
  */
 export class AxLinks extends AxElement {
   source: ((id: string) => P | null) | null = null;
@@ -129,10 +129,14 @@ export class AxLinks extends AxElement {
       }
     } else {
       const r = hub.lock?.kind === "select" ? hub.lock : null;
-      // persistent leaders converge on the point nearest the middle of the screen, where an orbit keeps the work
+      // persistent leaders converge on the point in the panel nearest the middle of the screen, where an orbit keeps
+      // the work; panels rank by their centres, so the same view stays the origin from one selection to the next
       let home: P | null = null;
       if (this.keep) {
-        const mid = (p: P) => Math.hypot(p.x - innerWidth / 2, p.y - innerHeight / 2);
+        const mid = (p: P) => {
+          const b = boxOf(p) ?? { left: p.x, right: p.x, top: p.y, bottom: p.y };
+          return Math.hypot((b.left + b.right) / 2 - innerWidth / 2, (b.top + b.bottom) / 2 - innerHeight / 2);
+        };
         for (const id of hub.selection) for (const p of hub.locate(id)) if (!home || mid(p) < mid(home)) home = p;
       }
       for (const id of hub.selection)

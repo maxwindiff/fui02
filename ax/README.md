@@ -269,12 +269,13 @@ The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its rev
 
 - The splits step aside, and each panel floats at its slot as a rail panel without fill, or as a bare one where the slot says so.
 - The heartbeat dash of a rail panel runs along its rail.
-- Dragging a panel by its head moves it, snapped to 1/400 of the stage, and the place persists under `key`. A double click on the empty stage puts every panel back.
-- `ax-links` keeps faint leaders between the views that show the selection.
+- Dragging a panel by its head moves it, snapped to 1/400 of the stage, and the place persists under `key`. The panel takes a fill while it moves. A drop that covers more than a quarter of another panel puts the panel back where it was.
+- Panel heads take keyboard focus. The arrow keys move the focused panel, in finer steps with Shift, and Home puts it back in its slot. A double click on the empty stage puts every panel back.
+- `ax-links` keeps faint leaders between the views that show the selection. They run from the view whose panel sits nearest the middle of the screen, so they converge on the work.
 - The tab-entry assembly starts the panels one after another from the middle of the stage outwards, 40 ms apart.
 - Zoom still works, and the zoomed panel keeps its orbit frame.
 
-`set(mode)` switches between `grid` and `orbit` through `morph()`, so the panels fly between their boxes, and the choice persists per app. The stage shows the grid while it is narrower than `Orbit.MIN` (1150 px), whatever the choice, and switches back when it widens. The stage fires `orbit` with `detail` true or false whenever the layout it shows changes, and `Orbit.in(scope)` finds the orbit on a stage. The workbench puts a GRID | ORBIT segment in its header for apps that have one, Interp and RE. In RE's orbit the graph's calls and notes leave its blocks and float in two callout columns beside it, each joined to its block by a leader.
+`set(mode)` switches between `grid` and `orbit` through `morph()`, so the panels fly between their boxes, and the choice persists per app. The stage shows the grid while it is narrower than `Orbit.MIN` (1150 px), whatever the choice, and switches back when it widens. The stage fires `orbit` with `detail` true or false whenever the layout it shows changes, and `Orbit.in(scope)` finds the orbit on a stage. The workbench puts a GRID | ORBIT segment in its header for apps that have one, Interp and RE. In RE's orbit the graph's callees and notes leave its blocks and float in two callout columns beside it. Each callout runs a spine of its own into every block it names, and a column pinned over a graph wider than the view stands on a backdrop. In Interp's orbit the pattern view answers for its head at the head's name, so the faint leaders of a head selection end there.
 
 `unfold(node)` types the children of `node` in row by row. Each row wipes in from the left in six steps, 28ms after the row above it. Opened findings and dev panel sections use it.
 

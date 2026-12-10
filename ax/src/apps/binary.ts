@@ -676,7 +676,11 @@ export class CfgView extends AxCanvas {
   }
 
   private hovered() {
-    if (this.hover && !this.drag) return this.nodeAt(this.hover.x, this.hover.y) ?? this.calloutAt(this.hover.x, this.hover.y)?.to[0].n ?? null;
+    if (this.hover && !this.drag) {
+      const { x, y } = this.hover;
+      // a callout with several rows lights the block whose row is nearest the pointer
+      return this.nodeAt(x, y) ?? this.calloutAt(x, y)?.to.reduce((a, b) => (Math.abs(b.ty - y) < Math.abs(a.ty - y) ? b : a)).n ?? null;
+    }
     if (hub.hover?.startsWith("ins:")) {
       const a = Number(hub.hover.slice(4));
       return this.nodes.find((n) => inBlock(n, a)) ?? null;
