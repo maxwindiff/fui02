@@ -1,3 +1,13 @@
+Any element with a `tip` attribute gets a tooltip after 320ms of hover. `tip.ts` tries the side from the nearest `tip-at` first, then the other sides, and takes the first with room. The tooltip carries a title from `tip-title` or the element's label, the tip text, and an optional `tip-code` line. Canvas views show hover cards in the same style through `showCard()` in `src/ax/card.ts`: a band header with a tone chip, key/value rows on dotted leaders and, where relevant, a share bar or a segment meter. The card is a DOM overlay positioned at the pointer, so a short canvas can show a card taller than itself.
+
+Tooltips, cards and the plots' readout chips appear as a chain:
+
+1. The mark or control under the pointer lights at once.
+2. After 80 ms, a short leader extends from it toward the readout.
+3. The readout fades in at about 140 ms, and its digits decode.
+
+Leaving reverses the chain within 150 ms. While a card or chip shows, moving to another mark only moves it and decodes the new values in place.
+
 # AX // analyst toolkit
 
 AX is a dark FUI toolkit for data analysis applications. Its text runs at 8 to 11px, and its screens are dense with tables, plots and numbers. It is built from plain custom elements and has no framework dependency.
@@ -205,11 +215,26 @@ The loop runs only while blink or pulse is on, and stops for reduced motion.
 
 Views in an app share records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`, through `src/ax/hub.ts`. Hovering or selecting a record lights it in every view showing it. Each view registers an anchor, a function from a record id to a viewport point. `AxLinks` draws SVG leader lines between the points:
 
-1. A leader leaves its source sideways, bends at 45 degrees, and runs into the target. For a target almost straight above or below the source, the leader takes a vertical elbow instead.
-2. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 0.3 s.
-3. Four corner brackets close on the target with a small overshoot, then hold still.
+1. Between panels, a leader leaves the source panel by the edge facing the target, runs along the gutter, and turns into the target. A target below or above takes the gutter under or over the source first, since layouts split into rows of panels. Within a panel, a leader leaves sideways and bends at 45 degrees.
+2. The stretches of a leader that cross a panel draw at 40% strength through an SVG mask, so lines over plots and small text stay quiet. Gutter stretches draw at full strength.
+3. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 0.22 s, with a short white pulse at its head.
+4. Four corner brackets close on the target with an overshoot, then hold still. They keep inside their panel and the viewport.
 
-Hovered records get soft dashed leaders with no trace. Leaders are drawn only while something is open or hovered, so the overlay costs nothing at rest. Anchors are dropped on every tab switch.
+An anchor can also give the radius `r` of the mark at its point, and the brackets then clear the mark by 3px. An anchor for a table row gives the row's width `w` and height `h` instead. The brackets then sit in the row's corners, and leaders meet the row's edge on the side facing the other end.
+
+The hub plays each gesture as a ripple, so a selection reaches the views one after another instead of all at once. On a select, an opened finding or a hover, it stamps the time and the point of the gesture and asks every anchor where the records are. Then it times a lock for each point:
+
+- Points in the panel the gesture came from lock at once.
+- On a select or hover, the other points lock in order of distance from the gesture, 70 ms apart for a select and 45 ms for a hover.
+- On an opened finding, the evidence locks in list order, 120 ms apart, so its leaders draw one after another.
+
+The steps scale with the dialect. `hub.lock` and `hub.hovered` hold the current ripples. A change that code makes, without a click, key or pointer move in the last 600 ms, gets no ripple and lands at once, and so does every change under reduced motion.
+
+`AxLinks` draws from the ripple. Each leader traces so that it reaches its target as the target's lock lands. A select's leaders fade once they have landed, and its brackets stay on the selected records. Hovered records get soft dashed leaders, and an opened finding keeps its leaders. Lines and brackets that go away fade out over 150 ms. While a select or finding ripple runs, panels that hold none of its records dim to 70% and come back once the last lock has landed.
+
+A canvas view can mark the moment a ripple reaches it. `hub.reached(node)` gives the time the first lock lands inside the node's box, and `since(at, ms)` on `AxCanvas` turns it into a one-shot progress from 0 to 1 and keeps the canvas drawing until the mark ends. Unlike `tween()`, it runs with updates off, since it answers a gesture. The heat map and strip outline their lit rows this way, and the line plot draws its ghost trace on.
+
+The overlay draws only while something is lit, and it leaves the DOM alone while nothing moves, so it costs nothing at rest. Anchors are dropped on every tab switch.
 
 ### Layout changes
 
@@ -240,7 +265,7 @@ Every canvas is an image to screen readers. The toolkit plots label it with a su
 
 The table, overview track, strip, timeline, network view and findings list take keyboard focus. Arrow keys move the selection, window or playhead, as each entry in COMPONENTS.md describes. A focus ring in the accent ink appears on keyboard focus only.
 
-With reduced motion, the view transitions, alert loops, rolling digits, segment fills, canvas tweens, text decodes, table row moves, log and findings entrances and the slow turn of the 3D views all stop. Data still updates.
+With reduced motion, the view transitions, alert loops, rolling digits, segment fills, canvas tweens, text decodes, table row moves, log and findings entrances, linked-view ripples, panel dimming, hover chains and the slow turn of the 3D views all stop. Data still updates.
 
 Contrast ratios of each ink on the panel ground, against the WCAG thresholds of 4.5 for body text and 3 for large text and marks:
 

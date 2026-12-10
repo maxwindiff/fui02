@@ -106,6 +106,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
   - a status change blinks the pip, grows a rail in the new status color down the row's left edge and decodes the code's digits. A row that changes status twice within a second gets only the blink.
 - `visible` (property): the number of rows after the filter.
 - `decorate` (property): a function called for each rendered row, for classes that survive sorting and filtering. `redecorate()` runs it again.
+- `rowAt(node)` and `rowEl(row)` (methods): the row a node in the body belongs to, and the rendered element of a row, for hover wiring and anchors.
 - A click on a header sorts by that column. A click on a row, or the up and down keys, select a row.
 - Fires `select` with the row, or null.
 - With `sample` and `live`, a random visible row changes its `jitter` columns every `period` seconds. A seg column with an `alert` share also raises and clears the row's status as it crosses that share.
@@ -121,6 +122,8 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 - `min`, `max`: a fixed y range; `threshold`: a dashed alert line
 - `hatch`: a fill under the first series; `strip`: a heat strip of the first series under the axis
 - `xstep`: the sample spacing of x ticks; `tags`: end-value tags; `live`: pen heads on the newest samples
+- `ghost` (property): `{ values, label? }` or null, a faint dashed trace across the window, such as the trend of a record linked from another view. When a hub ripple reaches the plot, the trace draws on from the left behind a white pen point.
+- `toClient(fx, v)` (method): the viewport point at fraction `fx` across the window and value `v`, for anchors.
 - Fires `data` after each change to the samples.
 - With `sample`, `series` walks of `points` samples come from `seed`, and `live` adds a sample every `period` seconds.
 
@@ -142,6 +145,8 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 - `data` (property): `{ cells, rows? }`, with `cells` as rows of values and `rows` as row names
 - `push(column)` (method): rolls in a column and drops the oldest. The field slides left by a column, and the new column arrives lifted toward the text ink, with a hairline on its left edge, and steps down to its values in three steps.
 - `tone`, and `labels` for row names when the data has none
+- `lit` (property): row indexes drawn with an outline and a full-strength label. When a hub ripple reaches the map, a second outline grows out from them once.
+- `rowPoint(y)` (method): the viewport point at the left edge of a row's cells, for anchors.
 - With `sample`, `rows` x `cols` waves come from `seed`, and `live` rolls in a column every `period` seconds.
 
 **`ax-scatter`** is a clustered scatter on 0-1 axes with a drag brush.
@@ -155,6 +160,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 - `data` (property): `{ rows, labels? }`. Values above 0.8 draw as peaks.
 - `head` (property): the playhead's sample index
 - `select`: the first selected row
+- `lit` (property) and `trackPoint(y)` (method): lit tracks and anchor points, as on `ax-heat`
 - A click selects a row and moves the playhead. The up and down keys select a row, and left and right move the playhead.
 - With `sample`, `rows` x `points` values come from `seed`, and `live` advances the playhead every `period` seconds.
 
@@ -246,4 +252,4 @@ The 3D views orbit on drag and zoom on the wheel. `yaw` and `pitch` set the star
 
 **`ax-issues`** lists findings from `hub`, one row each. Hovering a row lights its evidence in every view, and a click pins it. The up and down keys move the pin. It fires `counts` with the number of findings per severity.
 
-**`ax-links`** draws leader lines between the views that show a hovered or opened record. Put one in the page, and it draws from the anchors that views register with `hub.anchor()`.
+**`ax-links`** draws leader lines and lock brackets between the views that show a hovered, selected or opened record. Put one in the page, and it draws from the anchors that views register with `hub.anchor()`. It plays each gesture as the hub's ripple: brackets close one view after another, leaders trace toward them with a pulse at the head, and panels without the records dim until the last lock lands. Its `source` property gives the point on an opened finding's row where the finding's leaders start.

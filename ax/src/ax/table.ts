@@ -116,6 +116,17 @@ export class AxTable extends AxElement {
     return this.grouping;
   }
 
+  /** The row a node inside the body belongs to, or null for subheads and nodes outside rows. */
+  rowAt(node: Element | null) {
+    const tr = node?.closest("tr");
+    return (tr && this.rowOf.get(tr)) ?? null;
+  }
+
+  /** The rendered element of `row`, or null when the filter hides it. */
+  rowEl(row: Row) {
+    return this.trs.get(row) ?? null;
+  }
+
   redecorate() {
     if (this.decorate) for (const [r, tr] of this.trs) this.decorate(r, tr);
   }

@@ -624,8 +624,13 @@ ax-log { display: block; overflow: hidden; min-height: 0; }
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
+  transition: opacity 0.08s linear, visibility 0s linear 0.08s;
 }
-.ax-tip.is-on { opacity: 1; visibility: visible; }
+/* hover chain: the target lights, a leader extends toward the tooltip after 80 ms, then the tooltip fades in */
+.ax-tip.is-on { opacity: 1; visibility: visible; transition: opacity calc(0.05s * var(--ax-mdur)) linear calc(0.1s * var(--ax-mdur)), visibility 0s; }
+.ax-tip__lead { position: absolute; z-index: 50; width: 1px; height: 1px; background: var(--ax-text); opacity: 0.8; pointer-events: none; scale: 0 1; transition: scale 0.06s linear; }
+.ax-tip__lead.is-v { scale: 1 0; }
+.ax-tip__lead.is-on { scale: 1 1; transition: scale calc(0.1s * var(--ax-mdur)) var(--ax-mease) calc(0.06s * var(--ax-mdur)); }
 .ax-tip__title { display: flex; gap: 8px; align-items: baseline; font: 600 var(--ax-t4) var(--ax-f); letter-spacing: 0.12em; text-transform: uppercase; color: var(--ax-text); }
 .ax-tip__code { margin-left: auto; font: 500 var(--ax-t5) var(--ax-m); color: var(--ax-accent); letter-spacing: 0; text-transform: none; }
 .ax-tip__body { margin-top: 3px; font: 400 calc(10px * var(--ax-scale)) / 1.4 var(--ax-f); letter-spacing: 0.02em; color: var(--ax-t70); }
@@ -640,9 +645,14 @@ ax-log { display: block; overflow: hidden; min-height: 0; }
   box-shadow: inset 0 0 0 1px var(--ax-rule-hi);
   font: 500 var(--ax-t4) var(--ax-m);
   white-space: nowrap;
-  display: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.08s linear, visibility 0s linear 0.08s;
 }
-.ax-chip.is-on { display: block; }
+.ax-chip.is-on { opacity: 1; visibility: visible; transition: opacity calc(0.05s * var(--ax-mdur)) linear calc(0.1s * var(--ax-mdur)), visibility 0s; }
+.ax-chip__lead { position: absolute; z-index: 3; left: 0; top: 0; width: 12px; height: 1px; background: var(--ax-text); opacity: 0.8; pointer-events: none; transform-origin: 0 0; scale: 0 1; transition: scale 0.06s linear; }
+.ax-chip__lead.is-flip { transform-origin: 100% 0; }
+.ax-chip__lead.is-on { scale: 1 1; transition: scale calc(0.1s * var(--ax-mdur)) var(--ax-mease) calc(0.08s * var(--ax-mdur)); }
 .ax-chip__h { font: 600 var(--ax-t5) var(--ax-f); letter-spacing: 0.12em; color: var(--ax-t45); margin-bottom: 2px; }
 .ax-chip__r { display: flex; gap: 10px; align-items: center; }
 .ax-chip__r i { width: 8px; height: 2px; }
@@ -742,7 +752,7 @@ ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-aler
 @media (prefers-reduced-motion: reduce) {
   .ax-d, .ax-unfold > *, .ax-seg__cell, .ax-cell-seg i, .ax-log__row.is-new, ax-pip.is-flash, .ax-tbl tr.is-rail td::before { animation: none !important; }
   ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
-  .ax-tabs__bar.is-moving, .ax-ring__arc, .ax-tile__bar { transition: none !important; }
+  .ax-tabs__bar.is-moving, .ax-ring__arc, .ax-tile__bar, .ax-tip, .ax-tip__lead, .ax-chip, .ax-chip__lead { transition: none !important; }
 }
 
 /* dev drawer --------------------------------------------------------- */
