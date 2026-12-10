@@ -17,11 +17,11 @@ function litBand(g: CanvasRenderingContext2D, th: Theme, x: number, y: number, w
   g.fillRect(x, y, w, h);
   g.fillStyle = th.text;
   g.fillRect(x, y, 2, h);
-  if (k != null) {
+  if (k != null && k > 0) {
     const d = Math.round(6 * ease(k));
     g.strokeStyle = th.text;
     g.lineWidth = 1;
-    g.globalAlpha = 0.9 * (1 - k);
+    g.globalAlpha = 0.7 * (1 - k);
     g.strokeRect(x - 0.5 - d, y - 0.5 - d, w + 1 + 2 * d, h + 1 + 2 * d);
     g.globalAlpha = 1;
   }
@@ -891,7 +891,7 @@ export class AxHeat extends AxCanvas {
       }
     }
     g.restore();
-    const k = this.litRows.length ? this.since(hub.reached(this), 360) : null;
+    const k = this.litRows.length ? this.since(hub.reached(this), 260) : null;
     for (const y of this.litRows) if (y < rows) litBand(g, th, P.x - 1, Math.round(P.y + y * ch) - 1, P.w + 1, Math.round(P.y + (y + 1) * ch) - Math.round(P.y + y * ch), k);
     for (let y = 0; y < rows; y++) this.label(this.rowLabels[y] || "", P.x - 6, P.y + (y + 0.5) * ch, th.text, 8, "right", y === hy || this.litRows.includes(y) ? 1 : 0.55, false, 600);
     const every_ = cols > 30 ? 6 : 4;
@@ -1337,7 +1337,7 @@ export class AxStrip extends AxCanvas {
       }
       this.hair(P.x, top + rh, P.x + P.w, top + rh, th.line, 0.6);
     }
-    const k = this.litRows.length ? this.since(hub.reached(this), 360) : null;
+    const k = this.litRows.length ? this.since(hub.reached(this), 260) : null;
     for (const y of this.litRows) if (y < rows) litBand(g, th, P.x - 40, P.y + y * rh + 1, P.w + 39, rh - 3, k);
     const hx = Math.round(P.x + (this.at + 0.5) * cw);
     this.hair(hx, P.y, hx, P.y + P.h, th.text, 0.9);

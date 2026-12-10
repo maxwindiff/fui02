@@ -218,9 +218,9 @@ export class AxIssues extends AxElement {
         if (this.opened === f.id) {
           // the facts type in as the first leader's lock lands
           const wait = reducedMotion.matches ? 0 : 220 * DIALECTS[storeOf(this).s.dialect].dur;
-          facts.style.visibility = "hidden";
+          facts.hidden = wait > 0;
           setTimeout(() => {
-            facts.style.visibility = "";
+            facts.hidden = false;
             unfold(facts);
           }, wait);
         }

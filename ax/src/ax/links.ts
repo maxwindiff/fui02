@@ -1,7 +1,7 @@
 import { AxElement, DIALECTS, onData, storeOf, svg } from "./core";
 import { hub, panelAt, type Hit, type Ripple } from "./hub";
 
-type P = { x: number; y: number; r?: number };
+type P = { x: number; y: number; r?: number; w?: number; h?: number };
 type Box = { left: number; top: number; right: number; bottom: number };
 type Lead = { at: number; soft?: boolean; wave?: boolean; pulse?: boolean };
 
@@ -72,12 +72,21 @@ export class AxLinks extends AxElement {
     };
     // brackets keep 2px inside their panel and the viewport, so a mark on a panel's edge does not hang off it
     const fit = (t: P): P => {
+      if (t.w) return t;
       const r = (t.r ?? 7) + 3, b = boxOf(t);
       const lo = { x: Math.max(r + 2, b ? b.left + r + 2 : 0), y: Math.max(r + 2, b ? b.top + r + 2 : 0) };
       const hi = { x: Math.min(innerWidth - r - 2, b ? b.right - r - 2 : Infinity), y: Math.min(innerHeight - r - 2, b ? b.bottom - r - 2 : Infinity) };
       return { x: Math.min(Math.max(t.x, lo.x), Math.max(lo.x, hi.x)), y: Math.min(Math.max(t.y, lo.y), Math.max(lo.y, hi.y)), r: t.r };
     };
-    const route = (s: P, t: P) => this.route(s, t, boxOf(s), boxOf(t));
+    // a leader to or from a row meets the row's edge on the side facing the other end
+    const edge = (p: P, q: P): P => {
+      if (!p.w) return p;
+      const hw = p.w / 2, hh = (p.h ?? 0) / 2;
+      if (q.x < p.x - hw) return { x: p.x - hw, y: p.y };
+      if (q.x > p.x + hw) return { x: p.x + hw, y: p.y };
+      return { x: p.x, y: q.y < p.y ? p.y - hh : p.y + hh };
+    };
+    const route = (s: P, t: P) => this.route(edge(s, t), edge(t, s), boxOf(s), boxOf(t));
     const put = (key: string, nodes: () => SVGElement[], ...pts: P[]) =>
       groups.set(key, { sig: pts.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" "), nodes });
 
@@ -169,13 +178,16 @@ export class AxLinks extends AxElement {
    * mark's radius by 3px, so they frame the view's own highlight.
    */
   private bracket(t: P, sev: string, at: number, now: number): SVGElement[] {
-    const r = (t.r ?? 7) + 3, k = Math.max(3, Math.round(r * 0.45));
+    // a row gets corners just inside its own box, so the locks on neighbouring rows stay apart
+    const rx = t.w ? t.w / 2 - 1 : (t.r ?? 7) + 3, ry = t.h ? t.h / 2 - 0.5 : rx;
+    const k = Math.max(3, Math.round(Math.min(rx, ry) * 0.45));
     let d = "";
-    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) d += `M${t.x + sx * r},${t.y + sy * (r - k)}V${t.y + sy * r}H${t.x + sx * (r - k)}`;
-    const lock = svg("path", { d, class: `links__lock is-${sev}` });
-    const dot = svg("circle", { cx: t.x, cy: t.y, r: 1.4, class: `links__dot is-${sev}` });
-    for (const n of [lock, dot]) n.style.setProperty("--at", `${Math.round(at - now)}ms`);
-    return [lock, dot];
+    for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) d += `M${t.x + sx * rx},${t.y + sy * (ry - k)}V${t.y + sy * ry}H${t.x + sx * (rx - k)}`;
+    const lock = svg("path", { d, class: `links__lock is-${sev}${t.w ? " is-row" : ""}` });
+    const nodes: SVGElement[] = [lock];
+    if (!t.w) nodes.push(svg("circle", { cx: t.x, cy: t.y, r: 1.4, class: `links__dot is-${sev}` }));
+    for (const n of nodes) n.style.setProperty("--at", `${Math.round(at - now)}ms`);
+    return nodes;
   }
 
   /**

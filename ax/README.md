@@ -215,9 +215,12 @@ The loop runs only while blink or pulse is on, and stops for reduced motion.
 
 Views in an app share records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`, through `src/ax/hub.ts`. Hovering or selecting a record lights it in every view showing it. Each view registers an anchor, a function from a record id to a viewport point. `AxLinks` draws SVG leader lines between the points:
 
-1. A leader leaves its source sideways, bends at 45 degrees, and runs into the target. For a target almost straight above or below the source, the leader takes a vertical elbow instead.
-2. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 0.22 s, with a short white pulse at its head.
-3. Four corner brackets close on the target with a small overshoot, then hold still.
+1. Between panels, a leader leaves the source panel by the edge facing the target, runs along the gutter, and turns into the target. A target below or above takes the gutter under or over the source first, since layouts split into rows of panels. Within a panel, a leader leaves sideways and bends at 45 degrees.
+2. The stretches of a leader that cross a panel draw at 40% strength through an SVG mask, so lines over plots and small text stay quiet. Gutter stretches draw at full strength.
+3. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 0.22 s, with a short white pulse at its head.
+4. Four corner brackets close on the target with an overshoot, then hold still. They keep inside their panel and the viewport.
+
+An anchor can also give the radius `r` of the mark at its point, and the brackets then clear the mark by 3px. An anchor for a table row gives the row's width `w` and height `h` instead. The brackets then sit in the row's corners, and leaders meet the row's edge on the side facing the other end.
 
 The hub plays each gesture as a ripple, so a selection reaches the views one after another instead of all at once. On a select, an opened finding or a hover, it stamps the time and the point of the gesture and asks every anchor where the records are. Then it times a lock for each point:
 

@@ -1108,7 +1108,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
     const tr = table.querySelectorAll("tbody tr")[idx] as HTMLElement | undefined;
     if (!tr) return null;
     const rc = tr.getBoundingClientRect();
-    const p = { x: rc.left + 4, y: rc.top + rc.height / 2 };
+    const p = { x: rc.left + rc.width / 2, y: rc.top + rc.height / 2, w: rc.width, h: rc.height };
     return within(table, p) ? p : null;
   });
   table.decorate = (r, tr) => {

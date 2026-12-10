@@ -81,6 +81,9 @@ ax-links { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 @keyframes links-pulse { 0% { stroke-dashoffset: 0; opacity: 0; } 6% { opacity: 1; } 88% { opacity: 1; } 100% { stroke-dashoffset: -0.95; opacity: 0; } }
 @keyframes links-in { from { opacity: 0; } }
 @keyframes links-out { to { opacity: 0; } }
+/* a row's corners close from just outside it, since a wide box scaled like a mark would fly across the screen */
+.links__lock.is-row { animation-name: links-lock-row; }
+@keyframes links-lock-row { 0% { transform: scale(1.12, 2.2); opacity: 0; } 55% { transform: scale(0.99, 0.85); opacity: var(--lo); } 100% { transform: scale(1); opacity: var(--lo); } }
 @keyframes links-lock { 0% { transform: scale(2.4) rotate(45deg); opacity: 0; } 45% { transform: scale(1.3) rotate(0deg); opacity: var(--lo); } 70% { transform: scale(0.85); } 100% { transform: scale(1); opacity: var(--lo); } }
 @media (prefers-reduced-motion: reduce) {
   .links__path, .links__lock, .links__dot, .links__svg > g, .ax-issues__row.is-new { animation: none !important; }

@@ -42,8 +42,11 @@ export interface Mark {
   notes: string[];
 }
 
-/** A view's point for a record, and optionally the radius of the mark there, which the lock brackets clear. */
-export type Anchor = (id: string) => { x: number; y: number; r?: number } | null;
+/**
+ * A view's point for a record. The radius of a small mark there, or the width and height of a row centred on the
+ * point, set the size of the lock brackets.
+ */
+export type Anchor = (id: string) => { x: number; y: number; r?: number; w?: number; h?: number } | null;
 
 type P = { x: number; y: number };
 
@@ -55,6 +58,8 @@ export interface Hit {
   x: number;
   y: number;
   r?: number;
+  w?: number;
+  h?: number;
   /** When the lock lands, in ms on the `performance.now()` clock. */
   at: number;
   /** Whether the hit sits in the panel the gesture came from, so no leader runs to it. */
@@ -70,7 +75,7 @@ export interface Ripple {
   kind: "select" | "open" | "hover";
   t0: number;
   /** Where leaders start: the nearest hit in the source panel, or the point of the gesture. */
-  from: P | null;
+  from: (P & { w?: number; h?: number }) | null;
   /** The panel the gesture came from. */
   panel: Element | null;
   hits: Hit[];
@@ -206,7 +211,7 @@ class Hub extends EventTarget {
   }
 
   locate(id: string) {
-    const out: { x: number; y: number; r?: number }[] = [];
+    const out: { x: number; y: number; r?: number; w?: number; h?: number }[] = [];
     for (const a of this.anchors) {
       const p = a(id);
       if (p) out.push(p);
@@ -257,7 +262,7 @@ class Hub extends EventTarget {
     for (const id of ids)
       this.locate(id).forEach((p, n) => {
         const pan = panelAt(p);
-        hits.push({ id, n, x: p.x, y: p.y, r: p.r, at: t0, src: !!panel && pan === panel, panel: pan });
+        hits.push({ id, n, x: p.x, y: p.y, r: p.r, w: p.w, h: p.h, at: t0, src: !!panel && pan === panel, panel: pan });
       });
     if (hits.length > 48) hits.length = 48;
     const dist = (h: Hit) => (from ? Math.hypot(h.x - from.x, h.y - from.y) : 0);
@@ -274,7 +279,7 @@ class Hub extends EventTarget {
     }
     const src = hits.filter((h) => h.src).sort((a, b) => dist(a) - dist(b))[0];
     const end = hits.reduce((m, h) => Math.max(m, h.at), t0);
-    return { kind, t0, from: src ? { x: src.x, y: src.y } : from, panel, hits, end };
+    return { kind, t0, from: src ? { x: src.x, y: src.y, w: src.w, h: src.h } : from, panel, hits, end };
   }
 }
 
