@@ -1006,7 +1006,10 @@ export abstract class AxCanvas extends AxElement {
     if (this.arrive === "fade") {
       g.save();
       g.globalCompositeOperation = "destination-in";
-      g.fillStyle = `rgba(0,0,0,${e})`;
+      // under a print palette a translucent fill style would print as black ink over the scene, so the mask's alpha
+      // goes through globalAlpha with an opaque style
+      g.globalAlpha = e;
+      g.fillStyle = "#000";
       g.fillRect(0, 0, this.w, this.h);
       g.restore();
       return;
