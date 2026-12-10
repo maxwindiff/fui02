@@ -1,6 +1,6 @@
 import { AxElement, el, scope, store, storeOf, type Store } from "./core";
 import { morph } from "./layout";
-import { watchAlerts } from "./motion";
+import { heartbeat, watchAlerts } from "./motion";
 
 /**
  * The root of an AX surface. Without its own store a screen follows the page-wide `store`, which styles the
@@ -32,6 +32,8 @@ export class AxScreen extends AxElement {
 export class AxPanel extends AxElement {
   static observedAttributes = ["title", "sub", "code"];
   private titleEl!: HTMLElement;
+  private nameEl = el("span", "ax-panel__name");
+  private subEl = el("b");
   private codeEl!: HTMLElement;
   private metaEl!: HTMLElement;
   private text = "";
@@ -62,6 +64,7 @@ export class AxPanel extends AxElement {
     if (!this.hasAttribute("title") && !this.hasAttribute("code") && !head.querySelector("[slot]")) head.hidden = true;
     this.append(head, body);
     this.attributeChangedCallback();
+    this.whileConnected(() => heartbeat(this, this.codeEl));
   }
 
   attributeChangedCallback() {
@@ -76,8 +79,17 @@ export class AxPanel extends AxElement {
       this.text = attrTitle;
       this.removeAttribute("title");
     }
-    this.titleEl.textContent = this.text + (this.hasAttribute("sub") ? " " : "");
-    if (this.hasAttribute("sub")) this.titleEl.append(el("b", "", this.str("sub")));
+    this.nameEl.textContent = this.text;
+    this.subEl.textContent = this.str("sub");
+    if (this.hasAttribute("sub")) this.titleEl.replaceChildren(this.nameEl, " ", this.subEl);
+    else this.titleEl.replaceChildren(this.nameEl);
+  }
+
+  /** The title's name and sub elements, each with the text it shows, so that an assembly can decode them. */
+  get titleParts(): [HTMLElement, string][] {
+    const parts: [HTMLElement, string][] = [[this.nameEl, this.text]];
+    if (this.hasAttribute("sub")) parts.push([this.subEl, this.str("sub")]);
+    return parts.filter(([, t]) => t);
   }
 
   get body() {

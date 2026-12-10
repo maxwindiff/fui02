@@ -65,7 +65,7 @@ let stopJobs: (() => void) | null = null;
 let lastRun = 0;
 
 /** Ends the text motion running on `node`, writing its final text. */
-function settle(node: HTMLElement) {
+export function settle(node: HTMLElement) {
   const j = jobs.get(node);
   if (!j) return;
   jobs.delete(node);
@@ -82,9 +82,9 @@ function run(node: HTMLElement, step: (now: number) => boolean, end: () => void)
   });
 }
 
-/** Whether text motion should run on `node` at all. */
-function moving(node: HTMLElement) {
-  return !reducedMotion.matches && storeOf(node).s.updates !== "off" && node.isConnected;
+/** Whether text motion should run on `node` at all. Motion that is not data arriving runs with updates off. */
+function moving(node: HTMLElement, data = true) {
+  return !reducedMotion.matches && (!data || storeOf(node).s.updates !== "off") && node.isConnected;
 }
 
 const GLYPHS = ["0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz"];
@@ -94,10 +94,14 @@ const GLYPHS = ["0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrs
  * character it replaces: digits through digits, capitals through capitals. Only characters in `scramble` change,
  * so a code can keep its letter and decode its number. The node holds the width of the final text, and the decode
  * takes six steps of 40 ms, scaled by the dialect.
+ *
+ * With `delay`, the node shows nothing for that many ms, scaled by the dialect, before the decode starts. With
+ * `arrive`, the text is new to the screen rather than a changed value, so it decodes even when it has not changed
+ * and with updates off.
  */
-export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join("")) {
+export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join(""), opts: { delay?: number; arrive?: boolean } = {}) {
   settle(node);
-  if (!moving(node) || node.textContent === text) return setText(node, text);
+  if (!moving(node, !opts.arrive) || (!opts.arrive && node.textContent === text)) return setText(node, text);
   node.textContent = text;
   const w = node.getBoundingClientRect().width;
   const st = node.style;
@@ -107,7 +111,7 @@ export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join("
   st.whiteSpace = "nowrap";
   const s = storeOf(node).s;
   const ms = 240 * DIALECTS[s.dialect].dur;
-  const t0 = performance.now();
+  const t0 = performance.now() + (opts.delay ?? 0) * DIALECTS[s.dialect].dur;
   const pick = (c: string) => {
     const a = scramble.includes(c) && GLYPHS.find((g) => g.includes(c));
     return a ? a[(Math.random() * a.length) | 0] : c;
@@ -116,10 +120,12 @@ export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join("
     const lock = Math.round(text.length * k);
     node.textContent = text.slice(0, lock) + Array.from(text.slice(lock), pick).join("");
   };
-  write(0);
+  if (opts.delay) node.textContent = "";
+  else write(0);
   run(
     node,
     (now) => {
+      if (now < t0) return false;
       const k = Math.min(1, (now - t0) / ms);
       write(Math.floor(k * 6) / 6);
       return k >= 1;
@@ -230,3 +236,61 @@ export function watchAlerts(st: Store) {
 }
 reducedMotion.addEventListener?.("change", syncAlert);
 watchAlerts(store);
+
+/*
+ * Heartbeat. While live data is on, a short dash crosses the top edge of each titled top-level panel, stepping
+ * BEAT_STEP px on each tick of the data clock. Each panel's dash sets off once every BEAT_CYCLE ticks at a phase of
+ * its own, and rests out of sight between crossings. On the tick when the dash leaves the code chip, the chip inverts.
+ * A panel holding alert content gets a red dash. The cost is one transform write per moving dash per tick.
+ */
+const BEAT_STEP = 32, BEAT_CYCLE = 80;
+interface Beat { panel: HTMLElement; dash: HTMLElement; code: HTMLElement; phase: number; w: number; at: number; hit: boolean }
+const beats = new Set<Beat>();
+const beatSize = new ResizeObserver((es) => {
+  for (const e of es) for (const b of beats) if (b.panel === e.target) b.w = e.contentRect.width;
+});
+let beatTick = 0;
+let beatClock = false;
+
+function stepBeats() {
+  beatTick++;
+  for (const b of beats) {
+    const s = storeOf(b.panel).s;
+    const on = s.beat && s.live && !reducedMotion.matches;
+    const step = (beatTick + b.phase) % BEAT_CYCLE;
+    const x = step * BEAT_STEP - 10;
+    const at = on && x < b.w ? x : -1;
+    if (b.hit) b.code.classList.remove("is-beat"), (b.hit = false);
+    if (at === b.at) continue;
+    if (at < 0) b.dash.classList.remove("is-on");
+    else {
+      if (b.at < 0) b.dash.classList.toggle("is-alert", !!b.panel.querySelector(ALERT));
+      b.dash.style.transform = `translateX(${at}px)`;
+      b.dash.classList.add("is-on");
+      if (step === 1) b.code.classList.add("is-beat"), (b.hit = true);
+    }
+    b.at = at;
+  }
+}
+
+/**
+ * Gives `panel` a heartbeat dash along its top edge, until the returned function runs. Rail and bare panels, nested
+ * panels and panels without a head get none.
+ */
+export function heartbeat(panel: HTMLElement, code: HTMLElement): () => void {
+  const head = panel.querySelector<HTMLElement>(":scope > .ax-panel__head");
+  if (panel.hasAttribute("variant") || panel.parentElement?.closest("ax-panel") || !head || head.hidden) return () => {};
+  const dash = el("i", "ax-panel__beat");
+  dash.setAttribute("aria-hidden", "true");
+  panel.append(dash);
+  const b: Beat = { panel, dash, code, phase: Math.floor(Math.random() * BEAT_CYCLE), w: panel.clientWidth, at: -1, hit: false };
+  beats.add(b);
+  beatSize.observe(panel);
+  if (!beatClock) (beatClock = true), onData(stepBeats);
+  return () => {
+    beats.delete(b);
+    beatSize.unobserve(panel);
+    code.classList.remove("is-beat");
+    dash.remove();
+  };
+}

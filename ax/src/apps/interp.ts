@@ -241,6 +241,8 @@ function tokCardOff(now = false) {
  * position.
  */
 export class LensGrid extends AxCanvas {
+  /** The prompt sequence reveals the grid when the tab assembles. */
+  protected arrive = "own" as const;
   private cell: [number, number] | null = null;
   /** The cursor glides from `from` to `ip.layer` over `ms`, starting at `t0`. */
   private cur = { from: 11, t0: -Infinity, ms: 160 };
@@ -674,6 +676,7 @@ const cellNum = (v: number) => (v >= 0.995 ? "1.0" : v.toFixed(2).slice(1));
  * settle. Clicking a row pins it as the query, and leaders then run from the query to the tokens it attends to most.
  */
 export class PatternView extends AxCanvas {
+  protected arrive = "own" as const;
   private key = "";
   private prompt = -1;
   /** The matrix the cells morph toward, and their square-root weights at the start of the morph. */
@@ -1285,6 +1288,9 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && ip.pin >= 0) pattern.pin(-1);
   }, { signal: hub.signal });
+  // the prompt sequence is I1's and I2's part of the tab-entry assembly
+  toks.dataset.arrive = "";
+  stage.addEventListener("assemble", () => startSeq(toks), { signal: hub.signal });
   paintToks();
   run();
   return () => {

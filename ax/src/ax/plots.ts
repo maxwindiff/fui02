@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, capture, ambientLoop, ease, el, every, fmt, keys, pad, seeded, toneColor, walk, type Listener, type ListenOpts, type Theme } from "./core";
+import { AxCanvas, alpha, capture, ambientLoop, ease, el, every, fmt, keys, pad, revealEase, seeded, toneColor, walk, type Listener, type ListenOpts, type Theme } from "./core";
 import { hub } from "./hub";
 import { heatColor } from "./meters";
 import { decode } from "./motion";
@@ -304,9 +304,14 @@ export class AxLine extends AxCanvas {
     }
   }
 
+  protected arrive = "own" as const;
+
   protected draw(th: Theme) {
     const g = this.g;
     const strip = this.hasAttribute("strip");
+    // on arrival the axes stand at once and the traces draw on from the left behind pen heads
+    const ar = this.arrival();
+    const re = ar == null ? 1 : revealEase(ar, this.store.s);
     const right = this.hasAttribute("tags") ? 40 : 6;
     const P = { x: 30, y: 6, w: this.w - 30 - right, h: this.h - 6 - 16 - (strip ? 12 : 0) };
     const S = this.shown();
@@ -354,7 +359,7 @@ export class AxLine extends AxCanvas {
 
     g.save();
     g.beginPath();
-    g.rect(P.x, P.y - 4, P.w, P.h + 8);
+    g.rect(P.x, P.y - 4, P.w * re, P.h + 8);
     g.clip();
     S.forEach((s, si) => {
       const color = toneColor(this.tones[si] || "s1", th);
@@ -378,9 +383,20 @@ export class AxLine extends AxCanvas {
     });
     if (this.ghostData) this.drawGhost(th, P, Y);
     g.restore();
+    if (re < 1) {
+      const x = P.x + P.w * re, k = i0 + re * (i1 - i0) - off;
+      this.hair(x, P.y, x, P.y + P.h, th.text, 0.35 * (1 - re));
+      S.forEach((s, si) => {
+        const y = Y(at(s, Math.max(0, Math.min(n - 1, k))));
+        g.fillStyle = alpha(th.void, 0.9);
+        g.fillRect(x - 3.5, y - 3.5, 7, 7);
+        g.fillStyle = si === 0 ? th.text : toneColor(this.tones[si] || "s1", th);
+        g.fillRect(x - 2, y - 2, 4, 4);
+      });
+    }
 
     // live heads: the newest sample of each series as a pen point, so an arriving sample reads as the pen moving
-    if (this.store.s.heads && this.hasAttribute("live") && this.store.s.live && i1 === n - 1) {
+    if (re >= 1 && this.store.s.heads && this.hasAttribute("live") && this.store.s.live && i1 === n - 1) {
       S.forEach((s, si) => {
         const x = X(i1), y = Y(at(s, i1 - off));
         g.fillStyle = alpha(th.void, 0.9);
@@ -403,7 +419,7 @@ export class AxLine extends AxCanvas {
       const cw = P.w / (i1 - i0 + 1);
       g.save();
       g.beginPath();
-      g.rect(P.x, sy, P.w, sh);
+      g.rect(P.x, sy, P.w * re, sh);
       g.clip();
       for (let i = j0; i <= i1; i++) {
         g.fillStyle = heatColor(s[i], this.tones[0]);
@@ -412,7 +428,7 @@ export class AxLine extends AxCanvas {
       g.restore();
     }
 
-    if (this.hasAttribute("tags")) {
+    if (re >= 1 && this.hasAttribute("tags")) {
       // the tag rides with its pen head and shows the sample nearest the right edge, so its number changes once
       const k = Math.max(0, Math.round(i1 - off));
       const tags = S.map((s, si) => ({ y: Y(at(s, i1 - off)), v: s[k], c: toneColor(this.tones[si] || "s1", th) })).sort((a, b) => a.y - b.y);
@@ -691,11 +707,15 @@ export class AxBars extends AxCanvas {
     this.stop2?.();
   }
 
+  protected arrive = "own" as const;
+
   protected draw(th: Theme) {
     const g = this.g;
     const P = { x: 26, y: 6, w: this.w - 30, h: this.h - 22 };
-    const V = this.shown();
-    const n = V.length;
+    // on arrival the bins rise one after another from the left, each over 60% of the reveal
+    const ar = this.arrival();
+    const n = this.values.length;
+    const V = ar == null ? this.shown() : this.shown().map((v, i) => v * revealEase((ar - (0.4 * i) / Math.max(1, n - 1)) / 0.6, this.store.s));
     const color = toneColor(this.str("tone", "s1"), th);
     const ra = 0.25 + th.rules * 0.5;
     for (const v of [0, 0.25, 0.5, 0.75, 1]) {
@@ -728,7 +748,7 @@ export class AxBars extends AxCanvas {
       if (i % every === 0) this.label((this.str("prefix") || "") + pad(i * step, step === 1 ? 2 : 3), x + bw / 2, this.h - 7, th.text, 8, "center", 0.66);
     });
     // the peak marker slides from the old peak bin to the new one, riding the tops of the bins it passes
-    if (n) {
+    if (n && ar == null) {
       const pk = this.peakAt();
       const a = Math.floor(pk), b = Math.min(n - 1, a + 1);
       const v = V[a] + (V[b] - V[a]) * (pk - a);
@@ -865,6 +885,8 @@ export class AxHeat extends AxCanvas {
     const dx = Math.round(this.off * (1 - this.eased("slide")) * cw);
     // the newest column arrives lifted toward the text ink and steps down to its values in three steps
     const lift = 1 - Math.floor(this.progress("arrive") * 3) / 3;
+    // on arrival the columns land one after another from the left, each lifted the same way
+    const ar = this.arrival();
     g.save();
     g.beginPath();
     g.rect(P.x, P.y, P.w, P.h);
@@ -875,6 +897,15 @@ export class AxHeat extends AxCanvas {
         // cell edges are rounded separately so every gap is exactly 1px wide
         const cx = Math.round(P.x + x * cw) + dx, cy = Math.round(P.y + y * ch);
         const w = Math.max(1, Math.round(P.x + (x + 1) * cw) + dx - cx - 1), h = Math.max(1, Math.round(P.y + (y + 1) * ch) - cy - 1);
+        const q = ar == null ? 1 : (ar - (0.75 * Math.max(0, x)) / cols - (0.06 * y) / rows) / 0.2;
+        if (q <= 0) continue;
+        if (q < 1) {
+          g.fillStyle = heatColor(v, tone);
+          g.fillRect(cx, cy, w, h);
+          g.fillStyle = alpha(th.text, 0.4 * (1 - Math.floor(q * 3) / 3));
+          g.fillRect(cx, cy, w, h);
+          continue;
+        }
         g.fillStyle = heatColor(v, tone);
         g.fillRect(cx, cy, w, h);
         if (x === cols - 1 && lift > 0) {

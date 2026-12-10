@@ -61,6 +61,9 @@ export interface Settings {
   updates: string;
   heads: boolean;
   alert: string;
+  arrive: boolean;
+  beat: boolean;
+  swap: boolean;
   sceneLidar: boolean;
   sceneCuts: boolean;
   sceneRing: boolean;
@@ -93,6 +96,9 @@ export const DEFAULTS: Settings = {
   updates: "tail",
   heads: true,
   alert: "off",
+  arrive: true,
+  beat: true,
+  swap: true,
   sceneTrail: true,
   sceneLidar: true,
   sceneCuts: true,
@@ -144,6 +150,17 @@ const EASES: Record<string, (t: number) => number> = {
 /** Eases linear progress `t` from 0 to 1 in the dialect of `s`. */
 export function ease(t: number, s: Settings = store.s) {
   return t >= 1 ? 1 : t <= 0 ? 0 : EASES[s.dialect](t);
+}
+
+/**
+ * Eases the progress `t` of a reveal, such as a canvas drawing itself on during an assembly. It decelerates less than
+ * the snap and glide easings, so the reveal keeps visible pace to its end. The stepped dialect quantizes it into six
+ * steps.
+ */
+export function revealEase(t: number, s: Settings = store.s) {
+  if (t >= 1) return 1;
+  if (t <= 0) return 0;
+  return s.dialect === "stepped" ? Math.floor(t * 6) / 6 : 1 - (1 - t) ** 2;
 }
 
 const STORAGE_KEY = "ax.settings.v1";
@@ -740,6 +757,16 @@ export abstract class AxCanvas extends AxElement {
   private lastSlot = -1;
   /** The time of the frame being drawn, in ms on the `performance.now()` clock. */
   protected now = 0;
+  /**
+   * When the canvas starts to appear in a tab-entry assembly, on the `performance.now()` clock, or null outside one.
+   * `assemble()` in layout.ts sets it.
+   */
+  arriveAt: number | null = null;
+  /**
+   * How the canvas appears in an assembly. With "wipe", each frame clears what lies right of an edge that moves left
+   * to right. With "own", `draw()` reads `arrival()` and reveals the view its own way.
+   */
+  protected arrive: "wipe" | "own" = "wipe";
 
   static all = new Set<AxCanvas>();
 
@@ -850,6 +877,7 @@ export abstract class AxCanvas extends AxElement {
     printOn(g, th.print);
     try {
       this.draw(th);
+      if (this.arrive === "wipe" && this.arriveAt != null) this.wipe(th);
     } finally {
       drawing = null;
     }
@@ -946,6 +974,38 @@ export abstract class AxCanvas extends AxElement {
     if (k >= 1) return null;
     this.tweens.set(key, { t0: at, ms: d });
     return Math.max(0, k);
+  }
+
+  /**
+   * Progress from 0 to 1 of the canvas's part in a tab-entry assembly, `ms` long at the snap dialect, or null outside
+   * one. It reads 0 until `arriveAt`, and the canvas redraws until the part ends.
+   */
+  protected arrival(ms = 480): number | null {
+    const k = this.since(this.arriveAt, ms, "arrive");
+    if (k == null) this.arriveAt = null;
+    return k;
+  }
+
+  /** Ends the canvas's part in an assembly at once, so the next frame draws the final state. */
+  arrived() {
+    this.arriveAt = null;
+    this.tweens.delete("arrive");
+    this.invalidate();
+  }
+
+  /** Clears the canvas right of the assembly's moving edge, and marks the edge with a hairline that fades as it goes. */
+  private wipe(th: Theme) {
+    const k = this.arrival();
+    if (k == null) return;
+    const e = revealEase(k, this.store.s);
+    const x = Math.round(this.w * e);
+    const g = this.g;
+    g.clearRect(x, 0, this.w - x + 1, this.h);
+    if (k <= 0 || e >= 1) return;
+    g.fillStyle = alpha(th.text, 0.75 * (1 - e * e));
+    g.fillRect(x - 1, 0, 1, this.h);
+    g.fillRect(x - 4, 0, 4, 1);
+    g.fillRect(x - 4, this.h - 1, 4, 1);
   }
 
   /** The settings this canvas draws from, found on connect. */

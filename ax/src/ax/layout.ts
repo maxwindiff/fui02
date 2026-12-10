@@ -1,4 +1,6 @@
-import { AxCanvas, el, reducedMotion } from "./core";
+import { AxCanvas, DIALECTS, el, reducedMotion, storeOf } from "./core";
+import type { AxPanel } from "./frame";
+import { decode, settle } from "./motion";
 
 /*
  * Layout motion. A layout change (zoom, dock, fold, a drawer opening) runs inside `morph()`, which animates each
@@ -170,4 +172,129 @@ export class Zoom {
       q.style.top = `${y0 + y - r.top}px`;
     }
   }
+}
+
+/*
+ * Tab-entry assembly. The times are in ms at the snap dialect, counted from the mount, and each panel starts `gap` ms
+ * after the one before it in reading order:
+ *   0 to 150      the panel's frame traces from its code corner and its header band wipes open from the same corner
+ *   120 to 420    the panel's title decodes
+ *   200 to 800    its canvases reveal, its table rows slide in, and its other contents switch on
+ * Canvases reveal through `AxCanvas.arriveAt`: by default a wipe from the left, while plots such as `ax-line` and
+ * `ax-heat` draw their own reveal. An app whose views have their own entry sequence listens for `assemble` on the
+ * stage and plays it then.
+ */
+const TITLE = 120, BODY = 200, REVEAL = 480, ROWS = 14;
+
+let running: { stage: HTMLElement; stop: (cut: boolean) => void } | null = null;
+
+/** Ends a running assembly. With `cut`, everything lands on its final state at once. */
+export function endAssembly(cut = true) {
+  running?.stop(cut);
+}
+
+/** Marks the elements under `node` that switch on as a whole, down to the views that reveal in their own way. */
+function plain(node: Element, out: HTMLElement[]) {
+  for (const c of Array.from(node.children) as HTMLElement[]) {
+    if (c.matches(".ax-canvas, ax-table, ax-panel, [data-arrive]")) continue;
+    if (c.querySelector(".ax-canvas, ax-table, ax-panel, [data-arrive]")) plain(c, out);
+    else out.push(c);
+  }
+}
+
+/**
+ * Plays the tab-entry assembly on the panels under `stage`, as the table above lays out. It skips under reduced motion,
+ * with live data off, and with the arrive setting off. A pointer press, key or wheel ends it at its final state.
+ */
+export function assemble(stage: HTMLElement) {
+  endAssembly();
+  const s = storeOf(stage).s;
+  if (!s.arrive || !s.live || reducedMotion.matches) return;
+  const k = DIALECTS[s.dialect].dur;
+  const t0 = performance.now();
+  const panels = Array.from(stage.querySelectorAll<AxPanel>("ax-panel")).filter((p) => !p.parentElement?.closest("ax-panel") && p.getClientRects().length);
+  const box = new Map(panels.map((p) => [p, p.getBoundingClientRect()]));
+  panels.sort((a, b) => {
+    const A = box.get(a)!, B = box.get(b)!;
+    return Math.abs(A.top - B.top) > 24 ? A.top - B.top : A.left - B.left;
+  });
+  const gap = Math.min(24, 120 / Math.max(1, panels.length - 1));
+  stage.style.setProperty("--ax-as", `${gap}ms`);
+  const titles: HTMLElement[] = [];
+  const marked: HTMLElement[] = [];
+  const views: AxCanvas[] = [];
+  panels.forEach((p, i) => {
+    const d = i * gap;
+    p.style.setProperty("--ax-ai", String(i));
+    for (const q of [p, ...p.querySelectorAll<AxPanel>("ax-panel")])
+      for (const [node, text] of q.titleParts ?? []) {
+        decode(node, text, undefined, { delay: TITLE + d, arrive: true });
+        titles.push(node);
+      }
+    for (const c of p.querySelectorAll<AxCanvas>(".ax-canvas")) {
+      c.arriveAt = t0 + (BODY + d) * k;
+      c.invalidate();
+      views.push(c);
+    }
+    for (const t of p.querySelectorAll("ax-table"))
+      t.querySelectorAll<HTMLElement>("tbody tr").forEach((r, j) => j < ROWS && (r.style.setProperty("--ax-ar", String(j)), marked.push(r)));
+    const body = p.querySelector(":scope > .ax-panel__body");
+    const flat: HTMLElement[] = [];
+    if (body) plain(body, flat);
+    for (const n of flat) n.classList.add("ax-asm-in");
+    marked.push(...flat);
+  });
+  stage.classList.remove("ax-assemble");
+  void stage.offsetWidth;
+  stage.classList.add("ax-assemble");
+  stage.dispatchEvent(new CustomEvent("assemble", { detail: { t0 } }));
+
+  const ac = new AbortController();
+  const end = (BODY + REVEAL + (panels.length - 1) * gap) * k;
+  const timer = setTimeout(() => endAssembly(false), end + 40);
+  const me = {
+    stage,
+    stop(cut: boolean) {
+      if (running !== me) return;
+      running = null;
+      ac.abort();
+      clearTimeout(timer);
+      stage.classList.remove("ax-assemble");
+      for (const n of marked) n.classList.remove("ax-asm-in"), n.style.removeProperty("--ax-ar");
+      if (!cut) return;
+      for (const n of titles) settle(n);
+      for (const c of views) c.arrived();
+    },
+  };
+  running = me;
+  for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, () => endAssembly(), { capture: true, passive: true, signal: ac.signal });
+}
+
+let swapping = 0;
+
+/**
+ * Runs `change`, which replaces what `stage` shows, as a tab transition. The outgoing view fades out and sinks a few
+ * pixels while the incoming one fades in, or assembles when `change` starts an assembly. The chrome around the stage
+ * stays live, so a tab bar's indicator glides across meanwhile. `parts` are further regions that change with the
+ * stage, such as a status line, and they crossfade. Without view transitions, under reduced motion or with the swap
+ * setting off, the change cuts.
+ */
+export async function swap(stage: HTMLElement, parts: HTMLElement | HTMLElement[], change: () => void) {
+  const start = (document as unknown as { startViewTransition?: StartViewTransition }).startViewTransition;
+  if (!start || reducedMotion.matches || !storeOf(stage).s.swap || !stage.childElementCount) return change();
+  const my = ++swapping;
+  const named = [stage, ...[parts].flat()];
+  named.forEach((n, i) => n.style.setProperty("view-transition-name", i ? `ax-swap-part${i}` : "ax-swap"));
+  const root = document.documentElement;
+  const t = start.call(document, async () => {
+    change();
+    AxCanvas.flushAll();
+    root.classList.toggle("ax-swap-asm", running?.stage === stage);
+  });
+  try {
+    await t.finished;
+  } catch {}
+  if (my !== swapping) return;
+  for (const n of named) n.style.removeProperty("view-transition-name");
+  root.classList.remove("ax-swap-asm");
 }
