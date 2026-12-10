@@ -95,11 +95,14 @@ const GLYPHS = ["0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrs
  * so a code can keep its letter and decode its number. The node holds the width of the final text, and the decode
  * takes six steps of 40 ms, scaled by the dialect.
  *
- * With `delay`, the node shows nothing for that many ms, scaled by the dialect, before the decode starts. With
- * `arrive`, the text is new to the screen rather than a changed value, so it decodes even when it has not changed
- * and with updates off.
+ * Options:
+ *   - `delay`: the node shows nothing for that many ms, scaled by the dialect, before the decode starts.
+ *   - `arrive`: the text is new to the screen rather than a changed value, so it decodes even when it has not changed
+ *     and with updates off. It takes four steps over 180 ms.
+ *   - `noise`: the glyphs that stand in for unresolved characters, in place of letters and digits, so that a label
+ *     never reads as another word on the way.
  */
-export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join(""), opts: { delay?: number; arrive?: boolean } = {}) {
+export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join(""), opts: { delay?: number; arrive?: boolean; noise?: string } = {}) {
   settle(node);
   if (!moving(node, !opts.arrive) || (!opts.arrive && node.textContent === text)) return setText(node, text);
   node.textContent = text;
@@ -110,10 +113,10 @@ export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join("
   st.width = `${w}px`;
   st.whiteSpace = "nowrap";
   const s = storeOf(node).s;
-  const ms = 240 * DIALECTS[s.dialect].dur;
+  const ms = (opts.arrive ? 180 : 240) * DIALECTS[s.dialect].dur, n = opts.arrive ? 4 : 6;
   const t0 = performance.now() + (opts.delay ?? 0) * DIALECTS[s.dialect].dur;
   const pick = (c: string) => {
-    const a = scramble.includes(c) && GLYPHS.find((g) => g.includes(c));
+    const a = scramble.includes(c) && (opts.noise || GLYPHS.find((g) => g.includes(c)));
     return a ? a[(Math.random() * a.length) | 0] : c;
   };
   const write = (k: number) => {
@@ -127,7 +130,7 @@ export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join("
     (now) => {
       if (now < t0) return false;
       const k = Math.min(1, (now - t0) / ms);
-      write(Math.floor(k * 6) / 6);
+      write(Math.floor(k * n) / n);
       return k >= 1;
     },
     () => {
@@ -238,13 +241,14 @@ reducedMotion.addEventListener?.("change", syncAlert);
 watchAlerts(store);
 
 /*
- * Heartbeat. While live data is on, a short dash crosses the top edge of each titled top-level panel, stepping
- * BEAT_STEP px on each tick of the data clock. Each panel's dash sets off once every BEAT_CYCLE ticks at a phase of
- * its own, and rests out of sight between crossings. On the tick when the dash leaves the code chip, the chip inverts.
- * A panel holding alert content gets a red dash. The cost is one transform write per moving dash per tick.
+ * Heartbeat. While live data is on, a short dash runs along the line under the header band of each titled top-level
+ * panel, stepping BEAT_STEP px on each tick of the data clock. It sets off from the code chip once every BEAT_CYCLE
+ * ticks, each panel at a phase of its own, and the chip inverts for the first two ticks as the dash leaves it. Between
+ * crossings the dash rests out of sight. While the panel holds content in the alert state, the dash is red. The cost
+ * is one transform write per moving dash per tick.
  */
 const BEAT_STEP = 32, BEAT_CYCLE = 80;
-interface Beat { panel: HTMLElement; dash: HTMLElement; code: HTMLElement; phase: number; w: number; at: number; hit: boolean }
+interface Beat { panel: HTMLElement; dash: HTMLElement; code: HTMLElement; phase: number; w: number; x0: number; at: number; hit: boolean }
 const beats = new Set<Beat>();
 const beatSize = new ResizeObserver((es) => {
   for (const e of es) for (const b of beats) if (b.panel === e.target) b.w = e.contentRect.width;
@@ -258,32 +262,33 @@ function stepBeats() {
     const s = storeOf(b.panel).s;
     const on = s.beat && s.live && !reducedMotion.matches;
     const step = (beatTick + b.phase) % BEAT_CYCLE;
-    const x = step * BEAT_STEP - 10;
+    if (on && step === 0) b.x0 = b.code.offsetWidth;
+    const x = b.x0 + step * BEAT_STEP;
     const at = on && x < b.w ? x : -1;
-    if (b.hit) b.code.classList.remove("is-beat"), (b.hit = false);
-    if (at === b.at) continue;
-    if (at < 0) b.dash.classList.remove("is-on");
-    else {
-      if (b.at < 0) b.dash.classList.toggle("is-alert", !!b.panel.querySelector(ALERT));
+    const hit = at >= 0 && step < 2;
+    if (hit !== b.hit) b.code.classList.toggle("is-beat", (b.hit = hit));
+    if (at < 0) {
+      if (b.at >= 0) b.dash.classList.remove("is-on");
+    } else {
+      b.dash.classList.toggle("is-alert", !!b.panel.querySelector(ALERT));
       b.dash.style.transform = `translateX(${at}px)`;
-      b.dash.classList.add("is-on");
-      if (step === 1) b.code.classList.add("is-beat"), (b.hit = true);
+      if (b.at < 0) b.dash.classList.add("is-on");
     }
     b.at = at;
   }
 }
 
 /**
- * Gives `panel` a heartbeat dash along its top edge, until the returned function runs. Rail and bare panels, nested
- * panels and panels without a head get none.
+ * Gives `panel` a heartbeat dash under its header band, until the returned function runs. `code` is the panel's code
+ * chip. Rail and bare panels, nested panels and panels without a head get none.
  */
 export function heartbeat(panel: HTMLElement, code: HTMLElement): () => void {
   const head = panel.querySelector<HTMLElement>(":scope > .ax-panel__head");
   if (panel.hasAttribute("variant") || panel.parentElement?.closest("ax-panel") || !head || head.hidden) return () => {};
   const dash = el("i", "ax-panel__beat");
   dash.setAttribute("aria-hidden", "true");
-  panel.append(dash);
-  const b: Beat = { panel, dash, code, phase: Math.floor(Math.random() * BEAT_CYCLE), w: panel.clientWidth, at: -1, hit: false };
+  head.append(dash);
+  const b: Beat = { panel, dash, code, phase: Math.floor(Math.random() * BEAT_CYCLE), w: panel.clientWidth, x0: 0, at: -1, hit: false };
   beats.add(b);
   beatSize.observe(panel);
   if (!beatClock) (beatClock = true), onData(stepBeats);

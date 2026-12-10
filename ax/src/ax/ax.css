@@ -180,10 +180,11 @@ ax-panel[variant="bare"] .ax-panel__code { background: none; color: var(--ax-ton
   color: var(--ax-text);
 }
 .ax-panel__title b { font-weight: 600; color: var(--ax-text); }
-/* heartbeat (motion.ts): a dash on the panel's top edge, stepped along by the data clock */
-.ax-panel__beat { position: absolute; left: 0; top: 0; width: 12px; height: 1px; z-index: 2; background: var(--ax-text); pointer-events: none; visibility: hidden; will-change: transform; }
+/* heartbeat (motion.ts): a dash along the foot of the header band, stepped along by the data clock */
+.ax-panel__head { position: relative; }
+.ax-panel__beat { position: absolute; left: 0; bottom: 0; width: 24px; height: 2px; background: var(--ax-text); pointer-events: none; visibility: hidden; will-change: transform; }
 .ax-panel__beat.is-on { visibility: visible; }
-.ax-panel__beat.is-alert { background: var(--ax-alert); height: 2px; }
+.ax-panel__beat.is-alert { background: var(--ax-alert); }
 .ax-panel__code.is-beat { background: var(--ax-tone); color: var(--ax-void); }
 /* badge is always muted; the active panel keeps the solid chip */
 ax-panel[active] .ax-panel__code { background: var(--ax-tone); color: var(--ax-void); box-shadow: none; }
@@ -751,37 +752,44 @@ ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-aler
 @keyframes ax-vt-in { from { opacity: 0; } }
 @keyframes ax-type { from { clip-path: inset(0 100% 0 0); } }
 
-/* tab transition (layout.ts swap). The old stage fades out and sinks 4px. The new one fades in, or shows at once when
-   it assembles, since the assembly builds it up from empty frames. */
+/* tab transition (layout.ts swap). The old stage fades out over 120 ms. When the new one assembles, it stands at
+   full strength from the first frame, so its frames trace over the fading old view. Otherwise the two crossfade over
+   300 ms. */
 ::view-transition-group(ax-swap) { animation: none; }
-::view-transition-old(ax-swap) { animation: ax-swap-out calc(0.16s * var(--ax-mdur)) linear both; }
-::view-transition-new(ax-swap) { animation: ax-vt-in calc(0.3s * var(--ax-mdur)) var(--ax-mease) both; }
-html.ax-swap-asm::view-transition-new(ax-swap) { animation: ax-vt-in calc(0.1s * var(--ax-mdur)) linear both; }
+::view-transition-old(ax-swap) { animation: ax-vt-out calc(0.3s * var(--ax-mdur)) linear both; }
+::view-transition-new(ax-swap) { animation: ax-vt-in calc(0.3s * var(--ax-mdur)) linear both; }
+html.ax-swap-asm::view-transition-old(ax-swap) { animation-duration: calc(0.12s * var(--ax-mdur)); }
+html.ax-swap-asm::view-transition-new(ax-swap) { animation: none; }
 ::view-transition-group(ax-swap-part1), ::view-transition-group(ax-swap-part2) { animation: none; }
 ::view-transition-old(ax-swap-part1), ::view-transition-old(ax-swap-part2) { animation: ax-vt-out calc(0.16s * var(--ax-mdur)) linear both; }
 ::view-transition-new(ax-swap-part1), ::view-transition-new(ax-swap-part2) { animation: ax-vt-in calc(0.3s * var(--ax-mdur)) linear both; }
-@keyframes ax-swap-out { to { opacity: 0; transform: translateY(4px); } }
 
-/* tab-entry assembly (layout.ts assemble). Each panel starts --ax-ai steps of --ax-as after the first. Its frame traces
-   from the code corner, along the top edge and then down the sides, and its header band wipes open from the same
-   corner. Its other contents switch on in steps from 200 ms, and its first table rows slide in one after another. */
+/* tab-entry assembly (layout.ts assemble). Each panel starts --ax-d0 after the first. Its frame's top edge traces
+   from the code corner, 2px and white, then the sides follow and the trace fades. The header band wipes open from
+   the same corner, lit toward the text ink, and settles to its ink before the code chip blinks. The other contents
+   switch on from 80 ms, and the first table rows slide in one after another. */
 @keyframes ax-asm-frame {
-  0% { clip-path: inset(0 100% calc(100% - 1px) 0); box-shadow: inset 0 0 0 1px var(--ax-text); }
-  45% { clip-path: inset(0 0 calc(100% - 1px) 0); box-shadow: inset 0 0 0 1px var(--ax-text); }
-  80% { clip-path: inset(0 0 0 0); box-shadow: inset 0 0 0 1px var(--ax-t45); }
-  100% { clip-path: inset(0 0 0 0); box-shadow: inset 0 0 0 1px transparent; }
+  0% { clip-path: inset(0 100% calc(100% - 2px) 0); box-shadow: inset 0 2px 0 var(--ax-text), inset 0 0 0 1px var(--ax-text); }
+  40% { clip-path: inset(0 0 calc(100% - 2px) 0); box-shadow: inset 0 2px 0 var(--ax-text), inset 0 0 0 1px var(--ax-text); }
+  75% { clip-path: inset(0 0 0 0); box-shadow: inset 0 2px 0 var(--ax-t45), inset 0 0 0 1px var(--ax-t45); }
+  100% { clip-path: inset(0 0 0 0); box-shadow: inset 0 2px 0 transparent, inset 0 0 0 1px transparent; }
 }
+@keyframes ax-asm-band { from { clip-path: inset(0 100% 0 0); background-color: color-mix(in srgb, var(--ax-text) 38%, var(--ax-band)); } 60% { clip-path: inset(0 0 0 0); background-color: color-mix(in srgb, var(--ax-text) 38%, var(--ax-band)); } }
+@keyframes ax-asm-chip { 0%, 99% { background: var(--ax-tone); color: var(--ax-void); } }
 @keyframes ax-asm-in { from { opacity: 0; } }
-@keyframes ax-asm-row { from { opacity: 0; transform: translateX(-10px); } }
-.ax-assemble ax-panel { --ax-ad: calc(var(--ax-ai, 0) * var(--ax-as, 0ms) * var(--ax-mdur)); }
-.ax-assemble ax-panel:not([variant])::after { inset: 0; animation: ax-asm-frame calc(0.3s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
-.ax-assemble ax-panel[variant="rail"]::after,
-.ax-assemble ax-panel > .ax-panel__head { animation: ax-type calc(0.13s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
-.ax-assemble .ax-asm-in { animation: ax-asm-in calc(0.16s * var(--ax-mdur)) steps(4, end) calc(var(--ax-ad) + 0.2s * var(--ax-mdur)) backwards; }
-.ax-assemble ax-table thead { animation: ax-asm-in calc(0.12s * var(--ax-mdur)) steps(3, end) calc(var(--ax-ad) + 0.2s * var(--ax-mdur)) backwards; }
+@keyframes ax-asm-row { from { opacity: 0; transform: translateX(-6px); } }
+.ax-assemble ax-panel { --ax-ad: calc(var(--ax-d0, 0ms) * var(--ax-mdur)); }
+.ax-assemble ax-panel:not([variant])::after { inset: 0; animation: ax-asm-frame calc(0.32s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
+.ax-assemble ax-panel[variant="rail"]::after { animation: ax-type calc(0.18s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
+.ax-assemble ax-panel:not([variant]) > .ax-panel__head { animation: ax-asm-band calc(0.22s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
+.ax-assemble ax-panel[variant] > .ax-panel__head { animation: ax-type calc(0.18s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
+.ax-assemble ax-panel > .ax-panel__head > .ax-panel__code { animation: ax-asm-chip calc(0.1s * var(--ax-mdur)) steps(1, end) calc(var(--ax-ad) + 0.2s * var(--ax-mdur)); }
+.ax-assemble .ax-asm-in { animation: ax-asm-in calc(0.12s * var(--ax-mdur)) linear calc(var(--ax-ad) + 0.08s * var(--ax-mdur)) backwards; }
+.ax-assemble ax-table thead { animation: ax-asm-in calc(0.12s * var(--ax-mdur)) linear calc(var(--ax-ad) + 0.08s * var(--ax-mdur)) backwards; }
 .ax-assemble ax-table tbody tr {
-  animation: ax-asm-row calc(0.18s * var(--ax-mdur)) var(--ax-mease) calc(var(--ax-ad) + (0.2s + var(--ax-ar, 14) * 22ms) * var(--ax-mdur)) backwards;
+  animation: ax-asm-row calc(0.14s * var(--ax-mdur)) var(--ax-mease) calc(var(--ax-ad) + (0.08s + var(--ax-ar, 6) * 16ms) * var(--ax-mdur)) backwards;
 }
+:is(html, ax-screen).ax-dialect-stepped .ax-assemble :is(.ax-asm-in, ax-table thead) { animation-timing-function: steps(3, end); }
 .ax-unfold > * { animation: ax-type calc(0.16s * var(--ax-mdur)) steps(6, end) calc(var(--i, 0) * 28ms * var(--ax-mdur)) backwards; }
 
 .ax-canvas:focus-visible, ax-table:focus-visible { outline: 1px solid var(--ax-accent); outline-offset: -1px; }

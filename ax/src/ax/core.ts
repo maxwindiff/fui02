@@ -980,7 +980,7 @@ export abstract class AxCanvas extends AxElement {
    * Progress from 0 to 1 of the canvas's part in a tab-entry assembly, `ms` long at the snap dialect, or null outside
    * one. It reads 0 until `arriveAt`, and the canvas redraws until the part ends.
    */
-  protected arrival(ms = 480): number | null {
+  protected arrival(ms = 380): number | null {
     const k = this.since(this.arriveAt, ms, "arrive");
     if (k == null) this.arriveAt = null;
     return k;
@@ -993,7 +993,7 @@ export abstract class AxCanvas extends AxElement {
     this.invalidate();
   }
 
-  /** Clears the canvas right of the assembly's moving edge, and marks the edge with a hairline that fades as it goes. */
+  /** Clears the canvas right of the assembly's moving edge, and marks the edge with short ticks at its top and bottom. */
   private wipe(th: Theme) {
     const k = this.arrival();
     if (k == null) return;
@@ -1002,10 +1002,9 @@ export abstract class AxCanvas extends AxElement {
     const g = this.g;
     g.clearRect(x, 0, this.w - x + 1, this.h);
     if (k <= 0 || e >= 1) return;
-    g.fillStyle = alpha(th.text, 0.75 * (1 - e * e));
-    g.fillRect(x - 1, 0, 1, this.h);
-    g.fillRect(x - 4, 0, 4, 1);
-    g.fillRect(x - 4, this.h - 1, 4, 1);
+    g.fillStyle = th.text;
+    g.fillRect(x - 1, 0, 1, 5);
+    g.fillRect(x - 1, this.h - 5, 1, 5);
   }
 
   /** The settings this canvas draws from, found on connect. */

@@ -309,7 +309,7 @@ export class AxLine extends AxCanvas {
   protected draw(th: Theme) {
     const g = this.g;
     const strip = this.hasAttribute("strip");
-    // on arrival the axes stand at once and the traces draw on from the left behind pen heads
+    // on arrival the plot draws on from the left behind a pen head
     const ar = this.arrival();
     const re = ar == null ? 1 : revealEase(ar, this.store.s);
     const right = this.hasAttribute("tags") ? 40 : 6;
@@ -383,17 +383,6 @@ export class AxLine extends AxCanvas {
     });
     if (this.ghostData) this.drawGhost(th, P, Y);
     g.restore();
-    if (re < 1) {
-      const x = P.x + P.w * re, k = i0 + re * (i1 - i0) - off;
-      this.hair(x, P.y, x, P.y + P.h, th.text, 0.35 * (1 - re));
-      S.forEach((s, si) => {
-        const y = Y(at(s, Math.max(0, Math.min(n - 1, k))));
-        g.fillStyle = alpha(th.void, 0.9);
-        g.fillRect(x - 3.5, y - 3.5, 7, 7);
-        g.fillStyle = si === 0 ? th.text : toneColor(this.tones[si] || "s1", th);
-        g.fillRect(x - 2, y - 2, 4, 4);
-      });
-    }
 
     // live heads: the newest sample of each series as a pen point, so an arriving sample reads as the pen moving
     if (re >= 1 && this.store.s.heads && this.hasAttribute("live") && this.store.s.live && i1 === n - 1) {
@@ -439,6 +428,17 @@ export class AxLine extends AxCanvas {
         g.fillRect(P.x + P.w + 3, y - 4, 2, 8);
         this.label(t.v.toFixed(2), P.x + P.w + 8, y, t.c, 8.5, "left", 1);
       }
+    }
+
+    // the plot and its furniture stop at the reveal edge, where a pen head rides the first series
+    if (re < 1) {
+      const x = P.x + P.w * re, k = Math.max(0, Math.min(n - 1, i0 + re * (i1 - i0) - off));
+      g.clearRect(x, 0, this.w - x + 1, this.h);
+      const y = Y(at(S[0], k));
+      g.fillStyle = alpha(th.void, 0.9);
+      g.fillRect(x - 3.5, y - 3.5, 7, 7);
+      g.fillStyle = th.text;
+      g.fillRect(x - 2, y - 2, 4, 4);
     }
 
     const h = this.hover;
@@ -747,6 +747,11 @@ export class AxBars extends AxCanvas {
       }
       if (i % every === 0) this.label((this.str("prefix") || "") + pad(i * step, step === 1 ? 2 : 3), x + bw / 2, this.h - 7, th.text, 8, "center", 0.66);
     });
+    // the axes stop just past the newest rising bin
+    if (ar != null) {
+      const x = Math.round(P.x + Math.min(1, ar / 0.4) * P.w + cw);
+      g.clearRect(x, 0, this.w - x + 1, this.h);
+    }
     // the peak marker slides from the old peak bin to the new one, riding the tops of the bins it passes
     if (n && ar == null) {
       const pk = this.peakAt();
@@ -885,7 +890,7 @@ export class AxHeat extends AxCanvas {
     const dx = Math.round(this.off * (1 - this.eased("slide")) * cw);
     // the newest column arrives lifted toward the text ink and steps down to its values in three steps
     const lift = 1 - Math.floor(this.progress("arrive") * 3) / 3;
-    // on arrival the columns land one after another from the left, each lifted the same way
+    // on arrival the columns land one after another from the left
     const ar = this.arrival();
     g.save();
     g.beginPath();
@@ -897,17 +902,16 @@ export class AxHeat extends AxCanvas {
         // cell edges are rounded separately so every gap is exactly 1px wide
         const cx = Math.round(P.x + x * cw) + dx, cy = Math.round(P.y + y * ch);
         const w = Math.max(1, Math.round(P.x + (x + 1) * cw) + dx - cx - 1), h = Math.max(1, Math.round(P.y + (y + 1) * ch) - cy - 1);
-        const q = ar == null ? 1 : (ar - (0.75 * Math.max(0, x)) / cols - (0.06 * y) / rows) / 0.2;
+        const q = ar == null ? 1 : (ar - (0.8 * Math.max(0, x)) / cols - (0.06 * y) / rows) / 0.2;
         if (q <= 0) continue;
-        if (q < 1) {
-          g.fillStyle = heatColor(v, tone);
-          g.fillRect(cx, cy, w, h);
-          g.fillStyle = alpha(th.text, 0.4 * (1 - Math.floor(q * 3) / 3));
-          g.fillRect(cx, cy, w, h);
-          continue;
-        }
         g.fillStyle = heatColor(v, tone);
         g.fillRect(cx, cy, w, h);
+        if (q < 1) {
+          // a landing column carries a hairline on its left edge, as a pushed column does
+          g.fillStyle = th.text;
+          g.fillRect(cx - 1, cy, 1, h + 1);
+          continue;
+        }
         if (x === cols - 1 && lift > 0) {
           g.fillStyle = alpha(th.text, 0.3 * lift);
           g.fillRect(cx, cy, w, h);
