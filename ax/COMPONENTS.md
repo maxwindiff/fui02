@@ -96,8 +96,8 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
   - `num`, with `decimals` and `unit`. With `bar`, a faint bar behind each value runs as far as the value's share of the column's range over all rows.
   - `delta`: a signed percentage
   - `seg`: a 0-1 meter, with `warn` and `alert` shares
-  - `spark`: an array of values drawn as a sparkline
-  - `status`: `tone:TEXT`, such as `warn:W12`
+  - `spark`: an array of values drawn as a sparkline. While live data is on, a faint highlight sweeps along each sparkline on screen from the left every 8 to 12 seconds, each row out of step with the others.
+  - `status`: `tone:TEXT`, such as `warn:W12`. A status column sorts by severity (alert, warn, info, ok, idle), then by the number in the code.
 - `rows` (property): an array of records keyed by column.
 - `groupBy` (property): a `Grouping` or null. With `{ key, noun?, stat? }`, rows fall into groups by the value of `key`, in name order, under subheads with the group's name and row count. `stat` adds one summary of a num column, as `{ label, key, of }` with `of` one of `median`, `mean`, `sum` or `max`.
 - Sorted by a column other than the group key, groups follow the order of their first rows.
@@ -145,7 +145,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 **`ax-heat`** is a matrix of 0-1 values.
 
 - `data` (property): `{ cells, rows? }`, with `cells` as rows of values and `rows` as row names
-- `push(column)` (method): rolls in a column and drops the oldest. The field slides left by a column, and the new column arrives lifted toward the text ink, with a hairline on its left edge, and steps down to its values in three steps.
+- `push(column)` (method): rolls in a column and drops the oldest. The field slides left by a column, and the new column arrives lifted toward the text ink and steps down to its values in three steps.
 - `tone`, and `labels` for row names when the data has none
 - `lit` (property): row indexes drawn with an outline and a full-strength label. When a hub ripple reaches the map, a second outline grows out from them once.
 - `rowPoint(y)` (method): the viewport point at the left edge of a row's cells, for anchors.
@@ -155,7 +155,7 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 
 - `data` (property): `{ points, clusters? }`. Each point is `{ x, y, c }`, with `c` indexing the cluster names.
 - Fires `brush` with `{ n, total }`, the points inside the brush and the total.
-- With `sample`, `points` points in three clusters come from `seed`. With `live` too, a point eases out from its cluster's centroid every 1.5 seconds, marked with a bracket and a short trace, while another falls back into its centroid.
+- With `sample`, `points` points in three clusters come from `seed`. With `live` too, a point eases out from its cluster's centroid every 1.5 seconds, as a larger mark in the cluster's ink inside a ring of the same ink that closes on it and fades, with a short trace, while another falls back into its centroid.
 
 **`ax-strip`** shows rows of per-sample intensity with a playhead.
 

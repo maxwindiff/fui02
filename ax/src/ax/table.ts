@@ -1,4 +1,4 @@
-import { AxElement, DIALECTS, el, every, fmt, reducedMotion, setText, signed, storeOf, type Listener, type ListenOpts, keys } from "./core";
+import { AxElement, DIALECTS, el, every, fmt, onData, reducedMotion, setText, signed, storeOf, type Listener, type ListenOpts, keys } from "./core";
 import { countTo, decode, tail } from "./motion";
 
 export type ColType = "id" | "text" | "num" | "delta" | "seg" | "spark" | "status";
@@ -31,6 +31,11 @@ export interface Grouping {
 }
 
 const STATUS: Record<string, string> = { ok: "ok", warn: "warn", alert: "alert", idle: "text", info: "s1" };
+/** Sort rank of each status, from the most severe down. */
+const SEVERITY: Record<string, number> = { alert: 4, warn: 3, info: 2, ok: 1, idle: 0 };
+
+/** The sparkline highlight's length and the time it takes to sweep, in seconds before the dialect's scaling. */
+const PULSE_LEN = 24, PULSE_SWEEP = 1.6;
 
 /** Fires `select` with the clicked row, or null when the selection clears. */
 export interface AxTable {
@@ -63,6 +68,17 @@ export class AxTable extends AxElement {
   /** When each row last changed status, so a row that flaps gets only the pip blink. */
   private flaps = new WeakMap<Row, number>();
   private stop: (() => void) | null = null;
+  /** Rows inside the scroll box, so that the sparkline highlight only runs on rows someone can see. */
+  private seen: HTMLTableRowElement[] = [];
+  /** Set when a scroll, resize or new body may have changed which rows are inside the scroll box. */
+  private seenStale = true;
+  private sized: ResizeObserver | null = null;
+  private stopPulse: (() => void) | null = null;
+  private pulseT = 0;
+  private pulseLit = false;
+  /** Each row's highlight phase and period in seconds, kept across sorts. */
+  private pulses = new WeakMap<Row, [number, number]>();
+  private pulseAt = new WeakMap<Element, string>();
   /** Called for each rendered row, so an app can add classes or attributes that survive sorting and filtering. */
   decorate: ((row: Row, tr: HTMLTableRowElement) => void) | null = null;
 
@@ -71,6 +87,7 @@ export class AxTable extends AxElement {
     this.thead = t.createTHead();
     this.tbody = t.createTBody();
     this.append(t);
+    this.addEventListener("scroll", () => (this.seenStale = true), { passive: true });
     this.tbody.addEventListener("click", (e) => {
       const tr = (e.target as Element).closest("tr");
       const row = tr && this.rowOf.get(tr);
@@ -174,7 +191,8 @@ export class AxTable extends AxElement {
     if (this.sortKey) {
       const k = this.sortKey;
       const dir = this.asc ? 1 : -1;
-      v.sort((a, b) => cmp(a[k], b[k]) * dir);
+      const by = this.cmpFor(k);
+      v.sort((a, b) => by(a[k], b[k]) * dir);
     }
     this.ranges.clear();
     for (const c of this.cols) {
@@ -195,7 +213,8 @@ export class AxTable extends AxElement {
       // sorted by another column, the groups follow their first rows, so the top row is the top of the whole sort
       const sk = this.sortKey && this.sortKey !== G.key ? this.sortKey : "";
       const dir = sk ? (this.asc ? 1 : -1) : this.sortKey === G.key && !this.asc ? -1 : 1;
-      const order = (a: string, b: string) => (sk ? cmp(by.get(a)![0][sk], by.get(b)![0][sk]) || a.localeCompare(b) : a.localeCompare(b)) * dir;
+      const c = this.cmpFor(sk);
+      const order = (a: string, b: string) => (sk ? c(by.get(a)![0][sk], by.get(b)![0][sk]) || a.localeCompare(b) : a.localeCompare(b)) * dir;
       for (const k of [...by.keys()].sort(order)) blocks.push([k, by.get(k)!]);
       v = blocks.flatMap((b) => b[1]);
     } else blocks.push([null, v]);
@@ -217,6 +236,11 @@ export class AxTable extends AxElement {
       }
     }
     this.tbody.append(frag);
+    this.seenStale = true;
+  }
+
+  private cmpFor(key: string) {
+    return this.cols.find((c) => c.key === key)?.type === "status" ? cmpStatus : cmp;
   }
 
   private subhead(name: string, rows: Row[]) {
@@ -344,7 +368,65 @@ export class AxTable extends AxElement {
     decode(code, (text || s).toUpperCase(), "0123456789");
   }
 
+  /**
+   * Sweeps a highlight along each sparkline on screen from left to right once per period, on the data clock. Each row
+   * gets a phase and a period between 8 and 12 seconds of its own, so the rows pulse out of step. The highlight runs
+   * only while live data is on and motion is not reduced.
+   */
+  private pulse() {
+    this.sized = new ResizeObserver(() => (this.seenStale = true));
+    this.sized.observe(this);
+    this.stopPulse = onData((dt) => {
+      const ci = this.cols.findIndex((c) => c.type === "spark");
+      const s = storeOf(this).s;
+      const on = s.live && !reducedMotion.matches;
+      if (ci < 0 || (!on && !this.pulseLit)) return;
+      this.pulseLit = on;
+      if (on) this.pulseT += dt;
+      if (on && this.seenStale) this.findSeen(ci);
+      const sweep = PULSE_SWEEP * DIALECTS[s.dialect].dur;
+      // turning off clears every row, since a row can scroll out of view with its highlight lit
+      for (const tr of on ? this.seen : this.trs.values()) {
+        const hl = tr.cells[ci]?.firstElementChild?.children[1];
+        const row = this.rowOf.get(tr);
+        if (!hl || !row) continue;
+        let p = this.pulses.get(row);
+        if (!p) this.pulses.set(row, (p = [Math.random(), 8 + Math.random() * 4]));
+        const t = ((this.pulseT / p[1] + p[0]) % 1) * p[1];
+        let k = on && t < sweep ? t / sweep : -1;
+        if (k > 0 && s.dialect === "stepped") k = Math.floor(k * 6) / 6;
+        const off = k < 0 ? "" : (PULSE_LEN - k * (100 + PULSE_LEN)).toFixed(1);
+        if ((this.pulseAt.get(hl) ?? "") === off) continue;
+        this.pulseAt.set(hl, off);
+        (hl as SVGElement).style.strokeDashoffset = off;
+      }
+    });
+  }
+
+  /**
+   * Collects the rows inside the scroll box, and puts out the highlights of the rows it had before, which the next
+   * tick lights again where they are still in view. This reads layout, so it runs only after a scroll, resize or new
+   * body.
+   */
+  private findSeen(ci: number) {
+    this.seenStale = false;
+    for (const tr of this.seen) {
+      const hl = tr.cells[ci]?.firstElementChild?.children[1] as SVGElement | undefined;
+      if (hl && this.pulseAt.get(hl)) (this.pulseAt.delete(hl), (hl.style.strokeDashoffset = ""));
+    }
+    const top = this.scrollTop, bot = top + this.clientHeight;
+    const t0 = this.tbody.parentElement!.offsetTop;
+    this.seen = [];
+    if (!this.clientHeight) return;
+    for (const tr of this.trs.values()) {
+      const y = t0 + tr.offsetTop;
+      if (y + tr.offsetHeight > top && y < bot) this.seen.push(tr);
+      else if (y >= bot) break;
+    }
+  }
+
   protected connected() {
+    this.pulse();
     if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     this.stop = every(this.num("period", 0.35), () => {
       if (!this.view.length) return;
@@ -376,6 +458,11 @@ export class AxTable extends AxElement {
 
   protected disconnected() {
     this.stop?.();
+    this.stopPulse?.();
+    this.sized?.disconnect();
+    this.sized = null;
+    this.seen = [];
+    this.seenStale = true;
   }
 }
 
@@ -387,6 +474,13 @@ function cmp(a: unknown, b: unknown) {
   if (Array.isArray(a) && Array.isArray(b)) return (a[a.length - 1] as number) - (b[b.length - 1] as number);
   if (typeof a === "number" && typeof b === "number") return a - b;
   return String(a).localeCompare(String(b));
+}
+
+/** Orders status values by severity, then by the number in their code. */
+function cmpStatus(a: unknown, b: unknown) {
+  const [sa, ca = ""] = String(a).split(":"), [sb, cb = ""] = String(b).split(":");
+  const num = (c: string) => Number(c.replace(/\D/g, "")) || 0;
+  return (SEVERITY[sa] ?? -1) - (SEVERITY[sb] ?? -1) || num(ca) - num(cb);
 }
 
 /** Writes `v` into `td`. A cell that already shows a value of the same type changes in place, so it can animate. */
@@ -472,10 +566,13 @@ function sparkSvg(s: number[]) {
   const y = (v: number) => 11 - ((v - lo) / (hi - lo || 1)) * 10;
   const p = document.createElementNS(ns, "path");
   p.setAttribute("d", s.map((v, i) => `${i ? "L" : "M"}${((i / (n - 1)) * 62).toFixed(1)} ${y(v).toFixed(1)}`).join(""));
+  const hl = p.cloneNode() as SVGPathElement;
+  hl.setAttribute("class", "hl");
+  hl.setAttribute("pathLength", "100");
   const dot = document.createElementNS(ns, "circle");
   dot.setAttribute("cx", "62");
   dot.setAttribute("cy", y(s[n - 1]).toFixed(1));
   dot.setAttribute("r", "1.3");
-  sv.append(p, dot);
+  sv.append(p, hl, dot);
   return sv;
 }

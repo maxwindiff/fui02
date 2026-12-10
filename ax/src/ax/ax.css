@@ -503,6 +503,7 @@ ax-table { display: block; position: relative; overflow: auto; min-height: 0; sc
 .ax-cell-seg i.alert { background: var(--ax-alert); }
 .ax-cell-spark { display: block; width: calc(64px * var(--ax-scale)); height: calc(12px * var(--ax-scale)); margin-left: auto; overflow: visible; }
 .ax-cell-spark path { fill: none; stroke: color-mix(in srgb, var(--ax-s1) 50%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.ax-cell-spark path.hl { stroke: color-mix(in srgb, var(--ax-s1) 80%, transparent); stroke-dasharray: 24 200; stroke-dashoffset: 24; }
 .ax-cell-spark circle { fill: var(--ax-text); }
 
 /* canvas plots ------------------------------------------------------- */
@@ -751,10 +752,9 @@ ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-aler
 .ax-d { font-style: normal; }
 .ax-noise { opacity: 0.45; }
 :is(html, ax-screen).ax-updates-tail .ax-d[data-age] { color: var(--ax-text); }
-:is(html, ax-screen).ax-updates-tail .ax-d[data-age="4"] { background: color-mix(in srgb, var(--ax-tone) 30%, transparent); box-shadow: inset 0 -1.5px 0 var(--ax-tone); }
-:is(html, ax-screen).ax-updates-tail .ax-d[data-age="3"] { background: color-mix(in srgb, var(--ax-tone) 18%, transparent); box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--ax-tone) 70%, transparent); }
-:is(html, ax-screen).ax-updates-tail .ax-d[data-age="2"] { background: color-mix(in srgb, var(--ax-tone) 9%, transparent); box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--ax-tone) 40%, transparent); }
-:is(html, ax-screen).ax-updates-tail .ax-d[data-age="1"] { box-shadow: inset 0 -1.5px 0 color-mix(in srgb, var(--ax-tone) 18%, transparent); }
+:is(html, ax-screen).ax-updates-tail .ax-d[data-age="4"] { background: color-mix(in srgb, var(--ax-tone) 30%, transparent); }
+:is(html, ax-screen).ax-updates-tail .ax-d[data-age="3"] { background: color-mix(in srgb, var(--ax-tone) 18%, transparent); }
+:is(html, ax-screen).ax-updates-tail .ax-d[data-age="2"] { background: color-mix(in srgb, var(--ax-tone) 9%, transparent); }
 @keyframes ax-roll { from { transform: translateY(-0.55em); opacity: 0; } 60% { opacity: 1; } }
 :is(html, ax-screen).ax-updates-roll .ax-d { display: inline-block; animation: ax-roll calc(0.2s * var(--ax-mdur)) var(--ax-mease) backwards; }
 

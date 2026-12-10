@@ -906,19 +906,13 @@ export class AxHeat extends AxCanvas {
         if (q <= 0) continue;
         g.fillStyle = heatColor(v, tone);
         g.fillRect(cx, cy, w, h);
-        if (q < 1) {
-          // a landing column carries a hairline on its left edge, as a pushed column does
-          g.fillStyle = th.text;
-          g.fillRect(cx - 1, cy, 1, h + 1);
-          continue;
-        }
-        if (x === cols - 1 && lift > 0) {
-          g.fillStyle = alpha(th.text, 0.3 * lift);
+        // a landing column is lifted toward the text ink, as a pushed column is
+        const up = q < 1 ? 1 : x === cols - 1 ? lift : 0;
+        if (up > 0) {
+          g.fillStyle = alpha(th.text, 0.3 * up);
           g.fillRect(cx, cy, w, h);
-          // a hairline on the column's left edge marks where the new data starts
-          g.fillStyle = alpha(th.text, lift);
-          g.fillRect(cx - 1, cy, 1, h + 1);
         }
+        if (q < 1) continue;
         if (v < 0.2) {
           g.fillStyle = alpha(th.text, 0.18);
           g.fillRect(cx + w / 2 - 0.75, cy + h / 2 - 0.75, 1.5, 1.5);
@@ -1148,8 +1142,9 @@ export class AxScatter extends AxCanvas {
       }
       g.globalAlpha = 1;
     });
-    // an arriving point eases out from its centroid as a 3px white mark with a trace behind it, then settles to its
-    // cluster's ink and size; a leaving one shrinks back into its centroid
+    // an arriving point eases out from its centroid as a 4px mark in its cluster's ink, inside a ring of the same ink
+    // that closes in on it, and settles to the resting size as the ring fades. A void outline keeps both apart from a
+    // dense cluster of the same ink. A leaving point shrinks back into its centroid.
     const fly = (p: ScatterPoint | null, k: number, out: boolean) => {
       const c = p && st[p.c];
       if (!p || !c || k >= 1) return;
@@ -1158,24 +1153,30 @@ export class AxScatter extends AxCanvas {
       const cx = P.x + c.mx * P.w, cy = P.y + (1 - c.my) * P.h;
       const x = P.x + (c.mx + (p.x - c.mx) * f) * P.w, y = P.y + (1 - (c.my + (p.y - c.my) * f)) * P.h;
       const tone = tones[p.c % tones.length];
+      const rx = Math.round(x), ry = Math.round(y);
       if (out) {
-        g.strokeStyle = alpha(th.text, 0.7 * (1 - k));
+        g.strokeStyle = alpha(tone, 0.7 * (1 - k));
         g.lineWidth = 1;
         g.beginPath();
         g.moveTo(cx + (x - cx) * 0.35, cy + (y - cy) * 0.35);
         g.lineTo(x, y);
         g.stroke();
+        const r = 9 - 4.5 * e, a = k < 0.7 ? 1 : (1 - k) / 0.3;
+        g.beginPath();
+        g.arc(rx, ry, r, 0, Math.PI * 2);
+        g.strokeStyle = alpha(th.void, 0.9 * a);
+        g.lineWidth = 3.5;
+        g.stroke();
+        g.strokeStyle = alpha(tone, a);
+        g.lineWidth = 1.5;
+        g.stroke();
       }
-      const sz = out ? (k < 0.6 ? 3 : 2) : 2 - e;
-      const rx = Math.round(x), ry = Math.round(y);
-      if (out && k < 0.6) {
-        // a knockout square under the bracket keeps it visible inside a dense cluster of the same ink
+      const sz = out ? (k < 0.7 ? 4 : 3) : 2 - e;
+      if (out) {
         g.fillStyle = alpha(th.void, 0.9);
-        g.fillRect(rx - 5, ry - 5, 10, 10);
-        g.strokeStyle = th.text;
-        g.strokeRect(rx - 4.5, ry - 4.5, 9, 9);
+        g.fillRect(Math.round(x - sz / 2) - 1, Math.round(y - sz / 2) - 1, sz + 2, sz + 2);
       }
-      g.fillStyle = out && k < 0.6 ? th.text : tone;
+      g.fillStyle = tone;
       g.fillRect(Math.round(x - sz / 2), Math.round(y - sz / 2), sz, sz);
     };
     fly(flying, this.progress("born"), true);
