@@ -223,7 +223,7 @@ export class AxIssues extends AxElement {
         r = el("div", "ax-issues__row");
         const id = f.id;
         r.addEventListener("pointerenter", () => {
-          if (!this.pinned) hub.open(hub.findings.find((x) => x.id === id) ?? null);
+          if (!this.pinned) hub.open(hub.findings.find((x) => x.id === id) ?? null, true);
           this.glyphs.get(id)?.play(GLYPH_MS, 3);
         });
         r.addEventListener("pointerleave", () => !this.pinned && hub.open(null));

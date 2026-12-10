@@ -97,7 +97,9 @@ class Hub extends EventTarget {
   /** The ripple of the last select or opened finding, and of the hovered record. Null when the state came from code. */
   lock: Ripple | null = null;
   hovered: Ripple | null = null;
-  private stamp = { open: false, select: false, hover: false };
+  private stamp = { open: false, select: false, hover: false, preview: false };
+  /** Whether the open finding is only a preview. */
+  previewing = false;
 
   /** Records that views should emphasize: the hovered record, the selection, and the open finding's evidence. */
   isLit(id: string) {
@@ -136,13 +138,19 @@ class Hub extends EventTarget {
     this.emit();
   }
 
-  open(f: Finding | null) {
-    if (f === this.inspect) return;
+  /**
+   * Opens a finding, or closes it with null. A `preview`, as on hovering a finding, lights the evidence and draws its
+   * leaders at once, without the tour, the panel dimming or the `focus` event that moves views to the evidence.
+   */
+  open(f: Finding | null, preview = false) {
+    if (f === this.inspect && preview === this.previewing) return;
     // a rescan replaces a finding with a new object of the same id, which updates the leaders without a new tour
-    if (f?.id !== this.inspect?.id) this.stamp.open = true;
+    if (preview || (!f && this.previewing)) this.stamp.preview = true;
+    else if (f?.id !== this.inspect?.id || this.previewing) this.stamp.open = true;
     this.inspect = f;
+    this.previewing = !!f && preview;
     this.emit();
-    if (f?.focus) this.dispatchEvent(new CustomEvent("focus", { detail: f.focus }));
+    if (f?.focus && !preview) this.dispatchEvent(new CustomEvent("focus", { detail: f.focus }));
   }
 
   addFinding(f: Finding) {
@@ -240,10 +248,11 @@ class Hub extends EventTarget {
       this.queued = false;
       this.lit = new Set([...this.selection, ...(this.hover ? [this.hover] : []), ...(this.inspect?.evidence ?? [])]);
       const st = this.stamp;
-      if (st.open && this.inspect) this.lock = this.ripple("open", this.inspect.evidence);
+      if (st.preview) this.lock = null;
+      else if (st.open && this.inspect) this.lock = this.ripple("open", this.inspect.evidence);
       else if (st.open || (st.select && !this.inspect)) this.lock = this.selection.size ? this.ripple("select", [...this.selection]) : null;
       if (st.hover) this.hovered = this.hover ? this.ripple("hover", [this.hover]) : null;
-      this.stamp = { open: false, select: false, hover: false };
+      this.stamp = { open: false, select: false, hover: false, preview: false };
       this.dispatchEvent(new Event("change"));
     });
   }

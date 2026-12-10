@@ -97,7 +97,7 @@ export const DEFAULTS: Settings = {
   heads: true,
   alert: "off",
   arrive: true,
-  beat: true,
+  beat: false,
   swap: true,
   sceneTrail: true,
   sceneLidar: true,
