@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job, Orbit, type Slot } from "../ax";
+import { AxCanvas, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job, Orbit, type Slot, SEV_RANK } from "../ax";
 
 interface Ins { a: number; b: string; m: string; o: string; c: string; l: number | null; ref?: string; t?: number }
 interface Block { id: number; start: number; end: number; n: number; succ: [number, string][] }
@@ -356,8 +356,11 @@ export class Listing extends AxCanvas {
 /* control-flow graph ---------------------------------------------------------------------------------------- */
 
 interface Node { b: Block; x: number; y: number; w: number; h: number; layer: number; ins: Ins[]; t: number; blink: number }
-/** A callout beside the graph in orbit mode: its text, the instruction it points at, and where it and its target sit on screen. */
-interface Callout { side: -1 | 1; n: Node; a: number; text: string; refs?: number; sev?: Severity; k?: number; y: number; ty: number; tx: number; x: number; w: number }
+/**
+ * A callout beside the graph in orbit mode: its text, the instruction a click on it selects, the block rows it points
+ * at on screen, and where it sits. `x` is the column edge that faces the graph.
+ */
+interface Callout { side: -1 | 1; a: number; text: string; refs?: number; sev?: Severity; k?: number; to: { n: Node; tx: number; ty: number }[]; y: number; x: number; w: number; lane: number }
 interface Edge { a: Node; b: Node; kind: string; pts: number[]; len: number; t: number; d: number }
 
 /*
@@ -423,6 +426,8 @@ export class CfgView extends AxCanvas {
   /** The calls in the laid-out function, one per callee and block, for the orbit's call cluster. */
   private calls: { n: Node; r: number; a: number; name: string; refs: number }[] = [];
   private outs: Callout[] = [];
+  /** The widths of the backdrops behind the left and right columns, or 0 where a column clears the graph. */
+  private rails = [0, 0];
   private inOrbit = false;
 
   /**
@@ -671,7 +676,7 @@ export class CfgView extends AxCanvas {
   }
 
   private hovered() {
-    if (this.hover && !this.drag) return this.nodeAt(this.hover.x, this.hover.y) ?? this.calloutAt(this.hover.x, this.hover.y)?.n ?? null;
+    if (this.hover && !this.drag) return this.nodeAt(this.hover.x, this.hover.y) ?? this.calloutAt(this.hover.x, this.hover.y)?.to[0].n ?? null;
     if (hub.hover?.startsWith("ins:")) {
       const a = Number(hub.hover.slice(4));
       return this.nodes.find((n) => inBlock(n, a)) ?? null;
@@ -711,86 +716,111 @@ export class CfgView extends AxCanvas {
   }
 
   /**
-   * Places the orbit's callouts in two columns beside the graph, each at the height of the row it points at and
-   * pushed down past the one above. The columns follow the graph as it pans and stay inside the view.
+   * Places the orbit's callouts in two columns beside the graph. Each callee and each note gets one callout, at the
+   * height of the first row it points at that is in view, pushed down past the one above. The columns follow the
+   * graph as it pans and stay inside the view, and rows out of view drop out.
    */
   private place(th: Theme, now: number) {
-    const left: Callout[] = [], right: Callout[] = [];
+    const seen = (ty: number) => ty >= 16 && ty <= this.h - 4;
+    const group = new Map<string, Callout>();
     const g = this.g;
-    this.font(7.5);
     for (const c of this.calls) {
       const ty = this.ty(c.r < 8 ? c.n.y + 17 + c.r * 9.5 : c.n.y + c.n.h - 5);
-      const text = c.name;
-      left.push({ side: -1, n: c.n, a: c.a, text, refs: c.refs, y: ty, ty, tx: this.tx(c.n.x - c.n.w / 2), x: 0, w: g.measureText(`${text} ${c.refs}x`).width + 4 });
+      if (!seen(ty)) continue;
+      const k = `c|${c.name}`;
+      if (!group.has(k)) {
+        this.font(7.5);
+        group.set(k, { side: -1, a: c.a, text: c.name, refs: c.refs, to: [], y: 0, x: 0, w: g.measureText(`${c.name} ${c.refs}x`).width + 4, lane: 0 });
+      }
+      group.get(k)!.to.push({ n: c.n, tx: this.tx(c.n.x - c.n.w / 2), ty });
     }
     g.font = `600 ${7 * th.scale}px ${th.mono}`;
     for (const n of this.nodes) {
-      const seen = new Set<string>();
+      const ty = this.ty(n.y + 6);
+      if (!seen(ty)) continue;
       for (const i of n.ins) {
         const m = hub.mark(`ins:${i.a}`);
         for (const note of m?.notes ?? []) {
-          if (seen.has(note)) continue;
-          seen.add(note);
-          const ty = this.ty(n.y + 6);
-          right.push({ side: 1, n, a: i.a, text: note, sev: m!.sev, k: stampAt(`ins:${i.a}`, now), y: ty, ty, tx: this.tx(n.x + n.w / 2), x: 0, w: g.measureText(note).width + 6 });
+          const k = `n|${note}`;
+          let c = group.get(k);
+          if (!c) group.set(k, (c = { side: 1, a: i.a, text: note, sev: m!.sev, k: -1, to: [], y: 0, x: 0, w: g.measureText(note).width + 6, lane: 0 }));
+          if (SEV_RANK[m!.sev] > SEV_RANK[c.sev!]) c.sev = m!.sev;
+          c.k = Math.max(c.k!, stampAt(`ins:${i.a}`, now));
+          if (!c.to.some((t) => t.n === n)) c.to.push({ n, tx: this.tx(n.x + n.w / 2), ty });
         }
       }
     }
+    const outs = [...group.values()];
     const x0 = Math.min(...this.nodes.map((n) => this.tx(n.x - n.w / 2))), x1 = Math.max(...this.nodes.map((n) => this.tx(n.x + n.w / 2)));
-    const lw = Math.max(0, ...left.map((c) => c.w)), rw = Math.max(0, ...right.map((c) => c.w));
-    const lx = Math.min(Math.max(x0 - 18, lw + 6), this.w - 6), rx = Math.max(Math.min(x1 + 18, this.w - rw - 6), 6);
-    for (const [col, x] of [[left, lx], [right, rx]] as const) {
-      col.sort((p, q) => p.ty - q.ty);
+    const lw = Math.max(0, ...outs.filter((c) => c.side < 0).map((c) => c.w)), rw = Math.max(0, ...outs.filter((c) => c.side > 0).map((c) => c.w));
+    const lx = Math.min(Math.max(x0 - 26, lw + 6), this.w - 6), rx = Math.max(Math.min(x1 + 26, this.w - rw - 6), 6);
+    this.rails = [lx > x0 - 8 && lw ? lw + 10 : 0, rx < x1 + 8 && rw ? rw + 10 : 0];
+    for (const side of [-1, 1]) {
+      const col = outs.filter((c) => c.side === side).sort((p, q) => Math.min(...p.to.map((t) => t.ty)) - Math.min(...q.to.map((t) => t.ty)));
       let y = 26;
-      for (const c of col) {
-        c.x = x;
-        c.y = y = Math.max(c.ty, y);
+      col.forEach((c, i) => {
+        c.x = side < 0 ? lx : rx;
+        c.y = y = Math.max(Math.min(...c.to.map((t) => t.ty)), y);
+        c.lane = i;
         y += 12;
-      }
+      });
       // a column that runs past the bottom moves up, as far as the header strip
       const over = Math.min(y - 12 - (this.h - 8), (col[0]?.y ?? 26) - 26);
       if (over > 0) for (const c of col) c.y -= over;
     }
-    this.outs = [...left, ...right];
+    this.outs = outs;
   }
 
-  /** How far a callout's leader has traced: it starts once its block has lit and runs out from the block. */
-  private outAt(c: Callout, tau: number) {
-    return steps(clamp((tau - c.n.t - FLASH) / TRACE));
+  /** How far a leader to block `n` has traced: it starts once the block has lit and runs out from the block. */
+  private outAt(n: Node, tau: number) {
+    return steps(clamp((tau - n.t - FLASH) / TRACE));
   }
 
-  /** The callouts' leaders, drawn under the blocks, so a leader that crosses another block passes behind it. */
+  /**
+   * The callouts' leaders, drawn under the blocks, so a leader that crosses another block passes behind it. A
+   * callout with several rows runs a spine of its own beside the column and branches into each block.
+   */
   private paintLeads(th: Theme, tau: number, sel: Node | null, hov: Node | null) {
     const g = this.g;
     g.lineWidth = 1;
     for (const c of this.outs) {
-      const u = this.outAt(c, tau);
-      if (u <= 0) continue;
-      const hot = c.n === sel || c.n === hov;
-      const ex = c.side < 0 ? c.tx - 1 : c.tx + 1, sx = c.side < 0 ? c.x + 4 : c.x - 4;
-      const bend = ex - c.side * (6 + Math.abs(c.ty - c.y));
-      const mx = c.side < 0 ? Math.max(sx, bend) : Math.min(sx, bend);
-      const pts = [ex, c.ty, ex - c.side * 6, c.ty, mx, c.y, sx, c.y];
-      let len = 0;
-      for (let k = 2; k < pts.length; k += 2) len += Math.hypot(pts[k] - pts[k - 2], pts[k + 1] - pts[k - 1]);
-      g.strokeStyle = alpha(c.sev ? sevTone(th, c.sev) : th.text, hot ? 0.75 : 0.3);
-      trace(g, pts, u * len);
-      g.fillStyle = alpha(th.text, hot ? 1 : 0.5);
-      g.fillRect(ex - 1, c.ty - 1, 2, 2);
+      const hot = c.to.some((t) => t.n === sel || t.n === hov);
+      const ink = c.sev ? sevTone(th, c.sev) : th.text;
+      const spine = c.x - c.side * (8 + 3 * c.lane);
+      for (const t of c.to) {
+        const u = this.outAt(t.n, tau);
+        if (u <= 0) continue;
+        const ex = t.tx - c.side;
+        const bx = c.side < 0 ? Math.min(spine, ex - 4) : Math.max(spine, ex + 4);
+        const pts = [ex, t.ty, bx, t.ty, bx, c.y, c.x - c.side * 2, c.y];
+        let len = 0;
+        for (let k = 2; k < pts.length; k += 2) len += Math.hypot(pts[k] - pts[k - 2], pts[k + 1] - pts[k - 1]);
+        g.strokeStyle = alpha(ink, hot ? 0.8 : 0.45);
+        trace(g, pts, u * len);
+        g.fillStyle = alpha(ink, hot ? 1 : 0.7);
+        g.fillRect(ex - 1.5, t.ty - 1.5, 3, 3);
+      }
     }
   }
 
   /** The callout labels. Callees show their name and how many calls the binary makes to them. Notes stamp in as tags. */
   private paintCallouts(th: Theme, tau: number, sel: Node | null, hov: Node | null) {
     const g = this.g;
-    const heads: [string, Callout | undefined][] = [["CALLS", this.outs.find((c) => c.side < 0)], ["NOTES", this.outs.find((c) => c.side > 0)]];
-    for (const [t, c] of heads) {
-      if (!c || this.outAt(c, tau) <= 0) continue;
-      this.label(t, c.x, Math.min(...this.outs.filter((o) => o.side === c.side).map((o) => o.y)) - 11, alpha(th.text, 0.45), 7, c.side < 0 ? "right" : "left");
+    const live = this.outs.filter((c) => this.outAt(c.to[0].n, tau) >= 1);
+    // a column pinned over a graph wider than the view stands on a backdrop, so blocks pass under it
+    const [lr, rr] = this.rails;
+    if (live.length && (lr || rr)) {
+      g.fillStyle = alpha(th.void, 0.96);
+      g.strokeStyle = th.line;
+      if (lr && live.some((c) => c.side < 0)) g.fillRect(0, 14, lr, this.h - 14), g.strokeRect(lr + 0.5, 14, 0, this.h - 14);
+      if (rr && live.some((c) => c.side > 0)) g.fillRect(this.w - rr, 14, rr, this.h - 14), g.strokeRect(this.w - rr - 0.5, 14, 0, this.h - 14);
     }
-    for (const c of this.outs) {
-      if (this.outAt(c, tau) < 1) continue;
-      const hot = c.n === sel || c.n === hov;
+    for (const [t, side] of [["CALLS", -1], ["NOTES", 1]] as const) {
+      const col = live.filter((c) => c.side === side);
+      if (col.length) this.label(t, col[0].x, Math.min(...col.map((c) => c.y)) - 11, alpha(th.text, 0.45), 7, side < 0 ? "right" : "left");
+    }
+    for (const c of live) {
+      const hot = c.to.some((t) => t.n === sel || t.n === hov);
       if (c.side > 0) {
         stampTag(g, th, c.text, c.x, c.y, c.sev!, "left", hot, c.k ?? 0);
         continue;

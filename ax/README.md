@@ -127,7 +127,7 @@ The text-scale setting multiplies all five. Units are set a tier down from their
 
 - band (default): a glass fill inside a 1px rule. The fill is a gradient from `--ax-panel` at the glass strength down to about half of it. The head is a solid band, with the index code in a tinted chip.
 - rail: no box. A 1px rule runs along the top, with a short bar in the tone ink at its left end.
-- bare: no box and no rule, for KPI rows and loose readouts.
+- bare: no box and no rule, with a short tick at each corner, for loose readouts and for work that floats in an orbit layout.
 
 An `active` panel gets a solid code chip and a 2px edge in the tone ink along its left side. With lifted depth it also gets a tinted outline.
 
@@ -264,6 +264,17 @@ The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its rev
 - With reduced motion, or without view transitions, the change applies at once.
 
 `Zoom` adds a zoom control to each titled top-level panel on a stage. Zooming a panel fills the stage with it and docks the other titled panels as header strips along the bottom. Clicking a strip zooms that panel instead. The control, a double click on the head, or Escape restores the layout. Head items marked `data-dock` stay visible in a docked strip.
+
+`Orbit` gives a stage of split panes a second layout, after the holo-tablet in Ender's Game. An app builds one with `new Orbit(root, key, slots)`, where `root` is the outermost split and `slots` maps each panel's index code to its place as fractions of the stage, `[x, y, w, h, frame?]`. In orbit mode:
+
+- The splits step aside, and each panel floats at its slot as a rail panel without fill, or as a bare one where the slot says so.
+- The heartbeat dash of a rail panel runs along its rail.
+- Dragging a panel by its head moves it, snapped to 1/400 of the stage, and the place persists under `key`. A double click on the empty stage puts every panel back.
+- `ax-links` keeps faint leaders between the views that show the selection.
+- The tab-entry assembly starts the panels one after another from the middle of the stage outwards, 40 ms apart.
+- Zoom still works, and the zoomed panel keeps its orbit frame.
+
+`set(mode)` switches between `grid` and `orbit` through `morph()`, so the panels fly between their boxes, and the choice persists per app. The stage shows the grid while it is narrower than `Orbit.MIN` (1150 px), whatever the choice, and switches back when it widens. The stage fires `orbit` with `detail` true or false whenever the layout it shows changes, and `Orbit.in(scope)` finds the orbit on a stage. The workbench puts a GRID | ORBIT segment in its header for apps that have one, Interp and RE. In RE's orbit the graph's calls and notes leave its blocks and float in two callout columns beside it, each joined to its block by a leader.
 
 `unfold(node)` types the children of `node` in row by row. Each row wipes in from the left in six steps, 28ms after the row above it. Opened findings and dev panel sections use it.
 

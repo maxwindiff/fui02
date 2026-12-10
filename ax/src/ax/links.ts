@@ -3,7 +3,8 @@ import { hub, panelAt, type Hit, type Ripple } from "./hub";
 
 type P = { x: number; y: number; r?: number; w?: number; h?: number };
 type Box = { left: number; top: number; right: number; bottom: number };
-type Lead = { at: number; soft?: boolean; wave?: boolean; pulse?: boolean; keep?: boolean; faint?: boolean };
+/** `faint` gives the time a persistent leader fades in, after the ripple's own leader has faded. */
+type Lead = { at: number; soft?: boolean; wave?: boolean; pulse?: boolean; faint?: number };
 
 /**
  * A viewport overlay that draws leader lines and lock brackets. With a finding open, lines run from its card to
@@ -19,9 +20,9 @@ type Lead = { at: number; soft?: boolean; wave?: boolean; pulse?: boolean; keep?
  * Leaders between panels leave the source panel by the edge facing the target and run along the gutter beside it.
  * The stretches that cross a panel draw at 40% strength through a mask, so lines over plots and text stay quiet.
  *
- * With `persist` set, as in an orbit layout, the leaders of a select stay at about 12% strength once they have
- * landed, so faint lines keep joining the views that show the selection. Opening a finding draws its own leaders at
- * full strength in their place.
+ * With `persist` set, as in an orbit layout, faint leaders at about 12% strength keep joining the views that show
+ * the selection once the ripple's own leaders have faded. They run from the point nearest the middle of the screen,
+ * where an orbit keeps the work. Opening a finding draws its own leaders at full strength in their place.
  */
 export class AxLinks extends AxElement {
   source: ((id: string) => P | null) | null = null;
@@ -128,19 +129,23 @@ export class AxLinks extends AxElement {
       }
     } else {
       const r = hub.lock?.kind === "select" ? hub.lock : null;
-      // a selection made by code has no ripple, so its persistent leaders start from its first point
+      // persistent leaders converge on the point nearest the middle of the screen, where an orbit keeps the work
       let home: P | null = null;
-      if (this.keep) home = r?.from ?? [...hub.selection].map((id) => hub.locate(id)[0]).find((p) => p) ?? null;
+      if (this.keep) {
+        const mid = (p: P) => Math.hypot(p.x - innerWidth / 2, p.y - innerHeight / 2);
+        for (const id of hub.selection) for (const p of hub.locate(id)) if (!home || mid(p) < mid(home)) home = p;
+      }
       for (const id of hub.selection)
         hub.locate(id).forEach((t, i) => {
           const hit = hitOf(r, id, i);
           const key = `sel|${id}|${i}`;
           const at = timeOf(key, hit, true);
           // the leaders of a select fade once they land, and the brackets stay
-          const lead = hit && !hit.src && r?.from && (this.keep || now < at + 900 * dur) ? r.from : null;
+          const fade = at + 900 * dur;
+          const lead = hit && !hit.src && r?.from && now < fade ? r.from : null;
           const ft = fit(t);
-          if (lead) put(key, () => this.leader(route(lead, ft), ft, "info", { at, wave: true, pulse: true, keep: this.keep }, now), lead, t);
-          else if (home && !hit?.src && t !== home) put(key, () => this.leader(route(home, ft), ft, "info", { at, faint: true }, now), home, t);
+          if (lead) put(key, () => this.leader(route(lead, ft), ft, "info", { at, wave: true, pulse: true }, now), lead, t);
+          else if (home && t !== home) put(key, () => this.leader(route(home, ft), ft, "info", { at, faint: hit ? fade : -Infinity }, now), home, t);
           else put(key, () => this.bracket(ft, "info", at, now), t);
         });
       const h = hub.hover;
@@ -239,14 +244,15 @@ export class AxLinks extends AxElement {
 
   /** A leader along the path `d` that reaches `t` when its bracket closes at `o.at`. */
   private leader(d: string, t: P, sev: string, o: Lead, now: number): SVGElement[] {
-    const kind = o.soft ? " is-soft" : o.faint ? " is-faint" : o.wave ? (o.keep ? " is-wave is-keep" : " is-wave") : "";
+    const faint = o.faint != null;
+    const kind = o.soft ? " is-soft" : faint ? " is-faint" : o.wave ? " is-wave" : "";
     const base = svg("path", { d, class: `links__path is-${sev}${kind}` });
     const nodes: SVGElement[] = [base];
-    if (!o.soft && !o.faint) base.setAttribute("pathLength", "1");
+    if (!o.soft && !faint) base.setAttribute("pathLength", "1");
     if (o.pulse) nodes.push(svg("path", { d, pathLength: 1, class: "links__pulse" }));
     const at = `${Math.round(o.at - now)}ms`;
     for (const n of nodes) {
-      n.style.setProperty("--at", at);
+      n.style.setProperty("--at", faint ? `${Math.max(-1e4, Math.round(o.faint! - now))}ms` : at);
       n.setAttribute("mask", "url(#ax-links-mask)");
     }
     return [...nodes, ...this.bracket(t, sev, o.at, now)];

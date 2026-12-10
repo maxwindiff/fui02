@@ -189,13 +189,17 @@ export type Slot = [x: number, y: number, w: number, h: number, frame?: "rail" |
 
 const orbits = new WeakMap<Element, Orbit>();
 const SNAP = 1 / 400;
+/** `v` kept between 0 and `hi` and snapped to SNAP. */
+const fit = (v: number, hi: number) => +(Math.round(Math.min(Math.max(v, 0), hi) / SNAP) * SNAP).toFixed(4);
 
 /**
  * An orbit layout for a stage of split panes, after the holo-tablet in Ender's Game. In orbit mode the stage's
  * top-level panels leave their splits and float at the slots that `slots` gives by index code, as unboxed clusters
  * around the work. Each takes the rail or bare frame, without fill. Below `Orbit.MIN` px of stage width the stage keeps
  * its grid. `set()` switches modes through `morph()`. Dragging a panel by its head moves it to a new place, and a
- * double click on the empty stage puts every panel back. The mode and the moved places persist under `key`.
+ * drop that covers more than a quarter of another panel puts it back where it was. With a panel head focused, the
+ * arrow keys move the panel, by a fifth as much with Shift, and Home puts it back in its slot. A double click on the
+ * empty stage puts every panel back. The mode and the moved places persist under `key`.
  */
 export class Orbit {
   static MIN = 1150;
@@ -230,6 +234,7 @@ export class Orbit {
     this.apply();
     this.ro.observe(stage);
     stage.addEventListener("pointerdown", (e) => this.grab(e));
+    stage.addEventListener("keydown", (e) => this.nudge(e));
     stage.addEventListener("dblclick", (e) => e.target === stage && this.on && Object.keys(this.moved).length && this.reset());
   }
 
@@ -269,8 +274,10 @@ export class Orbit {
         p.style.setProperty("--ow", String(slot[2]));
         p.style.setProperty("--oh", String(slot[3]));
         p.setAttribute("variant", slot[4] ?? "rail");
+        p.querySelector<HTMLElement>(":scope > .ax-panel__head")!.tabIndex = 0;
       } else {
         for (const k of ["--ox", "--oy", "--ow", "--oh"]) p.style.removeProperty(k);
+        p.querySelector<HTMLElement>(":scope > .ax-panel__head")?.removeAttribute("tabindex");
         if (variant) p.setAttribute("variant", variant);
         else p.removeAttribute("variant");
       }
@@ -299,24 +306,67 @@ export class Orbit {
     const sx = e.clientX, sy = e.clientY;
     let to: [number, number] | null = null;
     const ac = new AbortController();
-    const fit = (v: number, hi: number) => Math.round(Math.min(Math.max(v, 0), hi) / SNAP) * SNAP;
     document.addEventListener("pointermove", (ev) => {
       if (!to && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
       if (!to) p.classList.add("is-moving");
       to = [fit(x0 + (ev.clientX - sx) / sw, 1 - w), fit(y0 + (ev.clientY - sy) / sh, 1 - h)];
-      p.style.setProperty("--ox", String(to[0]));
-      p.style.setProperty("--oy", String(to[1]));
-      document.dispatchEvent(new Event("ax-layout"));
+      this.put(p, to);
     }, { signal: ac.signal });
     const up = () => {
       ac.abort();
       if (!to) return;
       p.classList.remove("is-moving");
+      if (this.covers(p, to)) {
+        morph(this.stage, () => this.put(p, [x0, y0]));
+        return;
+      }
       this.moved[info.code] = to;
       this.write(`ax.orbit.${this.key}.slots`, JSON.stringify(this.moved));
     };
     document.addEventListener("pointerup", up, { signal: ac.signal });
     document.addEventListener("pointercancel", up, { signal: ac.signal });
+  }
+
+  /** Whether `p` at `at` would cover more than a quarter of another panel, where neither would read. */
+  private covers(p: HTMLElement, at: [number, number]) {
+    const [, , w, h] = this.panels.get(p)!.slot;
+    for (const [q, { code, slot }] of this.panels) {
+      if (q === p) continue;
+      const [x, y] = this.moved[code] ?? slot;
+      const ox = Math.min(at[0] + w, x + slot[2]) - Math.max(at[0], x), oy = Math.min(at[1] + h, y + slot[3]) - Math.max(at[1], y);
+      if (ox > 0 && oy > 0 && ox * oy > 0.25 * Math.min(w * h, slot[2] * slot[3])) return true;
+    }
+    return false;
+  }
+
+  private put(p: HTMLElement, at: [number, number]) {
+    p.style.setProperty("--ox", String(at[0]));
+    p.style.setProperty("--oy", String(at[1]));
+    document.dispatchEvent(new Event("ax-layout"));
+  }
+
+  private nudge(e: KeyboardEvent) {
+    const head = e.target as HTMLElement;
+    const p = head.parentElement;
+    const info = this.on && head.classList.contains("ax-panel__head") && p ? this.panels.get(p) : null;
+    if (!p || !info) return;
+    const [x, y] = this.moved[info.code] ?? info.slot;
+    const k = e.shiftKey ? 0.002 : 0.01;
+    const d = { ArrowLeft: [-k, 0], ArrowRight: [k, 0], ArrowUp: [0, -k], ArrowDown: [0, k] }[e.key];
+    if (e.key === "Home") {
+      e.preventDefault();
+      delete this.moved[info.code];
+      this.write(`ax.orbit.${this.key}.slots`, JSON.stringify(this.moved));
+      morph(this.stage, () => this.put(p, [info.slot[0], info.slot[1]]));
+      return;
+    }
+    if (!d) return;
+    e.preventDefault();
+    const to: [number, number] = [fit(x + d[0], 1 - info.slot[2]), fit(y + d[1], 1 - info.slot[3])];
+    if (this.covers(p, to)) return;
+    this.moved[info.code] = to;
+    this.write(`ax.orbit.${this.key}.slots`, JSON.stringify(this.moved));
+    this.put(p, to);
   }
 
   private read(k: string) {

@@ -23,12 +23,12 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 - `code`: the index code in the header chip
 - `title`, `sub`: the two-tone title
 - `tone`: the ink for the chip and edges
-- `variant`: `rail` or `bare`; the default is a band panel
+- `variant`: `rail` or `bare`; the default is a band panel. A bare panel shows corner ticks only.
 - `active`: a solid chip and a tone edge
 - `flush`: no body padding, for tables and timelines
 - `foldable`: a fold control that collapses the panel to its header
 - Children with `slot="head"` go into the header after the title, and children with `slot="meta"` go to its right end.
-- A titled top-level band panel carries a heartbeat dash along the foot of its header band while live data and the heartbeat setting are on.
+- A titled top-level band panel carries a heartbeat dash along the foot of its header band while live data and the heartbeat setting are on. When an orbit layout frames the panel as a rail, the dash runs along the rail.
 - `titleParts` (property): the title's name and sub elements with their text, which the tab-entry assembly decodes.
 
 **`ax-rule`** is a section rule with a label. `code` sets the index code and `meta` the text at the right end.
@@ -256,4 +256,4 @@ The 3D views orbit on drag and zoom on the wheel. `yaw` and `pitch` set the star
 - `painters` (property): diagram painters keyed by a finding's `art`, each `(g, w, h, k, f) => void`. A row whose finding has a painter shows a 26 by 14 glyph before its location, which replays its draw-in on hover, and the opened row shows a 150 by 54 diagram beside its facts, which draws in over 650 ms.
 - `redrawArt()`: redraws the open diagram, for painters that follow a view's state.
 
-**`ax-links`** draws leader lines and lock brackets between the views that show a hovered, selected or opened record. Put one in the page, and it draws from the anchors that views register with `hub.anchor()`. It plays each gesture as the hub's ripple: brackets close one view after another, leaders trace toward them with a pulse at the head, and panels without the records dim until the last lock lands. Its `source` property gives the point on an opened finding's row where the finding's leaders start.
+**`ax-links`** draws leader lines and lock brackets between the views that show a hovered, selected or opened record. Put one in the page, and it draws from the anchors that views register with `hub.anchor()`. It plays each gesture as the hub's ripple: brackets close one view after another, leaders trace toward them with a pulse at the head, and panels without the records dim until the last lock lands. Its `source` property gives the point on an opened finding's row where the finding's leaders start. With its `persist` property set, as the apps set it while an orbit layout shows, the leaders of a selection stay at about 12% strength once they land, so faint lines keep joining the views that show the selection. It also redraws on an `ax-layout` event on the document, which an orbit fires when panels move.

@@ -147,7 +147,9 @@ ax-panel[variant="bare"]::after {
 .ax-orbit.is-orbit ax-panel[data-orbit][stacked] { box-shadow: none; }
 .ax-orbit.is-orbit ax-panel[data-orbit] > .ax-panel__body { background: none; }
 .ax-orbit.is-orbit ax-panel[data-orbit] > .ax-panel__head { cursor: grab; }
-.ax-orbit.is-orbit ax-panel.is-moving { z-index: 4; transition: none; }
+/* a panel in flight takes a fill, so it reads clean over the panels it passes */
+.ax-orbit.is-orbit ax-panel.is-moving { z-index: 4; transition: none; background: color-mix(in srgb, var(--ax-panel) 92%, transparent); }
+.ax-orbit.is-orbit ax-panel[data-orbit] > .ax-panel__head:focus-visible { outline: 1px solid var(--ax-accent); outline-offset: -1px; }
 .ax-orbit.is-orbit ax-panel.is-moving > .ax-panel__head { cursor: grabbing; }
 
 /* zoom (layout.ts Zoom): one panel fills the stage, the other titled panels dock as header strips */

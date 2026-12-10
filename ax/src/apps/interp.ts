@@ -590,8 +590,10 @@ export class LensGrid extends AxCanvas {
 export class HeadThumbs extends AxCanvas {
   private geom() {
     const L = ip.d!.layers, H = ip.d!.heads;
-    const left = 22, top = 12;
-    const c = Math.min((this.w - left - 2) / H, (this.h - top - 2) / L);
+    const top = 12;
+    const c = Math.min((this.w - 24) / H, (this.h - top - 2) / L);
+    // a slot wider than the grid centres it
+    const left = 22 + Math.max(0, (this.w - 24 - H * c) / 2);
     return { L, H, left, top, c };
   }
 
@@ -704,6 +706,14 @@ export class PatternView extends AxCanvas {
       const q = this.rowAt();
       if (q >= 0) this.pin(q === ip.pin ? -1 : q);
     });
+    // the head this view shows answers for that head at its name, so linked views lead to the pattern too
+    hub.anchor((id) => {
+      if (!ip.d || !this.isConnected || id !== `head:${ip.head[0]}:${ip.head[1]}`) return null;
+      this.font(11, false, 700);
+      const w = this.g.measureText(`L${ip.head[0]}H${ip.head[1]}`).width + 8;
+      const rc = this.cv.getBoundingClientRect();
+      return { x: rc.left + w / 2 - 4, y: rc.top + 8, w, h: 16 };
+    });
   }
 
   pin(q: number) {
@@ -715,8 +725,9 @@ export class PatternView extends AxCanvas {
 
   private geom() {
     const T = P().tokens.length;
-    const left = 70, top = 56;
-    const c = Math.min((this.w - left - 8) / T, (this.h - top - 8) / T);
+    const top = 56;
+    const c = Math.min((this.w - 78) / T, (this.h - top - 8) / T);
+    const left = 70 + Math.max(0, (this.w - 78 - T * c) / 2);
     return { T, left, top, c };
   }
 
@@ -908,8 +919,9 @@ export class HeadGrid extends AxCanvas {
 
   private geom() {
     const d = ip.d!;
-    const left = 20, top = 14;
-    const c = Math.min((this.w - left - 4) / d.heads, (this.h - top - 4) / d.layers);
+    const top = 14;
+    const c = Math.min((this.w - 24) / d.heads, (this.h - top - 4) / d.layers);
+    const left = 20 + Math.max(0, (this.w - 24 - d.heads * c) / 2);
     return { left, top, c };
   }
 
@@ -1167,14 +1179,14 @@ export function defineInterp() {
 
 /** Interp in orbit: the prompt across the top, the lens on the left, the thumbnails beside it, the pattern in the middle, findings on the right and the score grids along the bottom. */
 const ORBIT: Record<string, Slot> = {
-  I1: [0.36, 0, 0.64, 0.12],
-  I2: [0, 0, 0.335, 0.64],
-  I3: [0.36, 0.165, 0.165, 0.475],
-  I5: [0.55, 0.165, 0.245, 0.475, "bare"],
-  I4: [0.82, 0.165, 0.18, 0.835],
-  I6: [0, 0.7, 0.2, 0.3],
-  I7: [0.275, 0.7, 0.2, 0.3],
-  I8: [0.55, 0.7, 0.2, 0.3],
+  I1: [0.345, 0, 0.655, 0.19],
+  I2: [0, 0, 0.32, 0.64],
+  I3: [0.345, 0.235, 0.18, 0.33],
+  I5: [0.545, 0.235, 0.25, 0.43, "bare"],
+  I4: [0.815, 0.235, 0.185, 0.43],
+  I6: [0, 0.72, 0.2, 0.28],
+  I7: [0.4, 0.72, 0.2, 0.28],
+  I8: [0.8, 0.72, 0.2, 0.28],
 };
 
 export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
