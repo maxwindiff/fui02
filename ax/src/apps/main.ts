@@ -1,5 +1,5 @@
 import "../ax/fonts";
-import { Zoom, defineAll, el, morph, swap, assemble, mountDevPanel, onData, setText, ticker, hub, dropCard, Analyzer, type AxIssues, type AxLinks } from "../ax";
+import { Zoom, Orbit, defineAll, el, morph, swap, assemble, mountDevPanel, onData, setText, ticker, hub, dropCard, Analyzer, type AxIssues, type AxLinks } from "../ax";
 import "./apps.css";
 
 defineAll();
@@ -53,6 +53,8 @@ let unmount: (() => void) | void;
 let analyzer: Analyzer | undefined;
 let token = 0;
 const zoom = new Zoom(stage);
+const layout = document.getElementById("layout") as HTMLElement & { value: string };
+let orbit: Orbit | null = null;
 
 function teardown() {
   unmount?.();
@@ -65,6 +67,8 @@ function teardown() {
   dropCard();
   hub.clear();
   ctx.replaceChildren();
+  orbit = null;
+  syncLayout();
 }
 
 /**
@@ -90,6 +94,10 @@ async function open(name: string) {
     links.source = (id) => stage.querySelector<AxIssues>("ax-issues")?.rowPoint(id) ?? null;
     stage.replaceChildren();
     unmount = mount(stage, ctx, analyzer);
+    orbit = Orbit.in(stage);
+    layout.hidden = !orbit;
+    if (orbit) layout.value = orbit.mode;
+    syncLayout();
     const zoomable = !stage.querySelector(".sec-grid");
     zoom.attach(zoomable);
     requestAnimationFrame(() => my === token && zoom.attach(zoomable));
@@ -100,6 +108,13 @@ async function open(name: string) {
 }
 
 tabs.addEventListener("change", () => open(tabs.value));
+layout.addEventListener("change", () => orbit?.set(layout.value === "orbit" ? "orbit" : "grid", () => zoom.clear()));
+/** Faint leaders persist while an orbit shows, and the segment marks an orbit the stage is too narrow for. */
+function syncLayout() {
+  links.persist = !!orbit?.active;
+  layout.classList.toggle("is-narrow", orbit?.mode === "orbit" && !orbit.active);
+}
+stage.addEventListener("orbit", syncLayout);
 
 const app = document.getElementById("app")!;
 const devBtn = document.getElementById("dev-btn")!;

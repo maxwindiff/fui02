@@ -33,6 +33,9 @@ a.brand__mark:hover { filter: brightness(1.15); }
 .top__ctx { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .top__right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
 .top__right ax-code .ax-code__v:empty { display: none; }
+.top__right ax-segment[hidden] { display: none; }
+/* the stage is too narrow for an orbit, so it shows the grid */
+#layout.is-narrow .ax-segment__chip.is-on { color: var(--ax-t45); background: none; box-shadow: inset 0 0 0 1px var(--ax-t22); }
 .top__right ax-clock { font-size: var(--ax-t3); }
 .top__link { font: 600 var(--ax-t5) var(--ax-f); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ax-t45); text-decoration: none; }
 .top__link:hover { color: var(--ax-accent); }

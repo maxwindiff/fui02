@@ -3,7 +3,7 @@ import { hub, panelAt, type Hit, type Ripple } from "./hub";
 
 type P = { x: number; y: number; r?: number; w?: number; h?: number };
 type Box = { left: number; top: number; right: number; bottom: number };
-type Lead = { at: number; soft?: boolean; wave?: boolean; pulse?: boolean };
+type Lead = { at: number; soft?: boolean; wave?: boolean; pulse?: boolean; keep?: boolean; faint?: boolean };
 
 /**
  * A viewport overlay that draws leader lines and lock brackets. With a finding open, lines run from its card to
@@ -18,9 +18,14 @@ type Lead = { at: number; soft?: boolean; wave?: boolean; pulse?: boolean };
  *
  * Leaders between panels leave the source panel by the edge facing the target and run along the gutter beside it.
  * The stretches that cross a panel draw at 40% strength through a mask, so lines over plots and text stay quiet.
+ *
+ * With `persist` set, as in an orbit layout, the leaders of a select stay at about 12% strength once they have
+ * landed, so faint lines keep joining the views that show the selection. Opening a finding draws its own leaders at
+ * full strength in their place.
  */
 export class AxLinks extends AxElement {
   source: ((id: string) => P | null) | null = null;
+  private keep = false;
   private root!: SVGSVGElement;
   private stopData?: () => void;
   /** When each lock without a ripple landed, so the overlay, which is rebuilt on every data tick, keeps its timing. */
@@ -41,6 +46,17 @@ export class AxLinks extends AxElement {
       if (hub.lock !== this.dimFor) this.dim(hub.lock);
       this.draw();
     });
+    this.listen(document, "ax-layout", () => hub.active && this.draw());
+  }
+
+  get persist() {
+    return this.keep;
+  }
+
+  set persist(on: boolean) {
+    if (on === this.keep) return;
+    this.keep = on;
+    this.draw();
   }
 
   protected connected() {
@@ -112,15 +128,20 @@ export class AxLinks extends AxElement {
       }
     } else {
       const r = hub.lock?.kind === "select" ? hub.lock : null;
+      // a selection made by code has no ripple, so its persistent leaders start from its first point
+      let home: P | null = null;
+      if (this.keep) home = r?.from ?? [...hub.selection].map((id) => hub.locate(id)[0]).find((p) => p) ?? null;
       for (const id of hub.selection)
         hub.locate(id).forEach((t, i) => {
           const hit = hitOf(r, id, i);
           const key = `sel|${id}|${i}`;
           const at = timeOf(key, hit, true);
           // the leaders of a select fade once they land, and the brackets stay
-          const lead = hit && !hit.src && r?.from && now < at + 900 * dur ? r.from : null;
+          const lead = hit && !hit.src && r?.from && (this.keep || now < at + 900 * dur) ? r.from : null;
           const ft = fit(t);
-          put(key, () => (lead ? this.leader(route(lead, ft), ft, "info", { at, wave: true, pulse: true }, now) : this.bracket(ft, "info", at, now)), ...(lead ? [lead, t] : [t]));
+          if (lead) put(key, () => this.leader(route(lead, ft), ft, "info", { at, wave: true, pulse: true, keep: this.keep }, now), lead, t);
+          else if (home && !hit?.src && t !== home) put(key, () => this.leader(route(home, ft), ft, "info", { at, faint: true }, now), home, t);
+          else put(key, () => this.bracket(ft, "info", at, now), t);
         });
       const h = hub.hover;
       if (h && !hub.selection.has(h)) {
@@ -218,9 +239,10 @@ export class AxLinks extends AxElement {
 
   /** A leader along the path `d` that reaches `t` when its bracket closes at `o.at`. */
   private leader(d: string, t: P, sev: string, o: Lead, now: number): SVGElement[] {
-    const base = svg("path", { d, class: `links__path is-${sev}${o.soft ? " is-soft" : ""}${o.wave ? " is-wave" : ""}` });
+    const kind = o.soft ? " is-soft" : o.faint ? " is-faint" : o.wave ? (o.keep ? " is-wave is-keep" : " is-wave") : "";
+    const base = svg("path", { d, class: `links__path is-${sev}${kind}` });
     const nodes: SVGElement[] = [base];
-    if (!o.soft) base.setAttribute("pathLength", "1");
+    if (!o.soft && !o.faint) base.setAttribute("pathLength", "1");
     if (o.pulse) nodes.push(svg("path", { d, pathLength: 1, class: "links__pulse" }));
     const at = `${Math.round(o.at - now)}ms`;
     for (const n of nodes) {

@@ -128,8 +128,18 @@ export class Zoom {
 
   private panels() {
     return Array.from(this.stage.querySelectorAll<HTMLElement>("ax-panel")).filter(
-      (p) => !p.parentElement?.closest("ax-panel") && !p.hasAttribute("variant") && !p.querySelector<HTMLElement>(":scope > .ax-panel__head")?.hidden,
+      (p) =>
+        !p.parentElement?.closest("ax-panel") &&
+        (!p.hasAttribute("variant") || p.hasAttribute("data-orbit")) &&
+        !p.querySelector<HTMLElement>(":scope > .ax-panel__head")?.hidden,
     );
+  }
+
+  /** Puts the layout back at once, for a change such as a mode switch that runs its own `morph()`. */
+  clear() {
+    if (!this.on) return;
+    this.on = null;
+    this.place();
   }
 
   set(p: HTMLElement | null) {
@@ -174,6 +184,157 @@ export class Zoom {
   }
 }
 
+/** A panel's place in an orbit: left, top, width and height as fractions of the stage, and the frame it takes there. */
+export type Slot = [x: number, y: number, w: number, h: number, frame?: "rail" | "bare"];
+
+const orbits = new WeakMap<Element, Orbit>();
+const SNAP = 1 / 400;
+
+/**
+ * An orbit layout for a stage of split panes, after the holo-tablet in Ender's Game. In orbit mode the stage's
+ * top-level panels leave their splits and float at the slots that `slots` gives by index code, as unboxed clusters
+ * around the work. Each takes the rail or bare frame, without fill. Below `Orbit.MIN` px of stage width the stage keeps
+ * its grid. `set()` switches modes through `morph()`. Dragging a panel by its head moves it to a new place, and a
+ * double click on the empty stage puts every panel back. The mode and the moved places persist under `key`.
+ */
+export class Orbit {
+  static MIN = 1150;
+  private want: boolean;
+  private on = false;
+  private moved: Record<string, [number, number]> = {};
+  private panels = new Map<HTMLElement, { code: string; slot: Slot; variant: string | null }>();
+  private ro = new ResizeObserver(() => {
+    if (!this.stage.isConnected) return this.ro.disconnect();
+    if (this.fits() !== this.on) this.apply();
+  });
+
+  /** The orbit on `stage` or on a stage inside it. */
+  static in(scope: Element) {
+    const s = scope.matches(".ax-orbit") ? scope : scope.querySelector(".ax-orbit");
+    return s ? orbits.get(s) ?? null : null;
+  }
+
+  constructor(readonly stage: HTMLElement, readonly key: string, slots: Record<string, Slot>) {
+    orbits.set(stage, this);
+    stage.classList.add("ax-orbit");
+    for (const p of stage.querySelectorAll<HTMLElement>("ax-panel")) {
+      const code = p.getAttribute("code") ?? "";
+      if (!slots[code] || p.parentElement?.closest("ax-panel")) continue;
+      p.dataset.orbit = code;
+      this.panels.set(p, { code, slot: slots[code], variant: p.getAttribute("variant") });
+    }
+    this.want = this.read(`ax.orbit.${key}`) === "orbit";
+    try {
+      this.moved = JSON.parse(this.read(`ax.orbit.${key}.slots`) || "{}");
+    } catch {}
+    this.apply();
+    this.ro.observe(stage);
+    stage.addEventListener("pointerdown", (e) => this.grab(e));
+    stage.addEventListener("dblclick", (e) => e.target === stage && this.on && Object.keys(this.moved).length && this.reset());
+  }
+
+  /** The chosen mode. The stage shows it while it is wide enough, and the grid otherwise. */
+  get mode(): "grid" | "orbit" {
+    return this.want ? "orbit" : "grid";
+  }
+
+  /** Whether the stage shows the orbit now. */
+  get active() {
+    return this.on;
+  }
+
+  /** Switches to `mode` through `morph()`. `also` runs inside the same change, such as a zoom being put back. */
+  set(mode: "grid" | "orbit", also?: () => void) {
+    if ((mode === "orbit") === this.want) return;
+    this.want = mode === "orbit";
+    this.write(`ax.orbit.${this.key}`, mode);
+    morph(this.stage, () => {
+      also?.();
+      this.apply();
+    });
+  }
+
+  private fits() {
+    return this.want && this.stage.clientWidth >= Orbit.MIN;
+  }
+
+  private apply() {
+    this.on = this.fits();
+    this.stage.classList.toggle("is-orbit", this.on);
+    for (const [p, { code, slot, variant }] of this.panels) {
+      if (this.on) {
+        const [x, y] = this.moved[code] ?? slot;
+        p.style.setProperty("--ox", String(x));
+        p.style.setProperty("--oy", String(y));
+        p.style.setProperty("--ow", String(slot[2]));
+        p.style.setProperty("--oh", String(slot[3]));
+        p.setAttribute("variant", slot[4] ?? "rail");
+      } else {
+        for (const k of ["--ox", "--oy", "--ow", "--oh"]) p.style.removeProperty(k);
+        if (variant) p.setAttribute("variant", variant);
+        else p.removeAttribute("variant");
+      }
+    }
+    this.stage.dispatchEvent(new CustomEvent("orbit", { bubbles: true, detail: this.on }));
+    document.dispatchEvent(new Event("ax-layout"));
+  }
+
+  private reset() {
+    this.moved = {};
+    this.write(`ax.orbit.${this.key}.slots`, null);
+    morph(this.stage, () => this.apply());
+  }
+
+  /** Moves a panel with the pointer once a press on its head has travelled 4 px, and keeps the place on release. */
+  private grab(e: PointerEvent) {
+    const t = e.target as HTMLElement;
+    const head = t.closest<HTMLElement>(".ax-panel__head");
+    const p = head?.parentElement;
+    const info = p && this.panels.get(p);
+    if (!this.on || e.button !== 0 || !head || !p || !info || p.hasAttribute("zoomed") || p.hasAttribute("docked")) return;
+    if (t.closest("[slot], [role], ax-segment, .ax-ptabs, input")) return;
+    const [, , w, h] = info.slot;
+    const x0 = parseFloat(p.style.getPropertyValue("--ox")), y0 = parseFloat(p.style.getPropertyValue("--oy"));
+    const sw = this.stage.clientWidth, sh = this.stage.clientHeight;
+    const sx = e.clientX, sy = e.clientY;
+    let to: [number, number] | null = null;
+    const ac = new AbortController();
+    const fit = (v: number, hi: number) => Math.round(Math.min(Math.max(v, 0), hi) / SNAP) * SNAP;
+    document.addEventListener("pointermove", (ev) => {
+      if (!to && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return;
+      if (!to) p.classList.add("is-moving");
+      to = [fit(x0 + (ev.clientX - sx) / sw, 1 - w), fit(y0 + (ev.clientY - sy) / sh, 1 - h)];
+      p.style.setProperty("--ox", String(to[0]));
+      p.style.setProperty("--oy", String(to[1]));
+      document.dispatchEvent(new Event("ax-layout"));
+    }, { signal: ac.signal });
+    const up = () => {
+      ac.abort();
+      if (!to) return;
+      p.classList.remove("is-moving");
+      this.moved[info.code] = to;
+      this.write(`ax.orbit.${this.key}.slots`, JSON.stringify(this.moved));
+    };
+    document.addEventListener("pointerup", up, { signal: ac.signal });
+    document.addEventListener("pointercancel", up, { signal: ac.signal });
+  }
+
+  private read(k: string) {
+    try {
+      return localStorage.getItem(k);
+    } catch {
+      return null;
+    }
+  }
+
+  private write(k: string, v: string | null) {
+    try {
+      if (v == null) localStorage.removeItem(k);
+      else localStorage.setItem(k, v);
+    } catch {}
+  }
+}
+
 /*
  * Tab-entry assembly. The panels start row by row in reading order, ROW_GAP ms apart, and COL_GAP ms apart within a
  * row. The times are in ms at the snap dialect, counted from each panel's start:
@@ -181,11 +342,12 @@ export class Zoom {
  *                 from the same corner, lit at first and settling to its ink, before the code chip blinks
  *   60 to 240     the title decodes through block glyphs
  *   80 to 460     the canvases reveal, the first table rows slide in, and the other contents switch on
+ * In an orbit, the panels start RING_GAP ms apart from the middle of the stage outwards instead of row by row.
  * Canvases reveal through `AxCanvas.arriveAt`: by default a wipe from the left, while plots such as `ax-line` and
  * `ax-heat` draw their own reveal. An app whose views have an entry sequence of their own listens for `assemble` on
  * the stage and starts it at `detail.at(node)`, the time the contents of the panel holding `node` start.
  */
-const ROW_GAP = 60, COL_GAP = 20, TITLE = 60, BODY = 80, REVEAL = 380, ROWS = 6;
+const ROW_GAP = 60, COL_GAP = 20, RING_GAP = 40, TITLE = 60, BODY = 80, REVEAL = 380, ROWS = 6;
 
 let running: { stage: HTMLElement; stop: (cut: boolean) => void } | null = null;
 
@@ -203,9 +365,21 @@ function plain(node: Element, out: HTMLElement[]) {
   }
 }
 
-/** Each panel's start in ms, row by row from the top and left to right within a row. */
-function starts(panels: HTMLElement[]) {
+/**
+ * Each panel's start in ms, row by row from the top and left to right within a row. In an orbit the panels start one
+ * after another from the middle of the stage outwards.
+ */
+function starts(panels: HTMLElement[], stage: HTMLElement) {
   const box = new Map(panels.map((p) => [p, p.getBoundingClientRect()]));
+  const orbit = Orbit.in(stage);
+  if (orbit?.active) {
+    const s = orbit.stage.getBoundingClientRect();
+    const off = (p: HTMLElement) => {
+      const b = box.get(p)!;
+      return Math.hypot((b.left + b.width / 2 - s.left) / s.width - 0.5, (b.top + b.height / 2 - s.top) / s.height - 0.5);
+    };
+    return new Map([...panels].sort((a, b) => off(a) - off(b)).map((p, i): [HTMLElement, number] => [p, i * RING_GAP]));
+  }
   const sorted = [...panels].sort((a, b) => box.get(a)!.top - box.get(b)!.top);
   const rows: HTMLElement[][] = [];
   for (const p of sorted) {
@@ -229,7 +403,7 @@ export function assemble(stage: HTMLElement) {
   const k = DIALECTS[s.dialect].dur;
   const t0 = performance.now();
   const panels = Array.from(stage.querySelectorAll<AxPanel>("ax-panel")).filter((p) => !p.parentElement?.closest("ax-panel") && p.getClientRects().length);
-  const at = starts(panels);
+  const at = starts(panels, stage);
   const titles: HTMLElement[] = [];
   const marked: HTMLElement[] = [];
   const views: AxCanvas[] = [];

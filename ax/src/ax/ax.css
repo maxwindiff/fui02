@@ -121,6 +121,35 @@ ax-panel[variant="rail"]::after {
     linear-gradient(var(--ax-rule), var(--ax-rule)) 0 0 / 100% 1px no-repeat;
 }
 
+/* bare panels carry corner ticks only */
+ax-panel[variant="bare"]::after {
+  inset: 0;
+  --tk: var(--ax-t45);
+  background:
+    linear-gradient(var(--tk), var(--tk)) 0 0 / 7px 1px no-repeat, linear-gradient(var(--tk), var(--tk)) 0 0 / 1px 7px no-repeat,
+    linear-gradient(var(--tk), var(--tk)) 100% 0 / 7px 1px no-repeat, linear-gradient(var(--tk), var(--tk)) 100% 0 / 1px 7px no-repeat,
+    linear-gradient(var(--tk), var(--tk)) 0 100% / 7px 1px no-repeat, linear-gradient(var(--tk), var(--tk)) 0 100% / 1px 7px no-repeat,
+    linear-gradient(var(--tk), var(--tk)) 100% 100% / 7px 1px no-repeat, linear-gradient(var(--tk), var(--tk)) 100% 100% / 1px 7px no-repeat;
+}
+
+/* orbit (layout.ts Orbit): the panels leave their splits and float at slots given as fractions of the stage */
+.ax-orbit.is-orbit { position: relative; display: block; }
+.ax-orbit.is-orbit ax-split { display: contents; }
+.ax-orbit.is-orbit .split__gutter { display: none; }
+.ax-orbit.is-orbit ax-panel[data-orbit] {
+  position: absolute;
+  left: calc(var(--ox) * 100%);
+  top: calc(var(--oy) * 100%);
+  width: calc(var(--ow) * 100%);
+  height: calc(var(--oh) * 100%);
+  margin: 0;
+}
+.ax-orbit.is-orbit ax-panel[data-orbit][stacked] { box-shadow: none; }
+.ax-orbit.is-orbit ax-panel[data-orbit] > .ax-panel__body { background: none; }
+.ax-orbit.is-orbit ax-panel[data-orbit] > .ax-panel__head { cursor: grab; }
+.ax-orbit.is-orbit ax-panel.is-moving { z-index: 4; transition: none; }
+.ax-orbit.is-orbit ax-panel.is-moving > .ax-panel__head { cursor: grabbing; }
+
 /* zoom (layout.ts Zoom): one panel fills the stage, the other titled panels dock as header strips */
 .is-zoomed > * { visibility: hidden; }
 .is-zoomed ax-panel:is([zoomed], [docked]) { visibility: visible; position: absolute; z-index: 3; margin: 0; grid-area: auto; }
@@ -781,7 +810,7 @@ html.ax-swap-asm::view-transition-new(ax-swap) { animation: none; }
 @keyframes ax-asm-row { from { opacity: 0; transform: translateX(-6px); } }
 .ax-assemble ax-panel { --ax-ad: calc(var(--ax-d0, 0ms) * var(--ax-mdur)); }
 .ax-assemble ax-panel:not([variant])::after { inset: 0; animation: ax-asm-frame calc(0.32s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
-.ax-assemble ax-panel[variant="rail"]::after { animation: ax-type calc(0.18s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
+.ax-assemble ax-panel[variant]::after { animation: ax-type calc(0.18s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
 .ax-assemble ax-panel:not([variant]) > .ax-panel__head { animation: ax-asm-band calc(0.22s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
 .ax-assemble ax-panel[variant] > .ax-panel__head { animation: ax-type calc(0.18s * var(--ax-mdur)) var(--ax-mease) var(--ax-ad) backwards; }
 .ax-assemble ax-panel > .ax-panel__head > .ax-panel__code { animation: ax-asm-chip calc(0.1s * var(--ax-mdur)) steps(1, end) calc(var(--ax-ad) + 0.2s * var(--ax-mdur)); }

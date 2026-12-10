@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt } from "../ax";
+import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, Orbit, type Slot } from "../ax";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];
@@ -1165,6 +1165,18 @@ export function defineInterp() {
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
+/** Interp in orbit: the prompt across the top, the lens on the left, the thumbnails beside it, the pattern in the middle, findings on the right and the score grids along the bottom. */
+const ORBIT: Record<string, Slot> = {
+  I1: [0.36, 0, 0.64, 0.12],
+  I2: [0, 0, 0.335, 0.64],
+  I3: [0.36, 0.165, 0.165, 0.475],
+  I5: [0.55, 0.165, 0.245, 0.475, "bare"],
+  I4: [0.82, 0.165, 0.18, 0.835],
+  I6: [0, 0.7, 0.2, 0.3],
+  I7: [0.275, 0.7, 0.2, 0.3],
+  I8: [0.55, 0.7, 0.2, 0.3],
+};
+
 export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = ip.d!;
   stage.innerHTML = `
@@ -1204,6 +1216,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     { key: "findings", label: "Findings", node: document.createElement("ax-issues"), count: true },
     { key: "scores", label: "Head scores", node: scatter },
   ]);
+  new Orbit(stage.querySelector<HTMLElement>("#ip-left")!, "interp", ORBIT);
   ctx.innerHTML = "";
   for (const [k, v] of [["MODEL", "GPT-2 small"], ["PARAMS", `${fmt(d.params / 1e6, 1)}M`], ["SHAPE", `${d.layers}L · ${d.heads}H · d${d.d_model}`], ["VOCAB", fmt(d.vocab)]]) {
     const w = el("span");

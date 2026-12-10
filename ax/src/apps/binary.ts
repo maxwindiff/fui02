@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "../ax";
+import { AxCanvas, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job, Orbit, type Slot } from "../ax";
 
 interface Ins { a: number; b: string; m: string; o: string; c: string; l: number | null; ref?: string; t?: number }
 interface Block { id: number; start: number; end: number; n: number; succ: [number, string][] }
@@ -356,6 +356,8 @@ export class Listing extends AxCanvas {
 /* control-flow graph ---------------------------------------------------------------------------------------- */
 
 interface Node { b: Block; x: number; y: number; w: number; h: number; layer: number; ins: Ins[]; t: number; blink: number }
+/** A callout beside the graph in orbit mode: its text, the instruction it points at, and where it and its target sit on screen. */
+interface Callout { side: -1 | 1; n: Node; a: number; text: string; refs?: number; sev?: Severity; k?: number; y: number; ty: number; tx: number; x: number; w: number }
 interface Edge { a: Node; b: Node; kind: string; pts: number[]; len: number; t: number; d: number }
 
 /*
@@ -418,6 +420,25 @@ export class CfgView extends AxCanvas {
   private flowAt = 0;
   private amb = 0;
   private ver = 0;
+  /** The calls in the laid-out function, one per callee and block, for the orbit's call cluster. */
+  private calls: { n: Node; r: number; a: number; name: string; refs: number }[] = [];
+  private outs: Callout[] = [];
+  private inOrbit = false;
+
+  /**
+   * Set while the stage shows an orbit. The graph's callees then float in a cluster on its left, and its exit codes
+   * and finding tags in a cluster on its right, each joined to its block by a leader.
+   */
+  get orbit() {
+    return this.inOrbit;
+  }
+
+  set orbit(on: boolean) {
+    if (on === this.inOrbit) return;
+    this.inOrbit = on;
+    this.ver++;
+    this.invalidate();
+  }
 
   protected setup() {
     this.listen(hub, "change", () => {
@@ -469,10 +490,11 @@ export class CfgView extends AxCanvas {
       this.drag = null;
       if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 3) {
         const n = this.nodeAt(e.offsetX, e.offsetY);
+        const c = n ? null : this.calloutAt(e.offsetX, e.offsetY);
         if (n) {
           const row = Math.floor(((e.offsetY - this.pan.y) / this.pan.k - n.y - 12) / 9.5);
           select(n.ins[Math.max(0, Math.min(n.ins.length - 1, row))]?.a ?? n.b.start, this);
-        }
+        } else if (c) select(c.a, this);
       }
     });
   }
@@ -483,6 +505,10 @@ export class CfgView extends AxCanvas {
 
   private ty(y: number) {
     return this.pan.y + y * this.pan.k;
+  }
+
+  private calloutAt(px: number, py: number) {
+    return this.outs.find((c) => py >= c.y - 6 && py <= c.y + 6 && px >= c.x - (c.side < 0 ? c.w : 0) - 2 && px <= c.x + (c.side > 0 ? c.w : 0) + 2) ?? null;
   }
 
   private nodeAt(px: number, py: number) {
@@ -530,6 +556,15 @@ export class CfgView extends AxCanvas {
       });
       y += Math.max(...ids.map((id) => bh(B[id]))) + GY;
     });
+    this.calls = [];
+    for (const n of this.nodes) {
+      const seen = new Set<string>();
+      n.ins.forEach((i, r) => {
+        if (i.m !== "bl" || !i.ref?.startsWith("_") || seen.has(i.ref)) return;
+        seen.add(i.ref);
+        this.calls.push({ n, r, a: i.a, name: i.ref, refs: bin.d!.xrefs.filter((x) => x.to === i.ref).length });
+      });
+    }
     const byId = new Map(this.nodes.map((n) => [n.b.id, n]));
     // loop edges run in lanes left of the leftmost block, so no block hides them
     const left = Math.min(...this.nodes.map((n) => n.x - n.w / 2));
@@ -636,7 +671,7 @@ export class CfgView extends AxCanvas {
   }
 
   private hovered() {
-    if (this.hover && !this.drag) return this.nodeAt(this.hover.x, this.hover.y);
+    if (this.hover && !this.drag) return this.nodeAt(this.hover.x, this.hover.y) ?? this.calloutAt(this.hover.x, this.hover.y)?.n ?? null;
     if (hub.hover?.startsWith("ins:")) {
       const a = Number(hub.hover.slice(4));
       return this.nodes.find((n) => inBlock(n, a)) ?? null;
@@ -661,10 +696,113 @@ export class CfgView extends AxCanvas {
     if (flowing) this.flowPos += Math.min(50, now - this.flowAt) * 0.03 * clamp((this.flowUntil - now) / (250 * dur()));
     this.flowAt = now;
     const busy = tau < this.span || now < this.rippleEnd || now < stampEnd;
-    const key = busy ? String(now) : [this.laid, this.pan.x, this.pan.y, this.pan.k, bin.ins, hov?.b.id, this.ver, flowing, ambient, document.fonts?.status].join();
-    this.layer("edges", key, () => this.paintEdges(th, tau, (e) => !moving(e), sel, hov));
+    const key = busy ? String(now) : [this.laid, this.pan.x, this.pan.y, this.pan.k, bin.ins, hov?.b.id, this.ver, flowing, ambient, document.fonts?.status, this.w, this.h].join();
+    if (this.inOrbit) this.place(th, now);
+    else this.outs = [];
+    this.layer("edges", key, () => {
+      this.paintEdges(th, tau, (e) => !moving(e), sel, hov);
+      this.paintLeads(th, tau, sel, hov);
+    });
     this.paintEdges(th, tau, moving, sel, hov, (e) => -(flowing && near(e) ? this.flowPos : 0) - (e.kind === "back" && ambient ? this.amb * LAP_DASH : 0), ambient);
-    this.layer("blocks", key, () => this.paintBlocks(th, f, tau, now));
+    this.layer("blocks", key, () => {
+      this.paintBlocks(th, f, tau, now);
+      this.paintCallouts(th, tau, sel, hov);
+    });
+  }
+
+  /**
+   * Places the orbit's callouts in two columns beside the graph, each at the height of the row it points at and
+   * pushed down past the one above. The columns follow the graph as it pans and stay inside the view.
+   */
+  private place(th: Theme, now: number) {
+    const left: Callout[] = [], right: Callout[] = [];
+    const g = this.g;
+    this.font(7.5);
+    for (const c of this.calls) {
+      const ty = this.ty(c.r < 8 ? c.n.y + 17 + c.r * 9.5 : c.n.y + c.n.h - 5);
+      const text = c.name;
+      left.push({ side: -1, n: c.n, a: c.a, text, refs: c.refs, y: ty, ty, tx: this.tx(c.n.x - c.n.w / 2), x: 0, w: g.measureText(`${text} ${c.refs}x`).width + 4 });
+    }
+    g.font = `600 ${7 * th.scale}px ${th.mono}`;
+    for (const n of this.nodes) {
+      const seen = new Set<string>();
+      for (const i of n.ins) {
+        const m = hub.mark(`ins:${i.a}`);
+        for (const note of m?.notes ?? []) {
+          if (seen.has(note)) continue;
+          seen.add(note);
+          const ty = this.ty(n.y + 6);
+          right.push({ side: 1, n, a: i.a, text: note, sev: m!.sev, k: stampAt(`ins:${i.a}`, now), y: ty, ty, tx: this.tx(n.x + n.w / 2), x: 0, w: g.measureText(note).width + 6 });
+        }
+      }
+    }
+    const x0 = Math.min(...this.nodes.map((n) => this.tx(n.x - n.w / 2))), x1 = Math.max(...this.nodes.map((n) => this.tx(n.x + n.w / 2)));
+    const lw = Math.max(0, ...left.map((c) => c.w)), rw = Math.max(0, ...right.map((c) => c.w));
+    const lx = Math.min(Math.max(x0 - 18, lw + 6), this.w - 6), rx = Math.max(Math.min(x1 + 18, this.w - rw - 6), 6);
+    for (const [col, x] of [[left, lx], [right, rx]] as const) {
+      col.sort((p, q) => p.ty - q.ty);
+      let y = 26;
+      for (const c of col) {
+        c.x = x;
+        c.y = y = Math.max(c.ty, y);
+        y += 12;
+      }
+      // a column that runs past the bottom moves up, as far as the header strip
+      const over = Math.min(y - 12 - (this.h - 8), (col[0]?.y ?? 26) - 26);
+      if (over > 0) for (const c of col) c.y -= over;
+    }
+    this.outs = [...left, ...right];
+  }
+
+  /** How far a callout's leader has traced: it starts once its block has lit and runs out from the block. */
+  private outAt(c: Callout, tau: number) {
+    return steps(clamp((tau - c.n.t - FLASH) / TRACE));
+  }
+
+  /** The callouts' leaders, drawn under the blocks, so a leader that crosses another block passes behind it. */
+  private paintLeads(th: Theme, tau: number, sel: Node | null, hov: Node | null) {
+    const g = this.g;
+    g.lineWidth = 1;
+    for (const c of this.outs) {
+      const u = this.outAt(c, tau);
+      if (u <= 0) continue;
+      const hot = c.n === sel || c.n === hov;
+      const ex = c.side < 0 ? c.tx - 1 : c.tx + 1, sx = c.side < 0 ? c.x + 4 : c.x - 4;
+      const bend = ex - c.side * (6 + Math.abs(c.ty - c.y));
+      const mx = c.side < 0 ? Math.max(sx, bend) : Math.min(sx, bend);
+      const pts = [ex, c.ty, ex - c.side * 6, c.ty, mx, c.y, sx, c.y];
+      let len = 0;
+      for (let k = 2; k < pts.length; k += 2) len += Math.hypot(pts[k] - pts[k - 2], pts[k + 1] - pts[k - 1]);
+      g.strokeStyle = alpha(c.sev ? sevTone(th, c.sev) : th.text, hot ? 0.75 : 0.3);
+      trace(g, pts, u * len);
+      g.fillStyle = alpha(th.text, hot ? 1 : 0.5);
+      g.fillRect(ex - 1, c.ty - 1, 2, 2);
+    }
+  }
+
+  /** The callout labels. Callees show their name and how many calls the binary makes to them. Notes stamp in as tags. */
+  private paintCallouts(th: Theme, tau: number, sel: Node | null, hov: Node | null) {
+    const g = this.g;
+    const heads: [string, Callout | undefined][] = [["CALLS", this.outs.find((c) => c.side < 0)], ["NOTES", this.outs.find((c) => c.side > 0)]];
+    for (const [t, c] of heads) {
+      if (!c || this.outAt(c, tau) <= 0) continue;
+      this.label(t, c.x, Math.min(...this.outs.filter((o) => o.side === c.side).map((o) => o.y)) - 11, alpha(th.text, 0.45), 7, c.side < 0 ? "right" : "left");
+    }
+    for (const c of this.outs) {
+      if (this.outAt(c, tau) < 1) continue;
+      const hot = c.n === sel || c.n === hov;
+      if (c.side > 0) {
+        stampTag(g, th, c.text, c.x, c.y, c.sev!, "left", hot, c.k ?? 0);
+        continue;
+      }
+      const n = `${c.refs}x`;
+      this.font(7.5);
+      const nw = g.measureText(n).width;
+      g.fillStyle = alpha(th.void, 0.85);
+      g.fillRect(c.x - c.w, c.y - 5, c.w + 2, 10);
+      this.label(n, c.x, c.y, alpha(th.text, hot ? 0.7 : 0.45), 7.5, "right");
+      this.label(c.text, c.x - nw - 4, c.y, alpha(th.s4, hot ? 1 : 0.8), 7.5, "right");
+    }
   }
 
   /** The ripple strength of block `n` at `now`, from 0.5 when its ring arrives down to 0. */
@@ -764,7 +902,8 @@ export class CfgView extends AxCanvas {
         g.fillRect(x0 + 1, n.y + 1, n.w - 2, 10);
       }
       this.label(`BLK ${n.b.id}  ${hx(n.b.start, 4).slice(-4)}`, x0 + 4, n.y + 6, alpha(th.text, 0.7), 7);
-      const tags = [...new Set(marks.flatMap((m) => m.notes))];
+      // in an orbit the notes move out to the callouts beside the graph
+      const tags = this.inOrbit ? [] : [...new Set(marks.flatMap((m) => m.notes))];
       if (!(top && tags.length)) this.label(`${n.b.n}`, n.x + n.w / 2 - 4, n.y + 6, alpha(th.text, 0.45), 7, "right");
       // rows wipe in from the left in six steps, one row after another
       n.ins.slice(0, 8).forEach((i, r) => {
@@ -1157,6 +1296,17 @@ export function defineBinary() {
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
+/** RE in orbit: the graph unboxed in the middle, the listing and source as side columns, and the lists and bookmarks along the bottom. */
+const ORBIT: Record<string, Slot> = {
+  B4: [0, 0, 0.3, 0.64],
+  B5: [0.33, 0, 0.36, 0.64, "bare"],
+  B7: [0.72, 0, 0.28, 0.64],
+  B1: [0, 0.7, 0.17, 0.3],
+  B2: [0.2, 0.7, 0.2, 0.3],
+  B3: [0.43, 0.7, 0.12, 0.3],
+  B6: [0.58, 0.7, 0.42, 0.3],
+};
+
 export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = bin.d!;
   stage.innerHTML = `
@@ -1189,6 +1339,9 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     { key: "bookmarks", label: "Bookmarks", node: document.createElement("ax-issues"), count: true },
     { key: "hex", label: "Hex", node: hex },
   ]);
+  const cfg = stage.querySelector<CfgView>("re-cfg")!;
+  stage.addEventListener("orbit", (e) => (cfg.orbit = (e as CustomEvent<boolean>).detail), { signal: hub.signal });
+  cfg.orbit = new Orbit(stage.querySelector<HTMLElement>("#re-root")!, "re", ORBIT).active;
   ctx.innerHTML = "";
   for (const [k, v] of [["FILE", d.file], ["FORMAT", d.format], ["SIZE", `${fmt(d.size)} B`], ["BUILD", d.flags]]) {
     const w = el("span");
