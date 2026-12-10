@@ -1,4 +1,5 @@
-import { AxElement, alpha, el, onData, setText, theme, unfold, type Theme } from "../ax";
+import { AxElement, alpha, el, onData, setText, theme, type Theme } from "./core";
+import { unfold } from "./layout";
 import { hub, SEV_RANK, type Finding, type Severity } from "./hub";
 
 export function sevTone(th: Theme, s: Severity) {
@@ -113,7 +114,7 @@ export class AxIssues extends AxElement {
   private off: (() => void)[] = [];
 
   protected init() {
-    this.listEl = el("div", "is-list");
+    this.listEl = el("div", "ax-issues__list");
     this.append(this.listEl);
     this.tabIndex = 0;
     this.addEventListener("keydown", (e) => {
@@ -183,7 +184,7 @@ export class AxIssues extends AxElement {
       let r = this.rows.get(f.id);
       const fresh = !r;
       if (!r) {
-        r = el("div", "is-row");
+        r = el("div", "ax-issues__row");
         const id = f.id;
         r.addEventListener("pointerenter", () => !this.pinned && hub.open(hub.findings.find((x) => x.id === id) ?? null));
         r.addEventListener("pointerleave", () => !this.pinned && hub.open(null));
@@ -193,18 +194,18 @@ export class AxIssues extends AxElement {
       r.dataset.sev = f.severity;
       r.classList.toggle("is-pinned", this.pinned === f.id);
       r.classList.toggle("is-open", hub.inspect?.id === f.id);
-      const line = el("div", "is-line");
-      line.append(el("span", `is-glyph ${GLYPH[f.severity]}`), el("span", "is-title", f.title), el("span", "is-metric", f.metric ?? ""), el("span", "is-where", f.where ?? ""));
+      const line = el("div", "ax-issues__line");
+      line.append(el("span", `ax-issues__glyph ${GLYPH[f.severity]}`), el("span", "ax-issues__title", f.title), el("span", "ax-issues__metric", f.metric ?? ""), el("span", "ax-issues__where", f.where ?? ""));
       const parts: HTMLElement[] = [line];
       if (this.pinned === f.id) {
-        const facts = el("div", "is-facts");
+        const facts = el("div", "ax-issues__facts");
         for (const [k, v] of f.facts) {
-          const kv = el("div", "is-kv");
-          kv.append(el("span", "is-k", k), el("span", "is-v", v));
+          const kv = el("div", "ax-issues__kv");
+          kv.append(el("span", "ax-issues__k", k), el("span", "ax-issues__v", v));
           facts.append(kv);
         }
-        const kv = el("div", "is-kv is-rule");
-        kv.append(el("span", "is-k", "RULE"), el("span", "is-v", `${f.job} · ${f.evidence.length} refs`));
+        const kv = el("div", "ax-issues__kv ax-issues__rule");
+        kv.append(el("span", "ax-issues__k", "RULE"), el("span", "ax-issues__v", `${f.job} · ${f.evidence.length} refs`));
         facts.append(kv);
         parts.push(facts);
         if (this.opened === f.id) queueMicrotask(() => unfold(facts));
@@ -232,14 +233,14 @@ export class AxIssues extends AxElement {
 export function panelTabs(panel: HTMLElement, tabs: { key: string; label: string; node: HTMLElement; count?: boolean }[], start = tabs[0].key) {
   const head = panel.querySelector(":scope > .ax-panel__head")!;
   const body = panel.querySelector<HTMLElement>(":scope > .ax-panel__body")!;
-  const bar = el("div", "ptabs");
+  const bar = el("div", "ax-ptabs");
   bar.dataset.dock = "";
   const btns = new Map<string, HTMLElement>();
   for (const t of tabs) {
-    const b = el("span", "ptab");
+    const b = el("span", "ax-ptab");
     b.append(el("span", "", t.label));
     if (t.count) {
-      const n = el("b", "ptab__n", "0");
+      const n = el("b", "ax-ptab__n", "0");
       n.dataset.count = "";
       b.append(n);
     }

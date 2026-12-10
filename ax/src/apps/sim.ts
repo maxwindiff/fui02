@@ -1,7 +1,4 @@
-import { AxCanvas, AxView3D, alpha, el, fmt, setText, solid, store, type Theme } from "../ax";
-import type { AxTable, Column } from "../ax";
-import { hub, within } from "./hub";
-import { markRow, noteTag, panelTabs, type Analyzer, type Job } from "./issues";
+import { AxCanvas, AxView3D, alpha, el, fmt, setText, solid, store, type Theme, type AxTable, type Column, hub, within, markRow, noteTag, panelTabs, type Analyzer, type Job } from "../ax";
 
 interface Pass { k: number; t0: number; t_end?: number; psi_dig: number; psi_truck: number; swing: number; u: number; bank: number; fill: number; spill: number; relief: number; peak: number; hard: number; cycle: number }
 interface Ev { t: number; kind: string; pass: number; v?: number; joint?: string; phase?: string; hard?: boolean }

@@ -1,8 +1,4 @@
-import { AxCanvas, alpha, capture, el, fmt, type Theme } from "../ax";
-import type { AxTable, Column, Row } from "../ax";
-import { hub, within, type Finding, type Severity } from "./hub";
-import { hideCard, showCard } from "./card";
-import { cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job } from "./issues";
+import { AxCanvas, alpha, capture, el, fmt, type Theme, type AxTable, type Column, type Row, hub, within, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job } from "../ax";
 
 /* data ------------------------------------------------------------------------------------------------------- */
 

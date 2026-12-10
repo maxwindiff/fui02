@@ -1,4 +1,4 @@
-import { AxElement, capture, el } from "../ax";
+import { AxElement, capture, el } from "./core";
 
 /**
  * Resizable panes. Children are laid out along `dir` (row or col) with grow factors from `sizes`. Dragging a

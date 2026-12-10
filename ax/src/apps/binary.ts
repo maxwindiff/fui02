@@ -1,6 +1,4 @@
-import { AxCanvas, DIALECTS, alpha, el, fmt, reducedMotion, store, type Theme } from "../ax";
-import { hub, within, type Finding } from "./hub";
-import { noteTag, panelTabs, sevTone, type Analyzer, type Job } from "./issues";
+import { AxCanvas, DIALECTS, alpha, el, fmt, reducedMotion, store, type Theme, hub, within, type Finding, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "../ax";
 
 interface Ins { a: number; b: string; m: string; o: string; c: string; l: number | null; ref?: string; t?: number }
 interface Block { id: number; start: number; end: number; n: number; succ: [number, string][] }

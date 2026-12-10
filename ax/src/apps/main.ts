@@ -1,14 +1,7 @@
-import { Zoom, defineAll, el, morph, mountDevPanel, onData, setText, ticker } from "../ax";
+import { Zoom, defineAll, el, morph, mountDevPanel, onData, setText, ticker, hub, dropCard, Analyzer, type AxIssues, type AxLinks } from "../ax";
 import "./apps.css";
-import { hub } from "./hub";
-import { dropCard } from "./card";
-import { Analyzer, AxIssues } from "./issues";
-import { AxLinks } from "./links";
-import { AxSplit } from "./split";
 
 defineAll();
-for (const [n, c] of [["ax-issues", AxIssues], ["ax-links", AxLinks], ["ax-split", AxSplit]] as [string, CustomElementConstructor][])
-  if (!customElements.get(n)) customElements.define(n, c);
 
 type Mount = (stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) => (() => void) | void;
 

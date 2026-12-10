@@ -55,7 +55,7 @@ export function setNum(node: HTMLElement, s: string) {
   if (store.s.updates === "tail") for (const d of fresh) tail(d, 4);
 }
 
-const ALERT = `.ax-matrix__cell[data-s="4"], .ax-seg__cell.is-alert, .ax-log__row[tone="alert"] .ax-log__lv, .is-glyph.is-alert, ax-pip[tone="alert"], ax-tag[tone="alert"]`;
+const ALERT = `.ax-matrix__cell[data-s="4"], .ax-seg__cell.is-alert, .ax-log__row[tone="alert"] .ax-log__lv, .ax-issues__glyph.is-alert, ax-pip[tone="alert"], ax-tag[tone="alert"]`;
 let alertMode = "off";
 let alertStop: (() => void) | null = null;
 let lit: HTMLElement[] = [];

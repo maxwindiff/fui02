@@ -17,6 +17,7 @@ import "@fontsource/ibm-plex-mono/400.css";
 import "@fontsource/ibm-plex-mono/500.css";
 import "@fontsource/ibm-plex-mono/700.css";
 import "./ax.css";
+import "./linked.css";
 import { AxScreen, AxPanel, AxRule, AxTabs } from "./frame";
 import { AxStat, AxKv, AxTag, AxPip, AxCode, AxClock } from "./type";
 import { AxSeg, AxBullet, AxMatrix } from "./meters";
@@ -27,11 +28,19 @@ import { AxLog } from "./log";
 import { AxTiles, AxRing, AxDump, AxTimeline } from "./dense";
 import { AxTerrain, AxGlobe, AxSchematic, AxNetwork, ARCHS, type Arch } from "./space";
 import { installTips } from "./tip";
+import { AxIssues } from "./issues";
+import { AxLinks } from "./links";
+import { AxSplit } from "./split";
 
 export * from "./core";
 export { setNum, tail } from "./motion";
 export { morph, unfold, Zoom } from "./layout";
 export { installTips };
+export * from "./hub";
+export * from "./card";
+export * from "./issues";
+export * from "./links";
+export * from "./split";
 export type { Column, Row } from "./table";
 export { ARCHS, AxTerrain, AxNetwork, AxHeat, AxBars };
 export { AxView3D } from "./space";
@@ -76,6 +85,9 @@ const TAGS: [string, CustomElementConstructor][] = [
   ["ax-globe", AxGlobe],
   ["ax-schematic", AxSchematic],
   ["ax-network", AxNetwork],
+  ["ax-issues", AxIssues],
+  ["ax-links", AxLinks],
+  ["ax-split", AxSplit],
 ];
 
 export function defineAll() {

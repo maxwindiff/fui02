@@ -1,6 +1,4 @@
-import { AxCanvas, alpha, el, fmt, setText, type Theme } from "../ax";
-import { hub, within, type Finding } from "./hub";
-import { cornerMark, noteTag, panelTabs, type Analyzer, type Job } from "./issues";
+import { AxCanvas, alpha, el, fmt, setText, type Theme, hub, within, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job } from "../ax";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];

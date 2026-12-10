@@ -1,4 +1,4 @@
-import { el } from "../ax";
+import { el } from "./core";
 
 /** A hover card: a header band with a tone chip and a figure, a title, an optional share bar, key/value rows and an optional roof meter. */
 export interface Card {

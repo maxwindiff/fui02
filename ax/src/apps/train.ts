@@ -1,8 +1,5 @@
-import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme } from "../ax";
+import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "../ax";
 import type { AxStat } from "../ax/type";
-import { hub, within, type Finding } from "./hub";
-import { hideCard, showCard, type Card } from "./card";
-import { cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "./issues";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];

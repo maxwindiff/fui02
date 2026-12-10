@@ -1,4 +1,4 @@
-import { AxElement, onData, svg } from "../ax";
+import { AxElement, onData, svg } from "./core";
 import { hub } from "./hub";
 
 type P = { x: number; y: number };
