@@ -775,7 +775,7 @@ html.ax-swap-asm::view-transition-new(ax-swap) { animation: none; }
   75% { clip-path: inset(0 0 0 0); box-shadow: inset 0 2px 0 var(--ax-t45), inset 0 0 0 1px var(--ax-t45); }
   100% { clip-path: inset(0 0 0 0); box-shadow: inset 0 2px 0 transparent, inset 0 0 0 1px transparent; }
 }
-@keyframes ax-asm-band { from { clip-path: inset(0 100% 0 0); background-color: color-mix(in srgb, var(--ax-text) 24%, var(--ax-band)); } 60% { clip-path: inset(0 0 0 0); background-color: color-mix(in srgb, var(--ax-text) 24%, var(--ax-band)); } }
+@keyframes ax-asm-band { from { clip-path: inset(0 100% 0 0); background-color: color-mix(in srgb, var(--ax-text) 24%, var(--ax-band)); } 40% { clip-path: inset(0 0 0 0); background-color: color-mix(in srgb, var(--ax-text) 24%, var(--ax-band)); } }
 @keyframes ax-asm-chip { 0%, 99% { background: var(--ax-tone); color: var(--ax-void); } }
 @keyframes ax-asm-in { from { opacity: 0; } }
 @keyframes ax-asm-row { from { opacity: 0; transform: translateX(-6px); } }
