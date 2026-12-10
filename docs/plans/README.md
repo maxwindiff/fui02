@@ -10,9 +10,9 @@ These plans aim to close the gap between AX and Hollywood FUI, mostly in motion 
 | [04-interp](04-interp.md) | head morph, prompt re-acquisition, hover card, attention arcs | `apps/interp.ts` | 1 |
 | [05-sim](05-sim.md) | finding diagrams, lock-on replay, evidence ink, scene events | `apps/sim.ts`, `issues.ts` hook | 1 |
 | [06-orbit-layout](06-orbit-layout.md) | Ender-style orbit layout for Interp and RE | `layout.ts`, `frame.ts`, `apps/interp.ts`, `apps/binary.ts` | 2 |
-| [07-arrival](07-arrival.md) | tab-entry assembly and an idle heartbeat | `layout.ts`, `frame.ts`, `motion.ts`, `ax.css` | needs a decision |
+| [07-arrival](07-arrival.md) | tab-entry assembly and an idle heartbeat | `layout.ts`, `frame.ts`, `motion.ts`, `ax.css` | 1 |
 
-The night 1 plans mostly touch different files, so they can run in parallel. Where they overlap, each plan says so. Plan 06 rearranges the apps that 03 and 04 change, so it should start after those are merged. Plan 07 brings back motion that the brief removed, so it waits for the author's decision.
+The night 1 plans mostly touch different files, so they can run in parallel. Where they overlap, each plan says so. Plan 06 rearranges the apps that 03 and 04 change, so it should start after those are merged. Plan 07 brings back motion that the brief removed in 0139112, behind settings.
 
 ## Running a plan
 
