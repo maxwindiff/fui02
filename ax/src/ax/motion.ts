@@ -100,7 +100,7 @@ const GLYPHS = ["0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrs
  *   - `arrive`: the text is new to the screen rather than a changed value, so it decodes even when it has not changed
  *     and with updates off. It takes four steps over 180 ms.
  *   - `noise`: the glyphs that stand in for unresolved characters, in place of letters and digits, so that a label
- *     never reads as another word on the way.
+ *     never reads as another word on the way. They draw at 45% through `span.ax-noise`.
  */
 export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join(""), opts: { delay?: number; arrive?: boolean; noise?: string } = {}) {
   settle(node);
@@ -119,9 +119,16 @@ export function decode(node: HTMLElement, text: string, scramble = GLYPHS.join("
     const a = scramble.includes(c) && (opts.noise || GLYPHS.find((g) => g.includes(c)));
     return a ? a[(Math.random() * a.length) | 0] : c;
   };
+  // noise glyphs draw dim, so that the resolved part reads as text emerging rather than text struck out
+  const dim = opts.noise ? el("span", "ax-noise") : null;
   const write = (k: number) => {
     const lock = Math.round(text.length * k);
-    node.textContent = text.slice(0, lock) + Array.from(text.slice(lock), pick).join("");
+    const rest = Array.from(text.slice(lock), pick).join("");
+    if (!dim) node.textContent = text.slice(0, lock) + rest;
+    else {
+      dim.textContent = rest;
+      node.replaceChildren(text.slice(0, lock), dim);
+    }
   };
   if (opts.delay) node.textContent = "";
   else write(0);
@@ -243,11 +250,11 @@ watchAlerts(store);
 /*
  * Heartbeat. While live data is on, a short dash runs along the line under the header band of each titled top-level
  * panel, stepping BEAT_STEP px on each tick of the data clock. It sets off from the code chip once every BEAT_CYCLE
- * ticks, each panel at a phase of its own, and the chip inverts for the first two ticks as the dash leaves it. Between
- * crossings the dash rests out of sight. While the panel holds content in the alert state, the dash is red. The cost
+ * ticks, each panel at a phase of its own, and the chip inverts for the first two ticks as the dash leaves it. The dash
+ * goes out of sight before it would pass the panel's right edge, and rests there until its next crossing. While the panel holds content in the alert state, the dash is red. The cost
  * is one transform write per moving dash per tick.
  */
-const BEAT_STEP = 32, BEAT_CYCLE = 80;
+const BEAT_STEP = 32, BEAT_CYCLE = 80, BEAT_LEN = 24;
 interface Beat { panel: HTMLElement; dash: HTMLElement; code: HTMLElement; phase: number; w: number; x0: number; at: number; hit: boolean }
 const beats = new Set<Beat>();
 const beatSize = new ResizeObserver((es) => {
@@ -264,7 +271,7 @@ function stepBeats() {
     const step = (beatTick + b.phase) % BEAT_CYCLE;
     if (on && step === 0) b.x0 = b.code.offsetWidth;
     const x = b.x0 + step * BEAT_STEP;
-    const at = on && x < b.w ? x : -1;
+    const at = on && x + BEAT_LEN <= b.w ? x : -1;
     const hit = at >= 0 && step < 2;
     if (hit !== b.hit) b.code.classList.toggle("is-beat", (b.hit = hit));
     if (at < 0) {

@@ -764,9 +764,10 @@ export abstract class AxCanvas extends AxElement {
   arriveAt: number | null = null;
   /**
    * How the canvas appears in an assembly. With "wipe", each frame clears what lies right of an edge that moves left
-   * to right. With "own", `draw()` reads `arrival()` and reveals the view its own way.
+   * to right. With "fade", the frame comes up from transparent, for views such as 3D scenes that a wipe would slice.
+   * With "own", `draw()` reads `arrival()` and reveals the view its own way.
    */
-  protected arrive: "wipe" | "own" = "wipe";
+  protected arrive: "wipe" | "fade" | "own" = "wipe";
 
   static all = new Set<AxCanvas>();
 
@@ -877,7 +878,7 @@ export abstract class AxCanvas extends AxElement {
     printOn(g, th.print);
     try {
       this.draw(th);
-      if (this.arrive === "wipe" && this.arriveAt != null) this.wipe(th);
+      if (this.arrive !== "own" && this.arriveAt != null) this.wipe(th);
     } finally {
       drawing = null;
     }
@@ -993,16 +994,27 @@ export abstract class AxCanvas extends AxElement {
     this.invalidate();
   }
 
-  /** Clears the canvas right of the assembly's moving edge, and marks the edge with short ticks at its top and bottom. */
+  /**
+   * Hides what the assembly has not revealed yet. A wipe clears the canvas right of its moving edge and marks the edge
+   * with short ticks at its top and bottom, which fade as it goes. A fade scales the frame's alpha.
+   */
   private wipe(th: Theme) {
     const k = this.arrival();
     if (k == null) return;
     const e = revealEase(k, this.store.s);
-    const x = Math.round(this.w * e);
     const g = this.g;
+    if (this.arrive === "fade") {
+      g.save();
+      g.globalCompositeOperation = "destination-in";
+      g.fillStyle = `rgba(0,0,0,${e})`;
+      g.fillRect(0, 0, this.w, this.h);
+      g.restore();
+      return;
+    }
+    const x = Math.round(this.w * e);
     g.clearRect(x, 0, this.w - x + 1, this.h);
     if (k <= 0 || e >= 1) return;
-    g.fillStyle = th.text;
+    g.fillStyle = alpha(th.text, 1 - e);
     g.fillRect(x - 1, 0, 1, 5);
     g.fillRect(x - 1, this.h - 5, 1, 5);
   }
