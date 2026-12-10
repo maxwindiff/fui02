@@ -934,6 +934,20 @@ export abstract class AxCanvas extends AxElement {
     return ease(this.progress(key), this.store.s);
   }
 
+  /**
+   * Linear progress from 0 to 1 of a one-shot mark `ms` long, scaled by the dialect, that starts at time `at`, such
+   * as `hub.reached(this)`. It reads 0 until `at` and null once the mark is over or when `at` is null. The canvas
+   * redraws until the mark ends. Unlike `tween()`, it runs with updates off, since it answers a gesture.
+   */
+  protected since(at: number | null, ms: number, key = "since"): number | null {
+    if (at == null || reducedMotion.matches) return null;
+    const d = ms * DIALECTS[this.store.s.dialect].dur;
+    const k = (this.now - at) / d;
+    if (k >= 1) return null;
+    this.tweens.set(key, { t0: at, ms: d });
+    return Math.max(0, k);
+  }
+
   /** The settings this canvas draws from, found on connect. */
   protected get store(): Store {
     return (this.st ??= storeOf(this));

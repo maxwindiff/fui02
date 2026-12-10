@@ -6,6 +6,8 @@ import {
   theme,
   toneColor,
   walk,
+  hub,
+  within,
   ARCHS,
   type Arch,
   type AxBars,
@@ -14,6 +16,7 @@ import {
   type AxNetwork,
   type AxSearch,
   type AxSegment,
+  type AxStrip,
   type AxTable,
   type AxTerrain,
   type Column,
@@ -124,6 +127,55 @@ function wireFilter(table: AxTable, search: AxSearch, status?: AxSegment) {
   apply();
 }
 
+/*
+ * Links a registry row to the views that show its region and trend, through the hub: its region's row in the P5 heat
+ * map, its region's track in P6, and its trend as a ghost trace in P1. Hovering or selecting a row runs the hub's
+ * ripple across those views.
+ */
+function linkRegistry($: Q, tb: AxTable) {
+  const heat = $<AxHeat>(".d-heat ax-heat");
+  const strip = $<AxStrip>(".d-strip ax-strip");
+  const line = $<AxLine>("#pl-line");
+  const ID = (r: Row) => `ser:${r.id}`;
+  const byId = new Map(tb.rows.map((r) => [ID(r), r]));
+  const region = (id: string) => REGIONS.indexOf(String(byId.get(id)?.region));
+  const sel = (r: Row | null) => hub.select(r ? [ID(r)] : []);
+  tb.addEventListener("select", (e) => sel((e as CustomEvent<Row | null>).detail), { signal: hub.signal });
+  tb.addEventListener("pointerover", (e) => {
+    const r = tb.rowAt(e.target as Element);
+    hub.setHover(r ? ID(r) : null);
+  }, { signal: hub.signal });
+  tb.addEventListener("pointerleave", () => hub.setHover(null), { signal: hub.signal });
+  hub.anchor((id) => {
+    const r = byId.get(id);
+    const tr = r && tb.rowEl(r);
+    if (!tr) return null;
+    const rc = tr.getBoundingClientRect();
+    const p = { x: rc.left + 4, y: rc.top + rc.height / 2 };
+    return within(tb, p) ? p : null;
+  });
+  // the brackets sit just inside the row's first cells, clear of its label
+  const inset = (p: { x: number; y: number }) => ({ x: p.x + 7, y: p.y });
+  hub.anchor((id) => (region(id) >= 0 ? inset(heat.rowPoint(region(id))) : null));
+  hub.anchor((id) => (region(id) >= 0 ? inset(strip.trackPoint(region(id))) : null));
+  hub.anchor((id) => {
+    const t = byId.get(id)?.trend as number[] | undefined;
+    return t ? line.toClient(1, t[t.length - 1]) : null;
+  });
+  const paint = () => {
+    const lit = [...byId.keys()].filter((id) => hub.isLit(id));
+    const rows = [...new Set(lit.map(region))].filter((i) => i >= 0);
+    heat.lit = rows;
+    strip.lit = rows;
+    const g = byId.get(hub.hover && byId.has(hub.hover) ? hub.hover : lit[0]);
+    line.ghost = g ? { values: g.trend as number[], label: `TREND ${String(g.name).split(" ")[0]}` } : null;
+    tb.redecorate();
+  };
+  tb.decorate = (r, tr) => tr.classList.toggle("is-lit", hub.isLit(ID(r)));
+  hub.addEventListener("change", paint, { signal: hub.signal });
+  sel(tb.rows[0]);
+}
+
 /* wiring -------------------------------------------------------------- */
 
 const WIRE: Record<string, ($: Q, root: HTMLElement) => (() => void) | void> = {
@@ -135,6 +187,7 @@ const WIRE: Record<string, ($: Q, root: HTMLElement) => (() => void) | void> = {
     tb.sortBy("load", false);
     wireFilter(tb, $<AxSearch>("#tb-search"), $<AxSegment>("#tb-status"));
     tb.select(tb.rows[0]);
+    linkRegistry($, tb);
     return liveLegends(root, $);
   },
   components: ($) => {

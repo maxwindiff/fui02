@@ -1,31 +1,73 @@
 import { AxCanvas, alpha, capture, ambientLoop, ease, el, every, fmt, keys, pad, seeded, toneColor, walk, type Listener, type ListenOpts, type Theme } from "./core";
+import { hub } from "./hub";
 import { heatColor } from "./meters";
+import { decode } from "./motion";
 import { cellAt, linear, niceTicks, rangeDrag, tickText } from "./scale";
 
-/** Shared hover readout. It rewrites only when the hovered index changes. */
+/**
+ * A lit band: a 1px outline in the text ink around (x, y, w, h). While a ripple's one-shot mark runs (`k` from 0 to
+ * 1), a second outline grows 6px outward from it and fades.
+ */
+function litBand(g: CanvasRenderingContext2D, th: Theme, x: number, y: number, w: number, h: number, k: number | null) {
+  g.strokeStyle = th.text;
+  g.lineWidth = 1;
+  g.globalAlpha = 0.85;
+  g.strokeRect(Math.round(x) - 0.5, Math.round(y) - 0.5, Math.round(w) + 1, Math.round(h) + 1);
+  if (k != null) {
+    const d = Math.round(6 * ease(k));
+    g.globalAlpha = 0.9 * (1 - k);
+    g.strokeRect(Math.round(x) - 0.5 - d, Math.round(y) - 0.5 - d, Math.round(w) + 1 + 2 * d, Math.round(h) + 1 + 2 * d);
+  }
+  g.globalAlpha = 1;
+}
+
+/**
+ * Shared hover readout. It rewrites only when the hovered index changes. A hover plays as a chain: the view lights
+ * the mark under the pointer at once, a short leader extends from the pointer toward the chip after 80 ms, and then
+ * the chip fades in and its values decode. Leaving reverses the chain within 150 ms.
+ */
 class Chip {
   el = el("div", "ax-chip");
+  private lead = el("i", "ax-chip__lead");
   private key = "";
+  private timer = 0;
 
   constructor(host: HTMLElement) {
-    host.append(this.el);
+    host.append(this.el, this.lead);
   }
 
   show(key: string, x: number, y: number, w: number, build: (root: HTMLElement) => void) {
+    const fresh = !this.el.classList.contains("is-on");
     if (key !== this.key) {
       this.key = key;
       this.el.replaceChildren();
       build(this.el);
+      clearTimeout(this.timer);
+      const vals = [...this.el.querySelectorAll<HTMLElement>("b")].map((b) => [b, b.textContent ?? ""] as const);
+      const run = () => {
+        if (this.key !== key) return;
+        for (const [b, t] of vals) (b.textContent = ""), decode(b, t, "0123456789");
+      };
+      // a chip that is just appearing decodes its values once it shows
+      if (fresh) this.timer = window.setTimeout(run, 140);
+      else run();
     }
     this.el.classList.add("is-on");
+    this.lead.classList.add("is-on");
     const cw = this.el.offsetWidth;
-    const left = x + 12 + cw > w ? x - 12 - cw : x + 12;
+    const flip = x + 12 + cw > w;
+    const left = flip ? x - 12 - cw : x + 12;
     this.el.style.transform = `translate(${Math.round(left)}px, ${Math.round(y)}px)`;
+    this.lead.classList.toggle("is-flip", flip);
+    this.lead.style.translate = `${Math.round(flip ? x - 12 : x + 2)}px ${Math.round(y + 10)}px`;
   }
 
   hide() {
+    if (!this.key) return;
     this.key = "";
+    clearTimeout(this.timer);
     this.el.classList.remove("is-on");
+    this.lead.classList.remove("is-on");
   }
 
   static row(root: HTMLElement, color: string, label: string, value: string) {
@@ -75,6 +117,9 @@ export class AxLine extends AxCanvas {
   private from: number[][] | null = null;
   private yFrom: [number, number] | null = null;
   private yTo: [number, number] | null = null;
+  private ghostData: { values: number[]; label?: string } | null = null;
+  /** The plot box and y range of the last draw, for `toClient()`. */
+  private geo: { x: number; y: number; w: number; h: number; lo: number; hi: number } | null = null;
 
   protected setup() {
     this.tones = this.str("tones", "s1,s2,s3,s4").split(",");
@@ -117,6 +162,27 @@ export class AxLine extends AxCanvas {
     });
     this.tween("slide", 180);
     this.changed();
+  }
+
+  /**
+   * A faint trace drawn across the plot's window under the series, such as the trend of a record that another view
+   * links to, with an optional label. When a ripple reaches the plot, the trace draws on from the left.
+   */
+  get ghost() {
+    return this.ghostData;
+  }
+
+  set ghost(g: { values: number[]; label?: string } | null) {
+    this.ghostData = g && g.values.length > 1 ? g : null;
+    this.invalidate();
+  }
+
+  /** The viewport point at fraction `fx` across the plot's window and value `v`, or null before the first draw. */
+  toClient(fx: number, v: number) {
+    const G = this.geo;
+    if (!G) return null;
+    const r = this.cv.getBoundingClientRect();
+    return { x: r.left + G.x + fx * G.w, y: r.top + G.y + G.h - ((v - G.lo) / (G.hi - G.lo)) * G.h };
   }
 
   /** How many samples right of its place the trace is drawn now. */
@@ -194,6 +260,44 @@ export class AxLine extends AxCanvas {
     this.invalidate();
   }
 
+  private drawGhost(th: Theme, P: { x: number; y: number; w: number; h: number }, Y: (v: number) => number) {
+    const gd = this.ghost!;
+    const g = this.g;
+    const v = gd.values;
+    // a ripple draws the trace on from the left with a white pen point at its head
+    const k = this.since(hub.reached(this), 420, "ghost");
+    const e = k == null ? 1 : ease(k);
+    const last = (v.length - 1) * e;
+    const at = (i: number) => ({ x: P.x + (i / (v.length - 1)) * P.w, y: Y(v[Math.floor(i)] + (v[Math.min(v.length - 1, Math.floor(i) + 1)] - v[Math.floor(i)]) * (i % 1)) });
+    const p = new Path2D();
+    for (let i = 0; i <= Math.floor(last); i++) (i ? p.lineTo : p.moveTo).call(p, at(i).x, at(i).y);
+    const head = at(last);
+    p.lineTo(head.x, head.y);
+    g.setLineDash([4, 2]);
+    g.lineWidth = 1.25;
+    g.strokeStyle = th.text;
+    g.globalAlpha = 0.7;
+    g.stroke(p);
+    g.setLineDash([]);
+    g.globalAlpha = 1;
+    if (k != null && k < 1) {
+      g.fillStyle = th.text;
+      g.fillRect(head.x - 2, head.y - 2, 4, 4);
+    }
+    if (k == null && gd.label) {
+      const y0 = at(0).y;
+      const ly = y0 < P.y + 14 ? y0 + 9 : y0 - 8;
+      g.font = `600 ${this.fs(7.5)}px ${th.mono}`;
+      const w = g.measureText(gd.label).width + 6;
+      g.fillStyle = alpha(th.void, 0.8);
+      g.fillRect(P.x + 2, ly - 5.5, w, 11);
+      g.fillStyle = th.text;
+      g.textBaseline = "middle";
+      g.textAlign = "left";
+      g.fillText(gd.label, P.x + 5, ly + 0.5);
+    }
+  }
+
   protected draw(th: Theme) {
     const g = this.g;
     const strip = this.hasAttribute("strip");
@@ -212,6 +316,7 @@ export class AxLine extends AxCanvas {
     }
     const X = linear([i0, i1], [P.x, P.x + P.w]);
     const Y = (v: number) => P.y + P.h - ((v - lo) / (hi - lo)) * P.h;
+    this.geo = { ...P, lo, hi };
     const ra = 0.25 + th.rules * 0.5;
     // the axes stay put while the samples slide under them, so sample i draws at X(i + off)
     const off = this.slid();
@@ -265,6 +370,7 @@ export class AxLine extends AxCanvas {
       }
       this.line(p, color, si === 0 ? 1.4 : 1.15);
     });
+    if (this.ghostData) this.drawGhost(th, P, Y);
     g.restore();
 
     // live heads: the newest sample of each series as a pen point, so an arriving sample reads as the pen moving
@@ -650,6 +756,7 @@ export interface HeatData {
 export class AxHeat extends AxCanvas {
   cells: number[][] = [];
   rowLabels: string[] = [];
+  private litRows: number[] = [];
   private chip!: Chip;
   private stop2: (() => void) | null = null;
   private t = 0;
@@ -678,6 +785,26 @@ export class AxHeat extends AxCanvas {
     this.cells = d.cells;
     if (d.rows) this.rowLabels = d.rows;
     this.invalidate();
+  }
+
+  /** Rows drawn lit, with an outline and a full-strength label, such as the rows of records hovered elsewhere. */
+  get lit() {
+    return this.litRows;
+  }
+
+  set lit(rows: number[]) {
+    this.litRows = rows;
+    this.invalidate();
+  }
+
+  private box() {
+    return { x: 38, y: 2, w: this.w - 40, h: this.h - 16 };
+  }
+
+  /** The viewport point at the left edge of row `y`'s cells. */
+  rowPoint(y: number) {
+    const P = this.box(), r = this.cv.getBoundingClientRect();
+    return { x: r.left + P.x, y: r.top + P.y + ((y + 0.5) * P.h) / Math.max(1, this.cells.length) };
   }
 
   /** Appends `column`, one value per row, and drops the oldest column. */
@@ -723,7 +850,7 @@ export class AxHeat extends AxCanvas {
     const g = this.g;
     if (!this.cells.length || !this.cells[0].length) return;
     const rows = this.cells.length, cols = this.cells[0].length;
-    const P = { x: 38, y: 2, w: this.w - 40, h: this.h - 16 };
+    const P = this.box();
     const cw = P.w / cols, ch = P.h / rows;
     const tone = this.str("tone", "s1");
     const hit = cellAt({ x: P.x, y: P.y, cw, ch, cols, rows }, this.hover);
@@ -758,7 +885,9 @@ export class AxHeat extends AxCanvas {
       }
     }
     g.restore();
-    for (let y = 0; y < rows; y++) this.label(this.rowLabels[y] || "", P.x - 6, P.y + (y + 0.5) * ch, th.text, 8, "right", y === hy ? 1 : 0.55, false, 600);
+    const k = this.litRows.length ? this.since(hub.reached(this), 360) : null;
+    for (const y of this.litRows) if (y < rows) litBand(g, th, P.x - 1, Math.round(P.y + y * ch) - 1, P.w + 1, Math.round(P.y + (y + 1) * ch) - Math.round(P.y + y * ch), k);
+    for (let y = 0; y < rows; y++) this.label(this.rowLabels[y] || "", P.x - 6, P.y + (y + 0.5) * ch, th.text, 8, "right", y === hy || this.litRows.includes(y) ? 1 : 0.55, false, 600);
     const every_ = cols > 30 ? 6 : 4;
     for (let x = 0; x < cols; x += every_) this.label(pad(x, 2), P.x + (x + 0.5) * cw, this.h - 6, th.text, 8, "center", x === hx ? 1 : 0.45);
     if (hit && this.hover) {
@@ -1072,6 +1201,7 @@ export interface StripData {
 export class AxStrip extends AxCanvas {
   rows: number[][] = [];
   labels: string[] = [];
+  private litRows: number[] = [];
   private sel = 2;
   private at = 69;
   private stop2: (() => void) | null = null;
@@ -1090,6 +1220,22 @@ export class AxStrip extends AxCanvas {
   protected describe() {
     if (!this.rows.length) return "Track strip, no data";
     return `${this.rows.length} tracks of ${this.rows[0].length} samples, playhead at ${this.at}, ${this.labels[this.sel] ?? `track ${this.sel + 1}`} selected`;
+  }
+
+  /** Tracks drawn lit, with an outline and a full-strength label, such as the tracks of records hovered elsewhere. */
+  get lit() {
+    return this.litRows;
+  }
+
+  set lit(rows: number[]) {
+    this.litRows = rows;
+    this.invalidate();
+  }
+
+  /** The viewport point at the left edge of track `y`'s samples. */
+  trackPoint(y: number) {
+    const P = this.area(), r = this.cv.getBoundingClientRect();
+    return { x: r.left + P.x, y: r.top + P.y + ((y + 0.5) * P.h) / Math.max(1, this.rows.length) };
   }
 
   /** The playhead's sample index. */
@@ -1165,7 +1311,7 @@ export class AxStrip extends AxCanvas {
         g.fillStyle = th.s2;
         g.fillRect(P.x - 44, top + 1, 2, rh - 2);
       }
-      this.label(this.labels[y] ?? `TRK ${pad(y + 1, 2)}`, P.x - 36, top + rh / 2, on ? th.s2 : th.text, 8, "left", on ? 1 : 0.55, false, 600);
+      this.label(this.labels[y] ?? `TRK ${pad(y + 1, 2)}`, P.x - 36, top + rh / 2, on ? th.s2 : th.text, 8, "left", on || this.litRows.includes(y) ? 1 : 0.55, false, 600);
       const bh = Math.min(10, rh * 0.32), by = top + rh * 0.22;
       const ly = Math.min(top + rh - 5, by + bh + 7);
       for (let i = 0; i < pts; i++) {
@@ -1185,6 +1331,8 @@ export class AxStrip extends AxCanvas {
       }
       this.hair(P.x, top + rh, P.x + P.w, top + rh, th.line, 0.6);
     }
+    const k = this.litRows.length ? this.since(hub.reached(this), 360) : null;
+    for (const y of this.litRows) if (y < rows) litBand(g, th, P.x - 40, P.y + y * rh + 1, P.w + 39, rh - 3, k);
     const hx = Math.round(P.x + (this.at + 0.5) * cw);
     this.hair(hx, P.y, hx, P.y + P.h, th.text, 0.9);
     g.fillStyle = th.text;

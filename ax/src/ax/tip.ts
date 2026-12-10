@@ -1,4 +1,5 @@
 import { el } from "./core";
+import { decode } from "./motion";
 
 type Side = "left" | "right" | "top" | "bottom";
 
@@ -6,6 +7,7 @@ const DELAY = 320;
 const GAP = 10;
 
 let tip: HTMLElement | null = null;
+let lead: HTMLElement | null = null;
 let target: HTMLElement | null = null;
 let timer = 0;
 
@@ -14,6 +16,7 @@ function ensure() {
     tip = el("div", "ax-tip");
     tip.id = "ax-tip";
     tip.setAttribute("role", "tooltip");
+    lead = el("i", "ax-tip__lead");
   }
   return tip;
 }
@@ -25,16 +28,16 @@ function titleOf(t: HTMLElement) {
 function place(t: HTMLElement) {
   const box = ensure();
   const host = (t.closest("ax-screen") as HTMLElement | null) ?? document.body;
-  if (box.parentElement !== host) host.append(box);
+  if (box.parentElement !== host) host.append(box, lead!);
   box.innerHTML = "";
   const head = el("div", "ax-tip__title");
   head.append(el("span", "", titleOf(t)));
   const code = t.getAttribute("tip-code");
-  if (code) head.append(el("span", "ax-tip__code", code));
+  const codeEl = el("span", "ax-tip__code");
+  if (code) head.append(codeEl);
   box.append(head, el("div", "ax-tip__body", t.getAttribute("tip") || ""));
   box.classList.remove("is-on");
   box.style.left = box.style.top = "0px";
-  box.hidden = false;
 
   const r = t.getBoundingClientRect();
   const hr = host === document.body ? new DOMRect(0, 0, innerWidth, innerHeight) : host.getBoundingClientRect();
@@ -61,8 +64,24 @@ function place(t: HTMLElement) {
   box.style.left = `${x}px`;
   box.style.top = `${y}px`;
   box.dataset.side = side;
+  // the leader spans the gap between the target and the tooltip, on the target's side
+  const ln = lead!;
+  const v = side === "top" || side === "bottom";
+  const cx = Math.min(Math.max(r.left + r.width / 2 - hr.left, x + 6), x + bw - 6);
+  const cy = Math.min(Math.max(r.top + r.height / 2 - hr.top, y + 6), y + bh - 6);
+  ln.className = `ax-tip__lead${v ? " is-v" : ""}`;
+  ln.style.transformOrigin = side === "bottom" ? "50% 0" : side === "top" ? "50% 100%" : side === "right" ? "0 50%" : "100% 50%";
+  ln.style.left = `${v ? cx : side === "right" ? x - GAP : x + bw}px`;
+  ln.style.top = `${!v ? cy : side === "bottom" ? y - GAP : y + bh}px`;
+  ln.style.width = v ? "1px" : `${GAP}px`;
+  ln.style.height = v ? `${GAP}px` : "1px";
   void box.offsetWidth;
   box.classList.add("is-on");
+  ln.classList.add("is-on");
+  if (code) {
+    codeEl.textContent = code;
+    setTimeout(() => box.classList.contains("is-on") && (codeEl.textContent = "", decode(codeEl, code)), 140);
+  }
   t.setAttribute("aria-describedby", box.id);
 }
 
@@ -70,10 +89,8 @@ function hide() {
   clearTimeout(timer);
   target?.removeAttribute("aria-describedby");
   target = null;
-  if (tip) {
-    tip.classList.remove("is-on");
-    tip.hidden = true;
-  }
+  tip?.classList.remove("is-on");
+  lead?.classList.remove("is-on");
 }
 
 function arm(t: HTMLElement, delay: number) {

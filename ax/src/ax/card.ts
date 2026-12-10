@@ -1,4 +1,5 @@
 import { el } from "./core";
+import { decode } from "./motion";
 
 /** A hover card: a header band with a tone chip and a figure, a title, an optional share bar, key/value rows and an optional roof meter. */
 export interface Card {
@@ -12,21 +13,63 @@ export interface Card {
 }
 
 let box: HTMLElement | null = null;
+let lead: HTMLElement | null = null;
 let owner: object | null = null;
+let shown = "";
+let timer = 0;
 
 /**
  * Shows `c` next to the client point (`x`, `y`), flipped to stay inside the viewport. The card is a DOM overlay, so
  * a small canvas can show a card larger than itself. `who` is the view showing it, and only that view's
  * `hideCard()` takes it down.
+ *
+ * A card plays the hover chain: a leader extends from the point toward the card's nearest corner after 80 ms, then
+ * the card fades in and its values decode. While it shows, a call with the same card only moves it, and a new card
+ * decodes its values in place.
  */
 export function showCard(who: object, c: Card, x: number, y: number) {
   if (!box) {
     box = el("div", "ax-card");
     box.setAttribute("role", "tooltip");
+    lead = el("i", "ax-card__lead-in");
   }
   const host = document.querySelector("ax-screen") ?? document.body;
-  if (box.parentElement !== host) host.append(box);
+  if (box.parentElement !== host) host.append(box, lead!);
   owner = who;
+  const key = JSON.stringify(c);
+  const fresh = !box.classList.contains("is-on");
+  if (key !== shown || fresh) {
+    shown = key;
+    fill(box, c);
+    clearTimeout(timer);
+    const vals = [...box.querySelectorAll<HTMLElement>(".ax-card__v, .ax-card__right")].map((n) => [n, n.textContent ?? ""] as const);
+    const run = () => {
+      if (shown !== key) return;
+      for (const [n, t] of vals) (n.textContent = ""), decode(n, t, "0123456789");
+    };
+    if (fresh) timer = window.setTimeout(run, 140);
+    else run();
+  }
+  box.classList.add("is-on");
+  const hr = host.getBoundingClientRect();
+  const w = box.offsetWidth, h = box.offsetHeight;
+  let bx = x + 14, by = y + 14;
+  if (bx + w > innerWidth - 4) bx = x - w - 10;
+  if (by + h > innerHeight - 4) by = y - h - 10;
+  bx = Math.max(4, bx);
+  by = Math.max(4, by);
+  box.style.left = `${bx - hr.left}px`;
+  box.style.top = `${by - hr.top}px`;
+  const cx = bx > x ? bx : bx + w, cy = by > y ? by : by + h;
+  const ln = lead!;
+  ln.style.left = `${x - hr.left}px`;
+  ln.style.top = `${y - hr.top}px`;
+  ln.style.width = `${Math.hypot(cx - x, cy - y)}px`;
+  ln.style.rotate = `${Math.atan2(cy - y, cx - x)}rad`;
+  ln.classList.add("is-on");
+}
+
+function fill(box: HTMLElement, c: Card) {
   box.style.setProperty("--tone", c.tone);
   const head = el("div", "ax-card__head");
   head.append(el("span", "ax-card__chip", c.chip), el("span", "ax-card__right", c.right));
@@ -53,24 +96,16 @@ export function showCard(who: object, c: Card, x: number, y: number) {
     parts.push(r);
   }
   box.replaceChildren(...parts);
-  box.classList.add("is-on");
-  const hr = host.getBoundingClientRect();
-  const w = box.offsetWidth, h = box.offsetHeight;
-  let bx = x + 14, by = y + 14;
-  if (bx + w > innerWidth - 4) bx = x - w - 10;
-  if (by + h > innerHeight - 4) by = y - h - 10;
-  box.style.left = `${Math.max(4, bx) - hr.left}px`;
-  box.style.top = `${Math.max(4, by) - hr.top}px`;
 }
 
 /** Takes the card down whoever shows it, for when the views behind it are replaced. */
 export function dropCard() {
   box?.classList.remove("is-on");
+  lead?.classList.remove("is-on");
   owner = null;
 }
 
 export function hideCard(who: object) {
   if (owner !== who || !box) return;
-  box.classList.remove("is-on");
-  owner = null;
+  dropCard();
 }

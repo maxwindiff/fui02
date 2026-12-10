@@ -8,6 +8,8 @@
  * inspection and draws a line to each point it gets back.
  */
 
+import { DIALECTS, reducedMotion, store } from "./core";
+
 export type Severity = "info" | "warn" | "alert";
 export const SEV_RANK: Record<Severity, number> = { alert: 2, warn: 1, info: 0 };
 
@@ -42,6 +44,38 @@ export interface Mark {
 
 export type Anchor = (id: string) => { x: number; y: number } | null;
 
+type P = { x: number; y: number };
+
+/** A point where a ripple locks on: a record's anchor, the time the lock lands, and the panel that holds it. */
+export interface Hit {
+  id: string;
+  /** Which of the record's anchor points this is, in anchor order. */
+  n: number;
+  x: number;
+  y: number;
+  /** When the lock lands, in ms on the `performance.now()` clock. */
+  at: number;
+  /** Whether the hit sits in the panel the gesture came from, so no leader runs to it. */
+  src: boolean;
+  panel: Element | null;
+}
+
+/**
+ * A ripple: the timeline of one gesture across the views. `lock` ripples come from a select or an opened finding,
+ * and `hover` ripples from a hovered record.
+ */
+export interface Ripple {
+  kind: "select" | "open" | "hover";
+  t0: number;
+  /** Where leaders start: the nearest hit in the source panel, or the point of the gesture. */
+  from: P | null;
+  /** The panel the gesture came from. */
+  panel: Element | null;
+  hits: Hit[];
+  /** When the last lock has landed. */
+  end: number;
+}
+
 class Hub extends EventTarget {
   selection = new Set<string>();
   hover: string | null = null;
@@ -51,6 +85,10 @@ class Hub extends EventTarget {
   private anchors = new Set<Anchor>();
   private lit = new Set<string>();
   private queued = false;
+  /** The ripple of the last select or opened finding, and of the hovered record. Null when the state came from code. */
+  lock: Ripple | null = null;
+  hovered: Ripple | null = null;
+  private stamp = { open: false, select: false, hover: false };
 
   /** Records that views should emphasize: the hovered record, the selection, and the open finding's evidence. */
   isLit(id: string) {
@@ -64,29 +102,35 @@ class Hub extends EventTarget {
   select(ids: string[], add = false) {
     if (!add) this.selection.clear();
     for (const id of ids) this.selection.add(id);
+    this.stamp.select = true;
     this.emit();
   }
 
   toggle(id: string) {
     if (this.selection.has(id)) this.selection.delete(id);
     else this.selection.add(id);
+    this.stamp.select = true;
     this.emit();
   }
 
   clear() {
     this.selection.clear();
     this.inspect = null;
+    this.stamp.select = true;
     this.emit();
   }
 
   setHover(id: string | null) {
     if (id === this.hover) return;
     this.hover = id;
+    this.stamp.hover = true;
     this.emit();
   }
 
   open(f: Finding | null) {
     if (f === this.inspect) return;
+    // a rescan replaces a finding with a new object of the same id, which updates the leaders without a new tour
+    if (f?.id !== this.inspect?.id) this.stamp.open = true;
     this.inspect = f;
     this.emit();
     if (f?.focus) this.dispatchEvent(new CustomEvent("focus", { detail: f.focus }));
@@ -147,6 +191,7 @@ class Hub extends EventTarget {
     this.views.abort();
     this.views = new AbortController();
     this.setHover(null);
+    quiet = performance.now();
   }
 
   resetAnchors() {
@@ -167,15 +212,97 @@ class Hub extends EventTarget {
     return out;
   }
 
+  /**
+   * The time the newest ripple reaches `node`: the earliest lock landing inside its box. Null when no ripple
+   * touches it. A canvas passes it to `since()` to draw a one-shot mark on the record it shows.
+   */
+  reached(node: Element): number | null {
+    const w = [this.lock, this.hovered].filter((r): r is Ripple => !!r).sort((a, b) => b.t0 - a.t0);
+    if (!w.length || performance.now() > w[0].end + 1500) return null;
+    let at: number | null = null;
+    for (const h of w[0].hits) if ((at == null || h.at < at) && within(node, h)) at = h.at;
+    return at;
+  }
+
   private emit() {
     if (this.queued) return;
     this.queued = true;
     queueMicrotask(() => {
       this.queued = false;
       this.lit = new Set([...this.selection, ...(this.hover ? [this.hover] : []), ...(this.inspect?.evidence ?? [])]);
+      const st = this.stamp;
+      if (st.open && this.inspect) this.lock = this.ripple("open", this.inspect.evidence);
+      else if (st.open || (st.select && !this.inspect)) this.lock = this.selection.size ? this.ripple("select", [...this.selection]) : null;
+      if (st.hover) this.hovered = this.hover ? this.ripple("hover", [this.hover]) : null;
+      this.stamp = { open: false, select: false, hover: false };
       this.dispatchEvent(new Event("change"));
     });
   }
+
+  /**
+   * Times a ripple across the anchors of `ids`, or returns null when no recent gesture caused the change or motion is
+   * reduced. An opened finding locks its evidence in list order, 120 ms apart. A select or hover locks the records
+   * in order of distance from the gesture: the source panel at once, then one view after another.
+   */
+  private ripple(kind: Ripple["kind"], ids: string[]): Ripple | null {
+    const t0 = performance.now();
+    const g = gesture(kind, t0);
+    if (!g || reducedMotion.matches) return null;
+    const dur = DIALECTS[store.s.dialect].dur;
+    const panel = g.p ? (document.elementFromPoint(g.p.x, g.p.y)?.closest("ax-panel") ?? null) : g.el?.closest("ax-panel") ?? null;
+    const from = g.p ?? centerOf(g.el);
+    const hits: Hit[] = [];
+    for (const id of ids)
+      this.locate(id).forEach((p, n) => {
+        const pan = panelAt(p);
+        hits.push({ id, n, x: p.x, y: p.y, at: t0, src: !!panel && pan === panel, panel: pan });
+      });
+    if (hits.length > 48) hits.length = 48;
+    const dist = (h: Hit) => (from ? Math.hypot(h.x - from.x, h.y - from.y) : 0);
+    // a leader traces for 220 ms before its lock lands
+    const trace = 220 * dur;
+    if (kind === "open") {
+      const step = Math.min(120, 1400 / Math.max(1, hits.length - 1)) * dur;
+      hits.forEach((h, i) => (h.at = t0 + trace + i * step));
+    } else {
+      const step = (kind === "hover" ? 45 : 70) * dur;
+      hits.sort((a, b) => Number(b.src) - Number(a.src) || dist(a) - dist(b));
+      let i = 0;
+      for (const h of hits) h.at = h.src ? t0 : t0 + trace + i++ * step;
+    }
+    const src = hits.filter((h) => h.src).sort((a, b) => dist(a) - dist(b))[0];
+    const end = hits.reduce((m, h) => Math.max(m, h.at), t0);
+    return { kind, t0, from: src ? { x: src.x, y: src.y } : from, panel, hits, end };
+  }
+}
+
+/*
+ * The last gesture on the page, so the hub can tell a change a person caused from one made by code, and find where
+ * it came from. Gestures before the last `endViews()` belong to the views that were replaced, such as the click on
+ * a tab that mounted the current ones.
+ */
+let quiet = 0;
+let press = { t: -1e9, p: null as P | null, el: null as Element | null };
+let move = { t: -1e9, p: null as P | null };
+if (typeof document !== "undefined") {
+  document.addEventListener("pointerdown", (e) => (press = { t: performance.now(), p: { x: e.clientX, y: e.clientY }, el: null }), true);
+  // pointerover comes before pointermove, and views often set the hover from it
+  for (const type of ["pointerover", "pointermove"] as const)
+    document.addEventListener(type, (e) => (move = { t: performance.now(), p: { x: e.clientX, y: e.clientY } }), { capture: true, passive: true });
+  document.addEventListener("keydown", (e) => (press = { t: performance.now(), p: null, el: e.target as Element }), true);
+}
+
+function gesture(kind: Ripple["kind"], now: number) {
+  const recent = (t: number) => t > quiet && now - t < 600;
+  if (kind !== "select" && recent(move.t) && move.t >= press.t) return { p: move.p, el: null };
+  return recent(press.t) ? press : null;
+}
+
+/** The innermost visible panel holding a viewport point. */
+function panelAt(p: P) {
+  let best: Element | null = null;
+  for (const n of document.querySelectorAll("ax-panel")) if (within(n, p) && (!best || best.contains(n))) best = n;
+  return best;
 }
 
 export const hub = new Hub();
