@@ -2,8 +2,9 @@ import { AxElement, el, every, fmt, onData, pad, seeded, setText, signed, svg, w
 import { setNum } from "./motion";
 
 /**
- * A hero value with a caps label, unit, delta and an optional sparkline. With `live`, the value drifts within
- * `amp` of its start and the delta tracks the change against the start.
+ * A hero value with a caps label, unit, delta and an optional sparkline. The `value` attribute or property sets the
+ * number and `data` sets the sparkline. `sample` with `spark` draws a sparkline from `seed`. With `sample` and
+ * `live`, the value drifts within `amp` of its start and the delta tracks the change against the start.
  */
 export class AxStat extends AxElement {
   static observedAttributes = ["value", "label", "unit", "delta", "foot", "text"];
@@ -29,7 +30,7 @@ export class AxStat extends AxElement {
     this.append(this.lbl, row);
     if (this.hasAttribute("spark")) {
       this.addSpark();
-      this.series = walk(40, this.num("seed", 7), 0.5, 0.22);
+      if (this.hasAttribute("sample")) this.series = walk(40, this.num("seed", 7), 0.5, 0.22);
     }
     this.append(this.foot);
     this.base = this.v = this.num("value", 0);
@@ -54,6 +55,18 @@ export class AxStat extends AxElement {
     this.insertBefore(this.spark, this.foot.isConnected ? this.foot : null);
   }
 
+  get value() {
+    return this.v;
+  }
+
+  set value(v: number) {
+    this.setAttribute("value", String(v));
+  }
+
+  get data(): number[] {
+    return this.series;
+  }
+
   /** Replaces the sparkline with `values`, adding a sparkline if the stat has none. */
   set data(values: number[]) {
     if (!this.spark) this.addSpark();
@@ -61,8 +74,12 @@ export class AxStat extends AxElement {
     this.paint();
   }
 
+  private get drifting() {
+    return this.hasAttribute("live") && this.hasAttribute("sample");
+  }
+
   protected connected() {
-    if (!this.hasAttribute("live")) return;
+    if (!this.drifting) return;
     const amp = this.num("amp", Math.abs(this.base) * 0.02 || 1);
     let d = 0;
     this.stop = every(this.num("period", 0.8), () => {
@@ -86,7 +103,7 @@ export class AxStat extends AxElement {
     else setNum(this.val, this.hasAttribute("digits") ? pad(this.v, this.num("digits"), dec) : fmt(this.v, dec));
     const dAttr = this.getAttribute("delta");
     let dv: number | null = dAttr != null ? Number(dAttr) : null;
-    if (this.hasAttribute("live") && this.base) dv = ((this.v - this.base) / Math.abs(this.base)) * 100 + (Number(dAttr) || 0);
+    if (this.drifting && this.base) dv = ((this.v - this.base) / Math.abs(this.base)) * 100 + (Number(dAttr) || 0);
     if (dv == null || !Number.isFinite(dv)) this.delta.textContent = "";
     else {
       const flip = this.hasAttribute("invert") ? -1 : 1;
@@ -107,7 +124,7 @@ export class AxStat extends AxElement {
   }
 }
 
-/** A key / value row with a dotted leader. `jitter` makes the value wander by up to that amount. */
+/** A key / value row with a dotted leader. With `sample`, `jitter` makes the value wander by up to that amount. */
 export class AxKv extends AxElement {
   static observedAttributes = ["k", "v", "u"];
   private ke!: HTMLElement;
@@ -132,7 +149,7 @@ export class AxKv extends AxElement {
 
   protected connected() {
     const j = this.num("jitter", 0);
-    if (!j) return;
+    if (!j || !this.hasAttribute("sample")) return;
     const raw = this.str("v");
     const base = Number(raw.replace(/,/g, ""));
     if (!Number.isFinite(base)) return;

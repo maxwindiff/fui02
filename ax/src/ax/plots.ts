@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, capture, ambientLoop, el, every, fmt, pad, seeded, toneColor, walk, type Theme } from "./core";
+import { AxCanvas, alpha, capture, ambientLoop, el, every, fmt, pad, seeded, toneColor, walk, type Listener, type ListenOpts, type Theme } from "./core";
 import { heatColor } from "./meters";
 
 /** Rounded axis ticks covering [lo, hi], about `n` of them. */
@@ -52,12 +52,30 @@ class Chip {
   }
 }
 
+export interface LineData {
+  /** One array of samples per line, all of the same length. */
+  series: number[][];
+  labels?: string[];
+  /** Palette tones per line, such as `s1` or `warn`. */
+  tones?: string[];
+}
+
+/** Fires `data` after every change to the plotted samples. */
+export interface AxLine {
+  addEventListener(type: "data", fn: Listener<AxLine, Event>, o?: ListenOpts): void;
+  addEventListener<K extends keyof HTMLElementEventMap>(type: K, fn: Listener<AxLine, HTMLElementEventMap[K]>, o?: ListenOpts): void;
+  addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
+}
+
 /**
- * Multi-series line plot over sample index. Attributes:
- * - `series` count, `points` per series, `seed`, `tones` ("s1,s2,s3") and `labels`
+ * Multi-series line plot over sample index. Set `data`, or `push()` one sample per series to scroll the plot.
+ * Attributes:
+ * - `tones` ("s1,s2,s3") and `labels`, for data that does not name its own
  * - `min` / `max` to fix the y range, `threshold` for a dashed alert line
  * - `hatch` to fill under the first series, `strip` for a heat strip of the first series under the axis
- * - `xstep` for the sample spacing of x ticks, `live` to append a sample every `period` seconds
+ * - `xstep` for the sample spacing of x ticks, `tags` for end-value tags, `live` for pen heads on the newest samples
+ * - `sample` to plot `series` random walks of `points` samples from `seed`. With `live` too, a new sample arrives
+ *   every `period` seconds.
  */
 export class AxLine extends AxCanvas {
   series: number[][] = [];
@@ -68,30 +86,56 @@ export class AxLine extends AxCanvas {
   private stop2: (() => void) | null = null;
 
   protected setup() {
-    const n = this.num("series", 3), pts = this.num("points", 160), seed = this.num("seed", 4);
     this.tones = this.str("tones", "s1,s2,s3,s4").split(",");
     this.labels = this.str("labels", "CH 01,CH 02,CH 03,CH 04").split(",");
-    const rough = this.num("rough", 0.08);
-    this.series = Array.from({ length: n }, (_, i) => walk(pts, seed + i * 17, 0.5 + (i - 1) * 0.08, 0.2, rough + i * 0.015));
+    if (this.hasAttribute("sample")) {
+      const n = this.num("series", 3), pts = this.num("points", 160), seed = this.num("seed", 4);
+      const rough = this.num("rough", 0.08);
+      this.series = Array.from({ length: n }, (_, i) => walk(pts, seed + i * 17, 0.5 + (i - 1) * 0.08, 0.2, rough + i * 0.015));
+    }
     this.chip = new Chip(this);
+  }
+
+  get data(): LineData {
+    return { series: this.series, labels: this.labels, tones: this.tones };
+  }
+
+  set data(d: LineData) {
+    this.series = d.series;
+    if (d.labels) this.labels = d.labels;
+    if (d.tones) this.tones = d.tones;
+    this.changed();
+  }
+
+  /** Appends `values`, one per series, and drops each series' oldest sample. */
+  push(values: number[]) {
+    this.series.forEach((s, i) => {
+      s.push(values[i]);
+      s.shift();
+    });
+    this.changed();
+  }
+
+  private changed() {
+    this.invalidate();
+    this.dispatchEvent(new Event("data"));
   }
 
   protected connected() {
     super.connected();
-    if (!this.hasAttribute("live")) return;
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     const r = seeded(this.num("seed", 4) + 99);
     const vel = this.series.map(() => 0);
     this.stop2 = every(this.num("period", 0.5), () => {
-      this.series.forEach((s, i) => {
-        const last = s[s.length - 1];
-        vel[i] = vel[i] * 0.8 + (r() - 0.5) * (0.09 + i * 0.02);
-        let nv = last + vel[i] + (0.5 + (i - 1) * 0.08 - last) * 0.05;
-        if (nv > 0.97 || nv < 0.03) (vel[i] = -vel[i]), (nv = last + vel[i]);
-        s.push(nv);
-        s.shift();
-      });
-      this.invalidate();
-      this.dispatchEvent(new Event("data"));
+      this.push(
+        this.series.map((s, i) => {
+          const last = s[s.length - 1];
+          vel[i] = vel[i] * 0.8 + (r() - 0.5) * (0.09 + i * 0.02);
+          let nv = last + vel[i] + (0.5 + (i - 1) * 0.08 - last) * 0.05;
+          if (nv > 0.97 || nv < 0.03) (vel[i] = -vel[i]), (nv = last + vel[i]);
+          return nv;
+        }),
+      );
     });
   }
 
@@ -110,7 +154,7 @@ export class AxLine extends AxCanvas {
     const strip = this.hasAttribute("strip");
     const right = this.hasAttribute("tags") ? 40 : 6;
     const P = { x: 30, y: 6, w: this.w - 30 - right, h: this.h - 6 - 16 - (strip ? 12 : 0) };
-    if (P.w < 10 || P.h < 10) return;
+    if (P.w < 10 || P.h < 10 || !this.series.length || this.series[0].length < 2) return;
     const n = this.series[0].length;
     const i0 = Math.floor(this.window[0] * (n - 1)), i1 = Math.max(i0 + 2, Math.ceil(this.window[1] * (n - 1)));
     let lo = this.num("min", NaN), hi = this.num("max", NaN);
@@ -261,6 +305,13 @@ function hatchPattern(g: CanvasRenderingContext2D, color: string, dpr: number): 
   return p;
 }
 
+/** Fires `brush` with the window as two 0-1 fractions while the brush moves. */
+export interface AxTrack {
+  addEventListener(type: "brush", fn: Listener<AxTrack, CustomEvent<[number, number]>>, o?: ListenOpts): void;
+  addEventListener<K extends keyof HTMLElementEventMap>(type: K, fn: Listener<AxTrack, HTMLElementEventMap[K]>, o?: ListenOpts): void;
+  addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
+}
+
 /**
  * Overview track with a brush window. `for` names an `ax-line` by id; the track draws its first series and sets
  * that plot's window while the brush is dragged.
@@ -362,26 +413,42 @@ export class AxTrack extends AxCanvas {
   }
 }
 
-/** A histogram drawn as stacks of 2px segments. `bins`, `seed`, `tone`; hover reads one bin. */
+/**
+ * A histogram drawn as stacks of 2px segments, from `data`: one 0-1 height per bin. Hover reads one bin. Attributes:
+ * - `tone`, and `measure` for the hover label
+ * - `step` and `every` to number the bins, `prefix` to label them as names instead of ranges
+ * - `sample` for `bins` bins of a two-peak distribution from `seed`, which drifts with `live`
+ */
 export class AxBars extends AxCanvas {
   values: number[] = [];
   private chip!: Chip;
   private stop2: (() => void) | null = null;
 
   protected setup() {
-    const n = this.num("bins", 32);
-    const r = seeded(this.num("seed", 21));
-    const peaks = [0.3 + r() * 0.15, 0.62 + r() * 0.15];
-    this.values = Array.from({ length: n }, (_, i) => {
-      const x = i / (n - 1);
-      return Math.max(0.03, Math.exp(-((x - peaks[0]) ** 2) / 0.012) * 0.85 + Math.exp(-((x - peaks[1]) ** 2) / 0.02) * 0.55 + r() * 0.08);
-    });
+    if (this.hasAttribute("sample")) {
+      const n = this.num("bins", 32);
+      const r = seeded(this.num("seed", 21));
+      const peaks = [0.3 + r() * 0.15, 0.62 + r() * 0.15];
+      this.values = Array.from({ length: n }, (_, i) => {
+        const x = i / (n - 1);
+        return Math.max(0.03, Math.exp(-((x - peaks[0]) ** 2) / 0.012) * 0.85 + Math.exp(-((x - peaks[1]) ** 2) / 0.02) * 0.55 + r() * 0.08);
+      });
+    }
     this.chip = new Chip(this);
+  }
+
+  get data(): number[] {
+    return this.values;
+  }
+
+  set data(values: number[]) {
+    this.values = values;
+    this.invalidate();
   }
 
   protected connected() {
     super.connected();
-    if (!this.hasAttribute("live")) return;
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     this.stop2 = every(0.6, () => {
       const i = (Math.random() * this.values.length) | 0;
       this.values[i] = Math.max(0.03, Math.min(1, this.values[i] + (Math.random() - 0.45) * 0.08));
@@ -434,7 +501,17 @@ export class AxBars extends AxCanvas {
   }
 }
 
-/** A row x column matrix with labelled axes. `rows`, `cols`, `seed`, `tone`, `live` to roll in a new column. */
+export interface HeatData {
+  /** Rows of 0-1 values, all of the same length. */
+  cells: number[][];
+  rows?: string[];
+}
+
+/**
+ * A row x column matrix of 0-1 values with labelled axes, from `data`. `push()` rolls in a new column. Attributes:
+ * - `tone`, and `labels` for the row names when the data has none
+ * - `sample` for `rows` x `cols` waves from `seed`, rolling in a new column every `period` seconds with `live`
+ */
 export class AxHeat extends AxCanvas {
   cells: number[][] = [];
   rowLabels: string[] = [];
@@ -445,11 +522,32 @@ export class AxHeat extends AxCanvas {
   protected setup() {
     const rows = this.num("rows", 8), cols = this.num("cols", 24);
     this.rowLabels = this.hasAttribute("labels") ? this.str("labels").split(",") : Array.from({ length: rows }, (_, i) => `CH ${pad(i + 1, 2)}`);
-    const r = seeded(this.num("seed", 5));
-    const ph = Array.from({ length: rows }, () => r() * 6);
-    this.cells = Array.from({ length: rows }, (_, y) => Array.from({ length: cols }, (_, x) => this.sample(x, y, ph[y], r())));
-    this.t = cols;
+    if (this.hasAttribute("sample")) {
+      const r = seeded(this.num("seed", 5));
+      const ph = Array.from({ length: rows }, () => r() * 6);
+      this.cells = Array.from({ length: rows }, (_, y) => Array.from({ length: cols }, (_, x) => this.sample(x, y, ph[y], r())));
+      this.t = cols;
+    }
     this.chip = new Chip(this);
+  }
+
+  get data(): HeatData {
+    return { cells: this.cells, rows: this.rowLabels };
+  }
+
+  set data(d: HeatData) {
+    this.cells = d.cells;
+    if (d.rows) this.rowLabels = d.rows;
+    this.invalidate();
+  }
+
+  /** Appends `column`, one value per row, and drops the oldest column. */
+  push(column: number[]) {
+    this.cells.forEach((row, y) => {
+      row.shift();
+      row.push(column[y]);
+    });
+    this.invalidate();
   }
 
   private sample(x: number, y: number, ph: number, n: number) {
@@ -459,14 +557,10 @@ export class AxHeat extends AxCanvas {
 
   protected connected() {
     super.connected();
-    if (!this.hasAttribute("live")) return;
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     this.stop2 = every(this.num("period", 1.5), () => {
       this.t++;
-      this.cells.forEach((row, y) => {
-        row.shift();
-        row.push(this.sample(this.t, y, y * 0.7, Math.random()));
-      });
-      this.invalidate();
+      this.push(this.cells.map((_, y) => this.sample(this.t, y, y * 0.7, Math.random())));
     });
   }
 
@@ -477,6 +571,7 @@ export class AxHeat extends AxCanvas {
 
   protected draw(th: Theme) {
     const g = this.g;
+    if (!this.cells.length || !this.cells[0].length) return;
     const rows = this.cells.length, cols = this.cells[0].length;
     const P = { x: 38, y: 2, w: this.w - 40, h: this.h - 16 };
     const cw = P.w / cols, ch = P.h / rows;
@@ -521,25 +616,62 @@ export class AxHeat extends AxCanvas {
   }
 }
 
-/** Clustered scatter with a drag brush. It fires `brush` with `{ n, total }` after each change. */
+export interface ScatterPoint {
+  /** Position on 0-1 axes. */
+  x: number;
+  y: number;
+  /** Cluster index into the cluster names. */
+  c: number;
+}
+
+export interface ScatterData {
+  points: ScatterPoint[];
+  clusters?: string[];
+}
+
+/** Fires `brush` with the number of points inside the brush and the total after each change. */
+export interface AxScatter {
+  addEventListener(type: "brush", fn: Listener<AxScatter, CustomEvent<{ n: number; total: number }>>, o?: ListenOpts): void;
+  addEventListener<K extends keyof HTMLElementEventMap>(type: K, fn: Listener<AxScatter, HTMLElementEventMap[K]>, o?: ListenOpts): void;
+  addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
+}
+
+/**
+ * Clustered scatter on 0-1 axes with a drag brush, from `data`. Each cluster gets a centroid cross and a callout.
+ * `sample` draws `points` points in three clusters from `seed`.
+ */
 export class AxScatter extends AxCanvas {
-  pts: { x: number; y: number; c: number }[] = [];
+  pts: ScatterPoint[] = [];
+  clusters = ["CL-A", "CL-B", "CL-C"];
   private box: [number, number, number, number] | null = null;
   private chip!: Chip;
 
+  get data(): ScatterData {
+    return { points: this.pts, clusters: this.clusters };
+  }
+
+  set data(d: ScatterData) {
+    this.pts = d.points;
+    this.clusters = d.clusters ?? Array.from({ length: Math.max(0, ...d.points.map((p) => p.c + 1)) }, (_, i) => `CL-${String.fromCharCode(65 + i)}`);
+    this.box = null;
+    this.invalidate();
+  }
+
   protected setup() {
-    const r = seeded(this.num("seed", 8));
-    const n = this.num("points", 900);
-    const centers = [
-      [0.3, 0.62, 0.09],
-      [0.62, 0.36, 0.07],
-      [0.72, 0.72, 0.05],
-    ];
-    const gauss = () => (r() + r() + r() - 1.5) / 1.5;
-    for (let i = 0; i < n; i++) {
-      const c = i % 7 === 0 ? 2 : i % 3 === 0 ? 1 : 0;
-      const [cx, cy, s] = centers[c];
-      this.pts.push({ x: Math.min(1, Math.max(0, cx + gauss() * s * 2)), y: Math.min(1, Math.max(0, cy + gauss() * s * 2.4)), c });
+    if (this.hasAttribute("sample")) {
+      const r = seeded(this.num("seed", 8));
+      const n = this.num("points", 900);
+      const centers = [
+        [0.3, 0.62, 0.09],
+        [0.62, 0.36, 0.07],
+        [0.72, 0.72, 0.05],
+      ];
+      const gauss = () => (r() + r() + r() - 1.5) / 1.5;
+      for (let i = 0; i < n; i++) {
+        const c = i % 7 === 0 ? 2 : i % 3 === 0 ? 1 : 0;
+        const [cx, cy, s] = centers[c];
+        this.pts.push({ x: Math.min(1, Math.max(0, cx + gauss() * s * 2)), y: Math.min(1, Math.max(0, cy + gauss() * s * 2.4)), c });
+      }
     }
     this.chip = new Chip(this);
     let start: [number, number] | null = null;
@@ -598,32 +730,33 @@ export class AxScatter extends AxCanvas {
       this.label(v.toFixed(2), P.x - 5, y, th.text, 8, "right", 0.66);
       this.label(v.toFixed(2), x, this.h - 7, th.text, 8, "center", 0.66);
     }
-    const tones = [th.s1, th.s2, th.s4];
+    const tones = [th.s1, th.s2, th.s4, th.s3];
     for (const p of this.pts) {
       const on = this.inBox(p);
-      g.fillStyle = on ? tones[p.c] : th.text;
+      g.fillStyle = on ? tones[p.c % tones.length] : th.text;
       g.globalAlpha = on ? 0.85 : 0.14;
       g.fillRect(Math.round(P.x + p.x * P.w) - 1, Math.round(P.y + (1 - p.y) * P.h) - 1, 2, 2);
     }
     g.globalAlpha = 1;
-    const names = ["CL-A", "CL-B", "CL-C"];
-    for (let c = 0; c < 3; c++) {
+    for (let c = 0; c < this.clusters.length; c++) {
       const mine = this.pts.filter((p) => p.c === c);
+      if (!mine.length) continue;
+      const tone = tones[c % tones.length];
       const mx = mine.reduce((a, p) => a + p.x, 0) / mine.length, my = mine.reduce((a, p) => a + p.y, 0) / mine.length;
       const x = Math.round(P.x + mx * P.w) + 0.5, y = Math.round(P.y + (1 - my) * P.h) + 0.5;
       this.hair(x - 10, y, x + 10, y, th.text, 0.9);
       this.hair(x, y - 10, x, y + 10, th.text, 0.9);
-      g.strokeStyle = tones[c];
+      g.strokeStyle = tone;
       g.lineWidth = 1;
       g.strokeRect(x - 4, y - 4, 8, 8);
       const edge = Math.max(...mine.map((p) => p.x));
       const lx = Math.min(P.x + P.w - 70, P.x + edge * P.w + 14);
-      this.hair(x + 4, y, lx, y, tones[c], 0.6, [2, 2]);
+      this.hair(x + 4, y, lx, y, tone, 0.6, [2, 2]);
       g.fillStyle = alpha(th.void, 0.88);
       g.fillRect(lx, y - 14, 66, 26);
-      g.fillStyle = tones[c];
+      g.fillStyle = tone;
       g.fillRect(lx, y - 14, 2, 26);
-      this.label(`${names[c]} \u00B7 ${mine.length}`, lx + 6, y - 7, tones[c], 8, "left", 1, false, 600);
+      this.label(`${this.clusters[c]} \u00B7 ${mine.length}`, lx + 6, y - 7, tone, 8, "left", 1, false, 600);
       this.label(`${mx.toFixed(2)}, ${my.toFixed(2)}`, lx + 6, y + 4, th.text, 7.5, "left", 0.7);
     }
     if (this.box) {
@@ -654,39 +787,72 @@ export class AxScatter extends AxCanvas {
   }
 }
 
+export interface StripData {
+  /** Rows of 0-1 intensities, all of the same length. Values above 0.8 draw as peaks. */
+  rows: number[][];
+  labels?: string[];
+}
+
 /**
- * Track rows of per-sample intensity, as in a reconstruction weight view. Click a row to select it and click
- * anywhere to move the playhead; with `live` the playhead advances by one sample per `period` seconds.
+ * Track rows of per-sample intensity, as in a reconstruction weight view, from `data`. Click a row to select it and
+ * click anywhere to move the playhead, which is also the `head` property. `select` picks the first selected row,
+ * and `sample` draws `rows` x `points` intensities from `seed`; with `live` too, the playhead advances by one sample
+ * per `period` seconds.
  */
 export class AxStrip extends AxCanvas {
   rows: number[][] = [];
   labels: string[] = [];
   private sel = 2;
-  private head = 69;
+  private at = 69;
   private stop2: (() => void) | null = null;
 
+  get data(): StripData {
+    return { rows: this.rows, labels: this.labels };
+  }
+
+  set data(d: StripData) {
+    this.rows = d.rows;
+    if (d.labels) this.labels = d.labels;
+    this.sel = Math.min(this.sel, Math.max(0, d.rows.length - 1));
+    this.invalidate();
+  }
+
+  /** The playhead's sample index. */
+  get head() {
+    return this.at;
+  }
+
+  set head(i: number) {
+    this.at = i;
+    this.invalidate();
+  }
+
   protected setup() {
-    const n = this.num("rows", 4), pts = this.num("points", 96);
-    const r = seeded(this.num("seed", 12));
-    this.rows = Array.from({ length: n }, () => Array.from({ length: pts }, () => (r() < 0.07 ? 0.85 + r() * 0.15 : 0.15 + r() * 0.45)));
-    this.sel = Math.min(n - 1, this.num("select", 2));
+    if (this.hasAttribute("sample")) {
+      const n = this.num("rows", 4), pts = this.num("points", 96);
+      const r = seeded(this.num("seed", 12));
+      this.rows = Array.from({ length: n }, () => Array.from({ length: pts }, () => (r() < 0.07 ? 0.85 + r() * 0.15 : 0.15 + r() * 0.45)));
+    }
+    this.sel = Math.min(Math.max(0, this.rows.length - 1), this.num("select", 2));
     if (this.hasAttribute("labels")) this.labels = this.str("labels").split(",");
     this.cv.addEventListener("pointerdown", (e) => {
+      if (!this.rows.length) return;
+      const pts = this.rows[0].length;
       const r = this.cv.getBoundingClientRect();
       const P = this.area();
       const y = e.clientY - r.top, x = e.clientX - r.left;
       const rh = P.h / this.rows.length;
       if (y > P.y && y < P.y + P.h) this.sel = Math.floor((y - P.y) / rh);
-      if (x > P.x) this.head = Math.max(0, Math.min(pts - 1, Math.round(((x - P.x) / P.w) * (pts - 1))));
+      if (x > P.x) this.at = Math.max(0, Math.min(pts - 1, Math.round(((x - P.x) / P.w) * (pts - 1))));
       this.invalidate();
     });
   }
 
   protected connected() {
     super.connected();
-    if (!this.hasAttribute("live")) return;
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     this.stop2 = every(this.num("period", 0.25), () => {
-      this.head = (this.head + 1) % this.rows[0].length;
+      this.at = (this.at + 1) % this.rows[0].length;
       this.invalidate();
     });
   }
@@ -703,6 +869,7 @@ export class AxStrip extends AxCanvas {
   protected draw(th: Theme) {
     const g = this.g;
     const P = this.area();
+    if (!this.rows.length || !this.rows[0].length) return;
     const rows = this.rows.length, pts = this.rows[0].length;
     const rh = P.h / rows;
     const cw = P.w / pts;
@@ -726,7 +893,7 @@ export class AxStrip extends AxCanvas {
       for (let i = 8; i < pts; i += 8) {
         const x = Math.round(P.x + i * cw);
         this.hair(x, by - 4, x, by - 1, th.text, 0.5);
-        const nearHead = Math.abs(i - this.head) < 4;
+        const nearHead = Math.abs(i - this.at) < 4;
         if ((i % 16 === 0 || on) && !nearHead && rh > 22) {
           g.fillStyle = alpha(th.void, 0.7);
           g.fillRect(x - 9, ly - 4.5, 18, 9);
@@ -735,7 +902,7 @@ export class AxStrip extends AxCanvas {
       }
       this.hair(P.x, top + rh, P.x + P.w, top + rh, th.line, 0.6);
     }
-    const hx = Math.round(P.x + (this.head + 0.5) * cw);
+    const hx = Math.round(P.x + (this.at + 0.5) * cw);
     this.hair(hx, P.y, hx, P.y + P.h, th.text, 0.9);
     g.fillStyle = th.text;
     g.beginPath();
@@ -745,32 +912,53 @@ export class AxStrip extends AxCanvas {
     g.fill();
     const sy = Math.min(P.y + this.sel * rh + rh - 5, P.y + this.sel * rh + Math.min(10, rh * 0.32) + rh * 0.22 + 7);
     g.fillRect(hx - 12, sy - 5.5, 24, 11);
-    this.label(pad(this.head, 3), hx, sy, th.void, 8, "center", 1, true, 700);
+    this.label(pad(this.at, 3), hx, sy, th.void, 8, "center", 1, true, 700);
   }
 }
 
-interface Site {
+export interface FieldSite {
+  /** Position on the map, 0-1 on each axis. */
   x: number;
   y: number;
   label: string;
   code: string;
   tone: string;
+  /** 0-1 reach of the site's lit area. */
   r: number;
 }
 
+export interface FieldData {
+  sites: FieldSite[];
+  /** Routes as [from site, to site, bend]. */
+  routes: [number, number, number][];
+}
+
 /**
- * A dot-matrix region map with labelled sites and routes between them. The land and lights are drawn once into an
- * offscreen layer, so the moving route packets cost only a blit and a few dots per update.
+ * A dot-matrix region map with labelled sites and routes between them, from `data`. The land and lights are drawn
+ * once into an offscreen layer, so the moving route packets cost only a blit and a few dots per update. `sample`
+ * places seven sites from `seed`.
  */
 export class AxField extends AxCanvas {
   private layer: HTMLCanvasElement | null = null;
-  private sites: Site[] = [];
+  private sites: FieldSite[] = [];
   private routes: [number, number, number][] = [];
   private phase = 0;
   private stop2: (() => void) | null = null;
   private landKey = "";
 
+  get data(): FieldData {
+    return { sites: this.sites, routes: this.routes };
+  }
+
+  set data(d: FieldData) {
+    this.sites = d.sites;
+    this.routes = d.routes;
+    this.layer = null;
+    this.invalidate();
+  }
+
   protected setup() {
+    if (!this.hasAttribute("sample")) return;
     const r = seeded(this.num("seed", 31));
     const names = ["HUB A-07", "NODE B-12", "SITE C-03", "RELAY D-41", "DEPOT E-09", "ARRAY F-22", "GATE G-05"];
     // one site per cell of a 4 x 2 grid keeps the label chips apart
@@ -872,7 +1060,7 @@ export class AxField extends AxCanvas {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.drawImage(this.bake(th), 0, 0);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    const P = (s: Site) => [s.x * this.w, s.y * this.h] as const;
+    const P = (s: FieldSite) => [s.x * this.w, s.y * this.h] as const;
     for (const [a, b, bend] of this.routes) {
       const [x0, y0] = P(this.sites[a]), [x1, y1] = P(this.sites[b]);
       const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 - Math.hypot(x1 - x0, y1 - y0) * bend * 2;

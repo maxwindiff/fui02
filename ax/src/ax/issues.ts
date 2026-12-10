@@ -101,11 +101,6 @@ export class Analyzer {
 
 const GLYPH = { alert: "is-alert", warn: "is-warn", info: "is-info" } as const;
 
-/**
- * A compact list of findings, one row each: a severity glyph, the title, the headline number and the location.
- * Hovering a row lights its evidence in every view. Clicking a row pins it, selects its evidence, brings the
- * focus record into view and expands the row to its facts. The arrow keys move the pin.
- */
 /** Fires `counts` with the number of findings at each severity after every repaint. */
 export interface AxIssues {
   addEventListener(type: "counts", fn: Listener<AxIssues, CustomEvent<Record<Severity, number>>>, o?: ListenOpts): void;
@@ -113,6 +108,11 @@ export interface AxIssues {
   addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
 }
 
+/**
+ * A compact list of findings, one row each: a severity glyph, the title, the headline number and the location.
+ * Hovering a row lights its evidence in every view. Clicking a row pins it, selects its evidence, brings the
+ * focus record into view and expands the row to its facts. The arrow keys move the pin.
+ */
 export class AxIssues extends AxElement {
   private listEl!: HTMLElement;
   private rows = new Map<string, HTMLElement>();

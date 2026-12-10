@@ -12,7 +12,7 @@ export interface Column {
   /** For seg columns: the share of the range where cells turn warn and alert. */
   warn?: number;
   alert?: number;
-  /** For live tables: how far a num column may move per update, as a share of its value. */
+  /** For sample tables: how far a num column may move per update, as a share of its value. */
   jitter?: number;
 }
 
@@ -20,10 +20,6 @@ export type Row = Record<string, unknown>;
 
 const STATUS: Record<string, string> = { ok: "ok", warn: "warn", alert: "alert", idle: "text", info: "s1" };
 
-/**
- * A dense data grid. Set `columns` and `rows`; click a header to sort and a row to select it. With `live`, a random
- * visible row changes its `jitter` columns every few hundred milliseconds and the changed cells flash once.
- */
 /** Fires `select` with the clicked row, or null when the selection clears. */
 export interface AxTable {
   addEventListener(type: "select", fn: Listener<AxTable, CustomEvent<Row | null>>, o?: ListenOpts): void;
@@ -31,6 +27,11 @@ export interface AxTable {
   addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
 }
 
+/**
+ * A dense data grid. Set `columns` and `rows`; click a header to sort and a row to select it. With `sample` and
+ * `live`, a random visible row changes its `jitter` columns every few hundred milliseconds and the changed cells
+ * flash once.
+ */
 export class AxTable extends AxElement {
   private cols: Column[] = [];
   private data: Row[] = [];
@@ -164,7 +165,7 @@ export class AxTable extends AxElement {
   }
 
   protected connected() {
-    if (!this.hasAttribute("live")) return;
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     this.stop = every(this.num("period", 0.35), () => {
       if (!this.view.length) return;
       const row = this.view[(Math.random() * Math.min(this.view.length, 40)) | 0];

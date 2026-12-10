@@ -1,41 +1,67 @@
 import { AxCanvas, AxElement, alpha, capture, el, every, pad, seeded, setText, svg, toneColor, type Theme } from "./core";
 import { setNum } from "./motion";
 
+export interface Tile {
+  /** 0-100, drawn as the number and the fill bar. */
+  value: number;
+  code: string;
+}
+
 /**
- * A strip of boxed number tiles, each with a code line and a fill bar. `items` reads
- * "91:DCS 056,99:DCS 057"; a value under `warn` flags the tile.
+ * A strip of boxed number tiles, each with a code line and a fill bar. Set `data`, or `items` as
+ * "91:DCS 056,99:DCS 057". With `sample` and `live`, a random tile drifts every second or so.
  */
 export class AxTiles extends AxElement {
-  private tiles: { v: number; val: HTMLElement; bar: HTMLElement; root: HTMLElement }[] = [];
+  private tiles: { v: number; code: string; val: HTMLElement; bar: HTMLElement; root: HTMLElement }[] = [];
   private stop: (() => void) | null = null;
 
   protected init() {
-    const warn = this.num("warn", 80);
-    for (const item of this.str("items").split(",").filter(Boolean)) {
+    const items = this.str("items").split(",").filter(Boolean).map((item) => {
       const [v, code] = item.split(":");
+      return { value: Number(v), code: code || "" };
+    });
+    this.build(items);
+  }
+
+  get data(): Tile[] {
+    return this.tiles.map((t) => ({ value: t.v, code: t.code }));
+  }
+
+  set data(items: Tile[]) {
+    if (items.length === this.tiles.length && items.every((it, i) => it.code === this.tiles[i].code))
+      items.forEach((it, i) => {
+        this.tiles[i].v = it.value;
+        this.paint(this.tiles[i]);
+      });
+    else this.build(items);
+  }
+
+  private build(items: Tile[]) {
+    for (const t of this.tiles) t.root.remove();
+    this.tiles = [];
+    for (const { value, code } of items) {
       const root = el("div", "ax-tile");
       const val = el("b", "ax-tile__v");
       const bar = el("i", "ax-tile__bar");
-      root.append(val, el("span", "ax-tile__c", code || ""), bar);
+      root.append(val, el("span", "ax-tile__c", code), bar);
       this.append(root);
-      const t = { v: Number(v), val, bar, root };
+      const t = { v: value, code, val, bar, root };
       this.tiles.push(t);
-      this.paint(t, warn);
+      this.paint(t);
     }
   }
 
-  private paint(t: (typeof this.tiles)[number], warn: number) {
+  private paint(t: (typeof this.tiles)[number]) {
     setNum(t.val, pad(Math.round(t.v), 2));
     t.bar.style.width = `${Math.min(100, t.v)}%`;
   }
 
   protected connected() {
-    if (!this.hasAttribute("live") || !this.tiles.length) return;
-    const warn = this.num("warn", 80);
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample") || !this.tiles.length) return;
     this.stop = every(0.9, () => {
       const t = this.tiles[(Math.random() * this.tiles.length) | 0];
       t.v = Math.max(50, Math.min(99, t.v + Math.round((Math.random() - 0.5) * 6)));
-      this.paint(t, warn);
+      this.paint(t);
     }, 0.5);
   }
 
@@ -44,7 +70,10 @@ export class AxTiles extends AxElement {
   }
 }
 
-/** A small ring gauge: tick ring, progress arc, center value and a caption. */
+/**
+ * A small ring gauge: tick ring, progress arc, center value and a caption. The `value` attribute or property sets
+ * it on a 0-100 scale. With `sample` and `live`, it drifts around its start.
+ */
 export class AxRing extends AxElement {
   static observedAttributes = ["value"];
   private arc!: SVGCircleElement;
@@ -78,13 +107,22 @@ export class AxRing extends AxElement {
     this.paint();
   }
 
+  get value() {
+    return this.v;
+  }
+
+  set value(v: number) {
+    this.v = v;
+    this.paint();
+  }
+
   private paint() {
     this.arc.style.strokeDasharray = `${this.v.toFixed(1)} 100`;
     setText(this.txt, pad(Math.round(this.v), 2));
   }
 
   protected connected() {
-    if (!this.hasAttribute("live")) return;
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     const base = this.num("value", 50);
     this.stop = every(0.7, () => {
       this.v = Math.max(1, Math.min(99, this.v + (Math.random() - 0.5) * 6 + (base - this.v) * 0.2));
@@ -97,9 +135,16 @@ export class AxRing extends AxElement {
   }
 }
 
+/** A group of digits in `ax-dump`. Hot groups stay at full ink. */
+export interface DumpGroup {
+  text: string;
+  hot?: boolean;
+}
+
 /**
- * A block of grouped numerals, the dense number texture of an analysis screen. `lines` x `groups`; with `live`,
- * one group changes every quarter second. Groups with `hot` share stay at full ink.
+ * A block of grouped numerals, the dense number texture of an analysis screen. Set `data` as lines of groups.
+ * `sample` fills `lines` x `groups` from `seed`, with a `hot` share of groups at full ink, and with `live` one group
+ * changes every quarter second.
  */
 export class AxDump extends AxElement {
   private cells: HTMLElement[] = [];
@@ -107,21 +152,40 @@ export class AxDump extends AxElement {
   private r = seeded(5);
 
   protected init() {
+    if (!this.hasAttribute("sample")) return;
     this.r = seeded(this.num("seed", 5));
     const lines = this.num("lines", 3), groups = this.num("groups", 6);
     const widths = [5, 5, 2, 3, 6, 5, 3, 5];
     const hot = this.num("hot", 0.25);
+    const data: DumpGroup[][] = [];
     for (let l = 0; l < lines; l++) {
-      const row = el("div", "ax-dump__row");
+      const row: DumpGroup[] = [];
       for (let g = 0; g < groups; g++) {
-        const c = el("span", this.r() < hot ? "is-hot" : "");
-        c.dataset.w = String(widths[(g + l) % widths.length]);
-        c.textContent = this.digits(Number(c.dataset.w));
-        this.cells.push(c);
-        row.append(c);
+        const isHot = this.r() < hot;
+        row.push({ text: this.digits(widths[(g + l) % widths.length]), hot: isHot });
       }
-      this.append(row);
+      data.push(row);
     }
+    this.data = data;
+  }
+
+  get data(): DumpGroup[][] {
+    return Array.from(this.children, (row) => Array.from(row.children, (c) => ({ text: c.textContent ?? "", hot: c.classList.contains("is-hot") })));
+  }
+
+  set data(lines: DumpGroup[][]) {
+    this.cells = [];
+    this.replaceChildren(
+      ...lines.map((groups) => {
+        const row = el("div", "ax-dump__row");
+        for (const gr of groups) {
+          const c = el("span", gr.hot ? "is-hot" : "", gr.text);
+          this.cells.push(c);
+          row.append(c);
+        }
+        return row;
+      }),
+    );
   }
 
   private digits(n: number) {
@@ -131,10 +195,10 @@ export class AxDump extends AxElement {
   }
 
   protected connected() {
-    if (!this.hasAttribute("live")) return;
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     this.stop = every(0.25, () => {
       const c = this.cells[(Math.random() * this.cells.length) | 0];
-      c.textContent = this.digits(Number(c.dataset.w));
+      c.textContent = this.digits(c.textContent?.length ?? 0);
     }, 0.5);
   }
 
@@ -143,48 +207,69 @@ export class AxDump extends AxElement {
   }
 }
 
-interface Track {
+export interface TimelineTrack {
   name: string;
   tone: string;
+  /** blocks: labelled spans; wave: mirrored bars of `data`; marks: dots where `data` is high; line: `data` as a line */
   kind: "blocks" | "wave" | "marks" | "line";
+  /** Shown at the right of the header. OFF dims the track. */
   status: string;
+  /** 0-1 samples spread across the lane. */
   data: number[];
+  /** Spans as [start, end, label] on a 0-1 axis. */
   blocks: [number, number, string][];
+  /** A second header line, left and right. */
+  meta?: [string, string];
+  /** A third header line. */
+  code?: string;
 }
 
 /**
  * Multi-track timeline: a header column per track, an event lane per track, a timecode ruler, a selected range and
- * a playhead. Drag across the lanes to select a range; click the ruler to move the playhead.
+ * a playhead. Drag across the lanes to select a range; click the ruler to move the playhead. Set `tracks`, and
+ * `range` for the seconds the lanes span. `sample` draws five tracks from `seed`, and `live` then advances the
+ * playhead.
  */
 export class AxTimeline extends AxCanvas {
-  tracks: Track[] = [];
+  private list: TimelineTrack[] = [];
+  /** Seconds at the left and right ends of the lanes, for the timecodes. */
+  range: [number, number] = [135, 225];
   private sel: [number, number] = [0.42, 0.56];
   private head = 0.47;
   private stop2: (() => void) | null = null;
   private n = 360;
 
+  get tracks() {
+    return this.list;
+  }
+
+  set tracks(t: TimelineTrack[]) {
+    this.list = t;
+    this.n = t[0]?.data.length || this.n;
+    this.invalidate();
+  }
+
+  /** The playhead and the selected range, as 0-1 positions across the lanes. */
+  get playhead() {
+    return this.head;
+  }
+
+  set playhead(k: number) {
+    this.head = k;
+    this.invalidate();
+  }
+
+  get selection(): [number, number] {
+    return this.sel;
+  }
+
+  set selection(s: [number, number]) {
+    this.sel = s;
+    this.invalidate();
+  }
+
   protected setup() {
-    const r = seeded(this.num("seed", 9));
-    this.n = this.num("points", 360);
-    const spec: [string, string, Track["kind"], string][] = [
-      ["Visual", "s4", "blocks", "ACTIVE"],
-      ["Auditory", "s2", "wave", "ACTIVE"],
-      ["Olfactory", "s3", "blocks", "OFF"],
-      ["Semantic", "s1", "marks", "ACTIVE"],
-      ["Kinesthetic", "s4", "line", "WIDE"],
-    ];
-    const count = this.num("tracks", spec.length);
-    this.tracks = spec.slice(0, count).map(([name, tone, kind, status]) => {
-      const data = Array.from({ length: this.n }, (_, i) => Math.abs(Math.sin(i / 7 + r() * 0.6) * Math.cos(i / 23)) * (0.4 + r() * 0.6));
-      const blocks: [number, number, string][] = [];
-      let x = r() * 0.03;
-      while (x < 1) {
-        const w = 0.008 + r() * 0.045;
-        if (r() > 0.28) blocks.push([x, Math.min(1, x + w), `SEQ ${pad(Math.floor(r() * 999), 3)}.${pad(Math.floor(r() * 999), 3)}`]);
-        x += w + r() * 0.03;
-      }
-      return { name, tone, kind, status, data, blocks };
-    });
+    if (this.hasAttribute("sample")) this.sample();
     let drag: number | null = null;
     const at = (e: PointerEvent) => {
       const b = this.cv.getBoundingClientRect();
@@ -216,9 +301,34 @@ export class AxTimeline extends AxCanvas {
     this.cv.addEventListener("lostpointercapture", end);
   }
 
+  private sample() {
+    const r = seeded(this.num("seed", 9));
+    this.n = this.num("points", 360);
+    const spec: [string, string, TimelineTrack["kind"], string][] = [
+      ["Visual", "s4", "blocks", "ACTIVE"],
+      ["Auditory", "s2", "wave", "ACTIVE"],
+      ["Olfactory", "s3", "blocks", "OFF"],
+      ["Semantic", "s1", "marks", "ACTIVE"],
+      ["Kinesthetic", "s4", "line", "WIDE"],
+    ];
+    const count = this.num("tracks", spec.length);
+    this.list = spec.slice(0, count).map(([name, tone, kind, status], ti) => {
+      const data = Array.from({ length: this.n }, (_, i) => Math.abs(Math.sin(i / 7 + r() * 0.6) * Math.cos(i / 23)) * (0.4 + r() * 0.6));
+      const blocks: [number, number, string][] = [];
+      let x = r() * 0.03;
+      while (x < 1) {
+        const w = 0.008 + r() * 0.045;
+        if (r() > 0.28) blocks.push([x, Math.min(1, x + w), `SEQ ${pad(Math.floor(r() * 999), 3)}.${pad(Math.floor(r() * 999), 3)}`]);
+        x += w + r() * 0.03;
+      }
+      const meta: [string, string] = [`RESP ${pad(300 + ti * 23, 3)}MS`, `LAG 0.${ti + 3}MS`];
+      return { name, tone, kind, status, data, blocks, meta, code: `${["V1", "A1", "O2", "S3", "K4"][ti] ?? "X"} · B · M · S` };
+    });
+  }
+
   protected connected() {
     super.connected();
-    if (!this.hasAttribute("live")) return;
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     this.stop2 = every(this.num("period", 0.12), () => {
       this.head = (this.head + 1 / this.n) % 1;
       this.invalidate();
@@ -239,10 +349,11 @@ export class AxTimeline extends AxCanvas {
     const g = this.g;
     const L = this.lanes();
     const hw = L.x - 6;
-    const th_ = L.h / this.tracks.length;
+    if (!this.list.length) return;
+    const th_ = L.h / this.list.length;
     const X = (k: number) => L.x + k * L.w;
     const tc = (k: number) => {
-      const s = 135 + k * 90;
+      const s = this.range[0] + k * (this.range[1] - this.range[0]);
       return `00:${pad(Math.floor(s / 60), 2)}:${pad(Math.floor(s % 60), 2)}:${pad(Math.floor((s * 24) % 24), 2)}`;
     };
 
@@ -263,7 +374,7 @@ export class AxTimeline extends AxCanvas {
     g.fillRect(sx0 - 1, L.y, 2, L.h);
     g.fillRect(sx1 - 1, L.y, 2, L.h);
 
-    this.tracks.forEach((t, ti) => {
+    this.list.forEach((t, ti) => {
       const top = L.y + ti * th_;
       const c = toneColor(t.tone, th);
       const off = t.status === "OFF";
@@ -274,14 +385,11 @@ export class AxTimeline extends AxCanvas {
       g.fillRect(0, top + 1, 2, th_ - 2);
       this.label(`${t.name.toUpperCase()}`, 7, top + 7, th.text, 8, "left", 1, false, 600);
       this.label(t.status, hw - 4, top + 7, off ? th.text : c, 7, "right", off ? 0.5 : 1, false, 700);
-      if (th_ > 26) {
-        this.label(`RESP ${pad(300 + ti * 23, 3)}MS`, 7, top + 17, th.text, 7, "left", 0.55);
-        this.label(`LAG 0.${ti + 3}MS`, hw - 4, top + 17, th.text, 7, "right", 0.55);
+      if (th_ > 26 && t.meta) {
+        this.label(t.meta[0], 7, top + 17, th.text, 7, "left", 0.55);
+        this.label(t.meta[1], hw - 4, top + 17, th.text, 7, "right", 0.55);
       }
-      if (th_ > 36) {
-        const ch = ["V1", "A1", "O2", "S3", "K4"][ti] ?? "X";
-        this.label(`${ch} · B · M · S`, 7, top + 27, th.text, 7, "left", 0.4);
-      }
+      if (th_ > 36 && t.code) this.label(t.code, 7, top + 27, th.text, 7, "left", 0.4);
       // lane
       this.hair(L.x, top + th_, L.x + L.w, top + th_, th.line, 0.8);
       g.save();

@@ -2,7 +2,7 @@
   <figure class="spec w3"><figcaption>AX-PANEL</figcaption>
     <ax-panel code="04" title="Thermal" sub="Array">
       <ax-kv k="Azimuth" v="041.30" u="deg"></ax-kv>
-      <ax-kv k="Elevation" v="12.001" u="deg" jitter="0.004"></ax-kv>
+      <ax-kv sample k="Elevation" v="12.001" u="deg" jitter="0.004"></ax-kv>
       <ax-kv k="Delta-V" v="+0.042" u="m/s" tone="ok"></ax-kv>
     </ax-panel>
   </figure>
@@ -14,25 +14,25 @@
   <figure class="spec w3"><figcaption>AX-PANEL <i>active</i></figcaption>
     <ax-panel active code="C9" title="Relay" sub="Node" tone="s4">
       <ax-kv k="Node" v="HX-9"></ax-kv>
-      <ax-kv k="Latency" v="003.84" u="ms" jitter="0.2"></ax-kv>
+      <ax-kv sample k="Latency" v="003.84" u="ms" jitter="0.2"></ax-kv>
       <ax-kv k="Hops" v="7"></ax-kv>
     </ax-panel>
   </figure>
   <figure class="spec w3"><figcaption>AX-LOG</figcaption>
-    <ax-log class="log-s" lines="12" live period="1.6"></ax-log>
+    <ax-log sample class="log-s" lines="12" live period="1.6"></ax-log>
   </figure>
 
   <figure class="spec w3"><figcaption>AX-STAT</figcaption>
     <div class="stat-grid">
-      <ax-stat label="Total load" value="68.2" decimals="1" unit="%" delta="3.1" live amp="0.4"></ax-stat>
-      <ax-stat size="m" label="Throughput" value="4210" unit="r/s" spark seed="9" live amp="40" tone="s1"></ax-stat>
+      <ax-stat sample label="Total load" value="68.2" decimals="1" unit="%" delta="3.1" live amp="0.4"></ax-stat>
+      <ax-stat sample size="m" label="Throughput" value="4210" unit="r/s" spark seed="9" live amp="40" tone="s1"></ax-stat>
       <ax-stat size="s" label="Error budget" value="12.5" decimals="1" unit="%" delta="-4.2" invert colored tone="warn"></ax-stat>
       <ax-stat size="s" label="Quality gate" text="PASS" colored tone="s2" foot="CRC ok"></ax-stat>
     </div>
   </figure>
   <figure class="spec w3"><figcaption>AX-KV</figcaption>
     <div>
-      <ax-kv k="Satellite response" v="392" u="ms" jitter="6"></ax-kv>
+      <ax-kv sample k="Satellite response" v="392" u="ms" jitter="6"></ax-kv>
       <ax-kv k="Target map" v="ACTIVE" tone="ok"></ax-kv>
       <ax-kv k="Coordinate lat" v="40°52'00.0&quot;N"></ax-kv>
       <ax-kv k="Retries" v="3" u="/ 5" tone="warn"></ax-kv>
@@ -41,8 +41,8 @@
   </figure>
   <figure class="spec w3"><figcaption>AX-TILES · AX-RING</figcaption>
     <div class="stack">
-      <ax-tiles items="91:DCS 056,99:DCS 057,88:DCS 059,78:DCS 060" warn="85" live tone="s1"></ax-tiles>
-      <div class="rings"><ax-ring value="64" label="Decode" live></ax-ring><ax-ring value="83" label="Index" live tone="s2"></ax-ring><ax-ring value="91" label="Verify" live tone="ok"></ax-ring><ax-ring value="41" label="Batt" live tone="warn"></ax-ring></div>
+      <ax-tiles sample items="91:DCS 056,99:DCS 057,88:DCS 059,78:DCS 060" warn="85" live tone="s1"></ax-tiles>
+      <div class="rings"><ax-ring sample value="64" label="Decode" live></ax-ring><ax-ring sample value="83" label="Index" live tone="s2"></ax-ring><ax-ring sample value="91" label="Verify" live tone="ok"></ax-ring><ax-ring sample value="41" label="Batt" live tone="warn"></ax-ring></div>
     </div>
   </figure>
   <figure class="spec w3"><figcaption>AX-TAG · AX-PIP · AX-CODE</figcaption>
@@ -63,26 +63,26 @@
 
   <figure class="spec w3"><figcaption>AX-SEG</figcaption>
     <div class="stack">
-      <ax-seg k="Load" value="0.42" live></ax-seg>
-      <ax-seg k="Error budget" value="0.78" warn="0.6" alert="0.85" live tone="s2"></ax-seg>
+      <ax-seg sample k="Load" value="0.42" live></ax-seg>
+      <ax-seg sample k="Error budget" value="0.78" warn="0.6" alert="0.85" live tone="s2"></ax-seg>
       <ax-seg k="Saturation" value="0.93" warn="0.6" alert="0.85"></ax-seg>
     </div>
   </figure>
   <figure class="spec w3"><figcaption>AX-BULLET</figcaption>
     <div class="stack">
-      <ax-bullet k="Recall" value="0.81" target="0.8" live></ax-bullet>
-      <ax-bullet k="Precision" value="0.66" target="0.75" strict live tone="s2"></ax-bullet>
+      <ax-bullet sample k="Recall" value="0.81" target="0.8" live></ax-bullet>
+      <ax-bullet sample k="Precision" value="0.66" target="0.75" strict live tone="s2"></ax-bullet>
       <ax-bullet k="Uptime" value="0.97" target="0.99" bands="0.9,0.97,1" strict></ax-bullet>
     </div>
   </figure>
   <figure class="spec w3"><figcaption>AX-MATRIX <i>cells · dots</i></figcaption>
     <div class="stack">
-      <ax-matrix cols="24" rows="3" seed="2" live tone="s1"></ax-matrix>
-      <ax-matrix dots cols="24" rows="3" seed="4" live></ax-matrix>
+      <ax-matrix sample cols="24" rows="3" seed="2" live tone="s1"></ax-matrix>
+      <ax-matrix sample dots cols="24" rows="3" seed="4" live></ax-matrix>
     </div>
   </figure>
   <figure class="spec w3"><figcaption>AX-DUMP</figcaption>
-    <ax-dump lines="4" groups="5" seed="11" hot="0.15" live></ax-dump>
+    <ax-dump sample lines="4" groups="5" seed="11" hot="0.15" live></ax-dump>
   </figure>
 
   <figure class="spec w3"><figcaption>AX-BUTTON · AX-SEARCH</figcaption>
@@ -150,57 +150,57 @@
   <ax-panel class="d-tbl" code="T1" title="Series" sub="Registry" tone="s1" flush>
     <ax-segment slot="head" id="tb-status" options="all=All,ok=OK,warn=Warn,alert=Alert,idle=Idle" value="all"></ax-segment>
     <ax-search slot="head" id="tb-search" placeholder="Filter series"></ax-search>
-    <ax-table id="tb" live period="0.3"></ax-table>
+    <ax-table sample id="tb" live period="0.3"></ax-table>
   </ax-panel>
   <ax-panel class="d-line" code="P1" title="Channel" sub="Response" tone="s1">
     <div slot="head" class="ax-legend" data-legend="pl-line"></div>
     <div class="ov-plot">
-      <ax-line id="pl-line" series="3" points="160" seed="4" tags hatch strip live period="0.5" threshold="0.86" labels="CH 01,CH 02,CH 03"></ax-line>
+      <ax-line sample id="pl-line" series="3" points="160" seed="4" tags hatch strip live period="0.5" threshold="0.86" labels="CH 01,CH 02,CH 03"></ax-line>
       <div class="ov-track-row"><span class="mini-k">Window</span><ax-track for="pl-line" from="0.45" to="1"></ax-track></div>
     </div>
   </ax-panel>
   <ax-panel class="d-sc" code="P2" title="Feature" sub="Space" tone="s4">
-    <ax-scatter points="900" seed="8"></ax-scatter>
+    <ax-scatter sample points="900" seed="8"></ax-scatter>
   </ax-panel>
   <ax-panel class="d-bars" code="P3" title="Latency" sub="Distribution" tone="s2">
-    <ax-bars bins="28" seed="21" tone="s1" live></ax-bars>
+    <ax-bars sample bins="28" seed="21" tone="s1" live></ax-bars>
   </ax-panel>
   <ax-panel class="d-tl" code="P4" title="Temporal event" sub="Sequencing" tone="s4" flush>
-    <ax-timeline live></ax-timeline>
+    <ax-timeline sample live></ax-timeline>
   </ax-panel>
   <ax-panel class="d-heat" code="P5" title="Site" sub="Load">
-    <ax-heat rows="7" cols="24" seed="9" labels="A-07,B-12,C-03,D-41,E-09,F-22,G-05" live period="1.2"></ax-heat>
+    <ax-heat sample rows="7" cols="24" seed="9" labels="A-07,B-12,C-03,D-41,E-09,F-22,G-05" live period="1.2"></ax-heat>
   </ax-panel>
   <ax-panel class="d-strip" code="P6" title="Route" sub="Activity" tone="s2">
-    <ax-strip rows="5" points="64" seed="18" select="1" live period="0.2"></ax-strip>
+    <ax-strip sample rows="5" points="64" seed="18" select="1" live period="0.2"></ax-strip>
   </ax-panel>
 </section>
 
 <section class="sec sec-spatial" data-sec="spatial">
   <ax-panel class="sp-terrain" code="G1" title="Terrain" sub="Survey" tone="s1">
-    <ax-terrain id="terrain"></ax-terrain>
+    <ax-terrain sample id="terrain"></ax-terrain>
   </ax-panel>
   <ax-panel class="sp-globe" code="G2" title="Orbital" sub="Network" tone="s2">
-    <ax-globe></ax-globe>
+    <ax-globe sample></ax-globe>
   </ax-panel>
   <ax-panel class="sp-schem" code="G3" title="Assembly" sub="SX-7" tone="s4">
-    <ax-schematic></ax-schematic>
+    <ax-schematic sample></ax-schematic>
   </ax-panel>
   <ax-panel class="sp-prof" code="G4" title="Scan" sub="Profile" tone="s1">
-    <ax-line id="scan-line" series="1" points="84" min="0" max="1" xstep="12" hatch labels="H" tones="s1"></ax-line>
+    <ax-line sample id="scan-line" series="1" points="84" min="0" max="1" xstep="12" hatch labels="H" tones="s1"></ax-line>
   </ax-panel>
   <ax-panel class="sp-hist" code="G5" title="Elevation" sub="Bands" tone="s2">
     <ax-bars id="elev-bars" bins="18" step="1" every="3" prefix="B" measure="Share" tone="s2"></ax-bars>
   </ax-panel>
   <ax-panel class="sp-field" code="G6" title="Site" sub="Field" tone="s1">
-    <ax-field seed="31"></ax-field>
+    <ax-field sample seed="31"></ax-field>
   </ax-panel>
 </section>
 
 <section class="sec sec-model" data-sec="model">
   <ax-panel class="md-net" code="M1" title="Transformer" sub="Stack" tone="s1">
     <ax-segment slot="head" id="arch-seg" options="gpt2=GPT-2 small,llama3=Llama 3 8B" value="gpt2"></ax-segment>
-    <ax-network id="net" arch="gpt2"></ax-network>
+    <ax-network sample id="net" arch="gpt2"></ax-network>
   </ax-panel>
   <ax-panel class="md-cfg" code="M2" title="Config" tone="s2">
     <div class="stack">
@@ -210,7 +210,7 @@
       <ax-seg id="layer-seg-a" k="Attn share" value="0.4" cells="24"></ax-seg>
       <ax-seg id="layer-seg-m" k="MLP share" value="0.6" cells="24" tone="s2"></ax-seg>
       <ax-rule class="gap">Heads</ax-rule>
-      <ax-matrix id="head-matrix" cols="12" rows="1" seed="21" live></ax-matrix>
+      <ax-matrix sample id="head-matrix" cols="12" rows="1" seed="21" live></ax-matrix>
       <ax-rule class="gap">Memory</ax-rule>
       <ax-kv k="Weights fp16" v="248" u="MB" id="mem-w"></ax-kv>
       <ax-kv k="KV cache / tok" v="36.9" u="KB" id="mem-kv"></ax-kv>

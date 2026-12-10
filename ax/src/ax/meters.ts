@@ -10,7 +10,10 @@ function drift(base: number, amp: number) {
   };
 }
 
-/** A segmented 0-1 bar. Cells past `warn` and `alert` take those colors, which suits load and error budgets. */
+/**
+ * A segmented 0-1 bar, set through the `value` attribute or property. Cells past `warn` and `alert` take those
+ * colors, which suits load and error budgets. With `sample` and `live`, the value drifts by up to `amp`.
+ */
 export class AxSeg extends AxElement {
   static observedAttributes = ["value", "k"];
   private cells: HTMLElement[] = [];
@@ -41,8 +44,16 @@ export class AxSeg extends AxElement {
     this.set(this.num("value", 0));
   }
 
+  get value() {
+    return this.v;
+  }
+
+  set value(v: number) {
+    this.set(v);
+  }
+
   protected connected() {
-    if (!this.hasAttribute("live")) return;
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     const next = drift(this.num("value", 0.5), this.num("amp", 0.06));
     this.stop = every(0.45, () => this.set(next()), 0.5);
   }
@@ -78,9 +89,14 @@ export class AxSeg extends AxElement {
   }
 }
 
-/** A bullet chart: a value bar over qualitative bands, with a target mark. */
+/**
+ * A bullet chart: a 0-1 value bar over qualitative `bands`, with a `target` mark. Set the value through the `value`
+ * attribute or property. With `sample` and `live`, the value drifts.
+ */
 export class AxBullet extends AxElement {
+  static observedAttributes = ["value"];
   private bar!: HTMLElement;
+  private v = 0;
   private ve!: HTMLElement;
   private stop: (() => void) | null = null;
 
@@ -106,8 +122,20 @@ export class AxBullet extends AxElement {
     this.set(this.num("value", 0.5));
   }
 
+  attributeChangedCallback() {
+    if (this.bar) this.set(this.num("value", 0.5));
+  }
+
+  get value() {
+    return this.v;
+  }
+
+  set value(v: number) {
+    this.set(v);
+  }
+
   protected connected() {
-    if (!this.hasAttribute("live")) return;
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
     const next = drift(this.num("value", 0.5), 0.04);
     this.stop = every(0.6, () => this.set(next()), 0.5);
   }
@@ -117,6 +145,7 @@ export class AxBullet extends AxElement {
   }
 
   private set(v: number) {
+    this.v = v;
     this.bar.style.width = `${v * 100}%`;
     const miss = v < this.num("target", 0.75);
     this.bar.style.background = miss && this.hasAttribute("strict") ? "var(--ax-warn)" : "";
@@ -124,7 +153,14 @@ export class AxBullet extends AxElement {
   }
 }
 
-/** A grid of square status cells. States: 0 idle, 1 low, 2 active, 3 warn, 4 alert. */
+/** Cell states for `ax-matrix`. */
+export type MatrixState = 0 | 1 | 2 | 3 | 4;
+
+/**
+ * A `cols` x `rows` grid of square status cells. States: 0 idle, 1 low, 2 active, 3 warn, 4 alert. Set them all
+ * through `data`, or one at a time with `setCell()`, which marks the change. `sample` fills the grid from `seed`,
+ * and `live` then changes a random cell every few tenths of a second.
+ */
 export class AxMatrix extends AxElement {
   private cells: HTMLElement[] = [];
   private stop: (() => void) | null = null;
@@ -132,7 +168,7 @@ export class AxMatrix extends AxElement {
   protected init() {
     const cols = this.num("cols", 16), rows = this.num("rows", 4);
     this.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-    const r = seeded(this.num("seed", 3));
+    const r = this.hasAttribute("sample") ? seeded(this.num("seed", 3)) : () => 0;
     for (let i = 0; i < cols * rows; i++) {
       const c = el("span", "ax-matrix__cell");
       c.dataset.s = String(this.state(r()));
@@ -141,19 +177,29 @@ export class AxMatrix extends AxElement {
     }
   }
 
-  private state(x: number) {
+  get data(): MatrixState[] {
+    return this.cells.map((c) => Number(c.dataset.s) as MatrixState);
+  }
+
+  set data(states: MatrixState[]) {
+    this.cells.forEach((c, i) => (c.dataset.s = String(states[i] ?? 0)));
+  }
+
+  /** Sets cell `i` to `state`, with a decay tail when the state changes. */
+  setCell(i: number, state: MatrixState) {
+    const c = this.cells[i];
+    if (!c || c.dataset.s === String(state)) return;
+    c.dataset.s = String(state);
+    tail(c, 5);
+  }
+
+  private state(x: number): MatrixState {
     return x < 0.3 ? 0 : x < 0.62 ? 1 : x < 0.93 ? 2 : x < 0.98 ? 3 : 4;
   }
 
   protected connected() {
-    if (!this.hasAttribute("live")) return;
-    this.stop = every(0.3, () => {
-      const c = this.cells[(Math.random() * this.cells.length) | 0];
-      const s = String(this.state(Math.random()));
-      if (c.dataset.s === s) return;
-      c.dataset.s = s;
-      tail(c, 5);
-    }, 0.6);
+    if (!this.hasAttribute("live") || !this.hasAttribute("sample")) return;
+    this.stop = every(0.3, () => this.setCell((Math.random() * this.cells.length) | 0, this.state(Math.random())), 0.6);
   }
 
   protected disconnected() {

@@ -178,10 +178,13 @@ export abstract class AxView3D extends AxCanvas {
   }
 }
 
-/**
- * A heightfield rendered as a point cloud with mesh lines, a scan plane and a peak callout. It fires `scan` with
- * the height profile under the scan plane a few times a second.
- */
+export interface TerrainData {
+  /** Grid points per side. */
+  n: number;
+  /** n x n heights, row by row. */
+  heights: ArrayLike<number>;
+}
+
 /** Fires `scan` each time the scan line crosses a third column, with the height profile under it. */
 export interface AxTerrain {
   addEventListener(type: "scan", fn: Listener<AxTerrain, CustomEvent<{ col: number; x: number; profile: number[] }>>, o?: ListenOpts): void;
@@ -189,6 +192,10 @@ export interface AxTerrain {
   addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
 }
 
+/**
+ * A heightfield rendered as a point cloud with mesh lines, a scan plane and a peak callout. It fires `scan` with
+ * the height profile under the scan plane a few times a second.
+ */
 export class AxTerrain extends AxView3D {
   private n = 84;
   private hgt: Float32Array = new Float32Array(0);
@@ -198,21 +205,39 @@ export class AxTerrain extends AxView3D {
   private lastScan = -1;
 
   protected setup3d() {
-    this.n = this.num("grid", 84);
-    const n = this.n;
-    const seed = this.num("seed", 3);
+    if (this.hasAttribute("sample")) {
+      const n = this.num("grid", 84);
+      const seed = this.num("seed", 3);
+      const h = new Float64Array(n * n);
+      for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++) {
+          const x = i / (n - 1), z = j / (n - 1);
+          const ridge = 1 - Math.abs(fbm(x * 2.2 + seed, 0.3, z * 2.2, 3));
+          const bump = Math.exp(-((x - 0.58) ** 2 + (z - 0.42) ** 2) / 0.02) * 0.55;
+          h[j * n + i] = ridge * 0.55 + fbm(x * 5 + seed, 1.7, z * 5, 3) * 0.25 + bump;
+        }
+      this.data = { n, heights: h };
+    }
+    this.pitch = this.num("pitch", 0.55);
+  }
+
+  get data(): TerrainData {
+    return { n: this.n, heights: this.hgt };
+  }
+
+  /** Replaces the height grid. Heights are rescaled to 0-1 between their lowest and highest point. */
+  set data(d: TerrainData) {
+    const n = (this.n = d.n);
     this.hgt = new Float32Array(n * n);
     let hi = -Infinity, lo = Infinity;
-    for (let j = 0; j < n; j++)
-      for (let i = 0; i < n; i++) {
-        const x = i / (n - 1), z = j / (n - 1);
-        const ridge = 1 - Math.abs(fbm(x * 2.2 + seed, 0.3, z * 2.2, 3));
-        const bump = Math.exp(-((x - 0.58) ** 2 + (z - 0.42) ** 2) / 0.02) * 0.55;
-        const v = ridge * 0.55 + fbm(x * 5 + seed, 1.7, z * 5, 3) * 0.25 + bump;
-        this.hgt[j * n + i] = v;
-        hi = Math.max(hi, v);
-        lo = Math.min(lo, v);
-      }
+    for (let k = 0; k < n * n; k++) {
+      const v = d.heights[k] ?? 0;
+      this.hgt[k] = v;
+      hi = Math.max(hi, v);
+      lo = Math.min(lo, v);
+    }
+    this.peak = 0;
+    this.lastScan = -1;
     const B = 18;
     this.buckets = Array.from({ length: B }, () => []);
     for (let k = 0; k < n * n; k++) {
@@ -221,7 +246,7 @@ export class AxTerrain extends AxView3D {
       if (this.hgt[k] > this.hgt[this.peak]) this.peak = k;
       this.buckets[Math.min(B - 1, Math.floor(this.hgt[k] * B))].push(k);
     }
-    this.pitch = this.num("pitch", 0.55);
+    this.invalidate();
   }
 
   /** Share of grid points in each of `bins` equal height bands. */
@@ -234,6 +259,7 @@ export class AxTerrain extends AxView3D {
 
   protected step(t: number) {
     this.scan = (t / 7) % 1;
+    if (!this.hgt.length) return;
     const col = Math.round(this.scan * (this.n - 1));
     if (col !== this.lastScan && col % 3 === 0) {
       this.lastScan = col;
@@ -249,6 +275,7 @@ export class AxTerrain extends AxView3D {
   protected draw(th: Theme) {
     const g = this.g;
     const n = this.n;
+    if (!this.hgt.length) return;
     this.camera(0.8);
     const W = (i: number) => (i / (n - 1)) * 2 - 1;
     const colors = ramp([th.s1, th.ok, th.s2, th.warn, th.alert], this.buckets.length);
@@ -347,34 +374,58 @@ export class AxTerrain extends AxView3D {
   }
 }
 
-interface GeoSite {
+export interface GeoSite {
   lat: number;
   lon: number;
   label: string;
   tone: string;
 }
 
-/** A wireframe globe with land points, sites, great-circle routes and an inclined orbit. */
+export interface GlobeData {
+  sites: GeoSite[];
+  /** Great-circle routes as pairs of site indices. */
+  routes: [number, number][];
+}
+
+/**
+ * A wireframe globe with land points, sites and great-circle routes from `data`, and an inclined orbit. `sample`
+ * places six sites.
+ */
 export class AxGlobe extends AxView3D {
   private land: number[] = [];
-  private sites: GeoSite[] = [
-    { lat: 51, lon: 0, label: "HUB A-07", tone: "s1" },
-    { lat: 35, lon: 139, label: "NODE B-12", tone: "s1" },
-    { lat: -33, lon: 151, label: "SITE C-03", tone: "alert" },
-    { lat: 40, lon: -74, label: "RELAY D-41", tone: "s1" },
-    { lat: 1, lon: 103, label: "DEPOT E-09", tone: "s2" },
-    { lat: -23, lon: -46, label: "ARRAY F-22", tone: "s4" },
-  ];
-  private routes = [
-    [0, 1],
-    [0, 3],
-    [2, 4],
-    [3, 5],
-    [1, 4],
-    [0, 4],
-  ];
+  private sites: GeoSite[] = [];
+  private routes: [number, number][] = [];
+
+  get data(): GlobeData {
+    return { sites: this.sites, routes: this.routes };
+  }
+
+  set data(d: GlobeData) {
+    this.sites = d.sites;
+    this.routes = d.routes;
+    this.invalidate();
+  }
 
   protected setup3d() {
+    if (this.hasAttribute("sample"))
+      this.data = {
+        sites: [
+          { lat: 51, lon: 0, label: "HUB A-07", tone: "s1" },
+          { lat: 35, lon: 139, label: "NODE B-12", tone: "s1" },
+          { lat: -33, lon: 151, label: "SITE C-03", tone: "alert" },
+          { lat: 40, lon: -74, label: "RELAY D-41", tone: "s1" },
+          { lat: 1, lon: 103, label: "DEPOT E-09", tone: "s2" },
+          { lat: -23, lon: -46, label: "ARRAY F-22", tone: "s4" },
+        ],
+        routes: [
+          [0, 1],
+          [0, 3],
+          [2, 4],
+          [3, 5],
+          [1, 4],
+          [0, 4],
+        ],
+      };
     this.spin = 0.16;
     this.pitch = this.num("pitch", 0.35);
     // a closer camera makes the near hemisphere bulge past the silhouette circle
@@ -533,12 +584,12 @@ export class AxGlobe extends AxView3D {
   }
 }
 
-type Prim =
+export type Prim =
   | { kind: "box"; c: [number, number, number]; s: [number, number, number] }
   | { kind: "cyl"; c: [number, number, number]; r: number; h: number; seg?: number }
   | { kind: "rod"; a: [number, number, number]; b: [number, number, number] };
 
-interface Part {
+export interface Part {
   code: string;
   name: string;
   dim: string;
@@ -547,9 +598,23 @@ interface Part {
   prims: Prim[];
 }
 
-/** An exploded assembly drawn as depth-cued wireframe, with part callouts and a dimension line. */
+/**
+ * An exploded assembly drawn as depth-cued wireframe, with part callouts and a dimension line. Set `data` to the
+ * parts, bottom first. `sample` shows a five-part sensor mast.
+ */
 export class AxSchematic extends AxView3D {
-  private parts: Part[] = [
+  private parts: Part[] = [];
+
+  get data(): Part[] {
+    return this.parts;
+  }
+
+  set data(parts: Part[]) {
+    this.parts = parts;
+    this.invalidate();
+  }
+
+  private static SAMPLE: Part[] = [
     { code: "P-01", name: "Base plate", dim: "240×240×12 MM", tone: "s1", lift: -0.3, prims: [{ kind: "box", c: [0, -0.62, 0], s: [1.5, 0.08, 1.5] }] },
     { code: "P-02", name: "Bearing ring", dim: "Ø180 × 16 MM", tone: "s1", lift: -0.08, prims: [{ kind: "cyl", c: [0, -0.42, 0], r: 0.62, h: 0.1, seg: 40 }, { kind: "cyl", c: [0, -0.42, 0], r: 0.48, h: 0.1, seg: 40 }] },
     { code: "P-03", name: "Core housing", dim: "120×120×80 MM", tone: "s2", lift: 0.12, prims: [{ kind: "box", c: [0, -0.08, 0], s: [0.8, 0.5, 0.8] }, { kind: "box", c: [0, -0.08, 0], s: [0.86, 0.06, 0.86] }] },
@@ -559,6 +624,7 @@ export class AxSchematic extends AxView3D {
   private explode = 1;
 
   protected setup3d() {
+    if (this.hasAttribute("sample")) this.parts = AxSchematic.SAMPLE;
     this.spin = 0.12;
     this.pitch = this.num("pitch", 0.38);
   }
@@ -724,11 +790,6 @@ export const ARCHS: Record<string, Arch> = {
   llama3: { name: "Llama 3 8B", layers: 32, heads: 32, kvHeads: 8, dModel: 4096, dFF: 14336, vocab: 128256, ctx: 8192, norm: "RMSNorm", act: "SwiGLU", pos: "RoPE θ 500k", params: "8.0B" },
 };
 
-/**
- * A decoder-only transformer laid out along x: token embedding, one slab per layer (attention heads, then the MLP),
- * the residual stream underneath, and the output head. A forward-pass pulse runs through the layers while live data
- * is on. Hover a slab for its shape; click it to fire `layer` with its index.
- */
 /** Fires `layer` with the index of a clicked layer. */
 export interface AxNetwork {
   addEventListener(type: "layer", fn: Listener<AxNetwork, CustomEvent<number>>, o?: ListenOpts): void;
@@ -736,6 +797,11 @@ export interface AxNetwork {
   addEventListener(type: string, fn: EventListenerOrEventListenerObject, o?: ListenOpts): void;
 }
 
+/**
+ * A decoder-only transformer laid out along x: token embedding, one slab per layer (attention heads, then the MLP),
+ * the residual stream underneath, and the output head. A forward-pass pulse runs through the layers while live data
+ * is on. Hover a slab for its shape; click it to fire `layer` with its index.
+ */
 export class AxNetwork extends AxView3D {
   arch: Arch = ARCHS.gpt2;
   private act: Float32Array[] = [];
@@ -781,9 +847,26 @@ export class AxNetwork extends AxView3D {
   }
 
   private build() {
-    const r = seeded(this.arch.layers * 7 + 1);
     const cells = this.arch.heads + this.arch.kvHeads + this.mlpCells();
+    if (!this.hasAttribute("sample")) {
+      this.act = Array.from({ length: this.arch.layers }, () => new Float32Array(cells));
+      return;
+    }
+    const r = seeded(this.arch.layers * 7 + 1);
     this.act = Array.from({ length: this.arch.layers }, () => Float32Array.from({ length: cells }, () => r() ** 1.6));
+  }
+
+  /**
+   * 0-1 activity per cell, one array per layer. Each layer has a cell per query head, then per KV head, then the
+   * MLP cells.
+   */
+  get activations(): Float32Array[] {
+    return this.act;
+  }
+
+  set activations(a: Float32Array[]) {
+    this.act = a;
+    this.invalidate();
   }
 
   private mlpCells() {

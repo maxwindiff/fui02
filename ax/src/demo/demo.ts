@@ -147,13 +147,11 @@ const WIRE: Record<string, ($: Q, root: HTMLElement) => (() => void) | void> = {
     const scanLine = $<AxLine>("#scan-line");
     terrain.addEventListener("scan", (e) => {
       const { profile } = (e as CustomEvent).detail;
-      scanLine.series = [profile];
-      scanLine.invalidate();
+      scanLine.data = { series: [profile] };
     });
     requestAnimationFrame(() => {
       const bars = $<AxBars>("#elev-bars");
-      bars.values = terrain.histogram(18);
-      bars.invalidate();
+      bars.data = terrain.histogram(18);
     });
   },
   model: ($) => {
@@ -211,9 +209,7 @@ const WIRE: Record<string, ($: Q, root: HTMLElement) => (() => void) | void> = {
       $("#layer-seg-a").setAttribute("value", String(attn / (attn + mlp)));
       $("#layer-seg-m").setAttribute("value", String(mlp / (attn + mlp)));
       const heat = $<AxHeat>("#attn");
-      heat.cells = causal(i, head);
-      heat.rowLabels = Array.from({ length: 16 }, (_, k) => `T${pad(k, 2)}`);
-      heat.invalidate();
+      heat.data = { cells: causal(i, head), rows: Array.from({ length: 16 }, (_, k) => `T${pad(k, 2)}`) };
     }
 
     function setArch(key: string) {
@@ -255,15 +251,15 @@ const WIRE: Record<string, ($: Q, root: HTMLElement) => (() => void) | void> = {
       $("#mem-ne").setAttribute("v", fmt(total - emb, 1));
       const bars = $<AxBars>("#act-bars");
       const r = seeded(a.layers);
-      bars.values = Array.from({ length: a.layers }, (_, i) => 0.25 + (i / a.layers) * 0.6 + r() * 0.12);
       bars.setAttribute("every", a.layers > 16 ? "4" : "1");
-      bars.invalidate();
+      bars.data = Array.from({ length: a.layers }, (_, i) => 0.25 + (i / a.layers) * 0.6 + r() * 0.12);
       const old = $("#head-matrix");
       const m = document.createElement("ax-matrix");
       m.id = "head-matrix";
       m.setAttribute("cols", String(Math.min(a.heads, 16)));
       m.setAttribute("rows", String(Math.ceil(a.heads / 16)));
       m.setAttribute("seed", String(a.heads));
+      m.setAttribute("sample", "");
       m.setAttribute("live", "");
       old.replaceWith(m);
       setLayer(Math.min(net.selected, a.layers - 1));
