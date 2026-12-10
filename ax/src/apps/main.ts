@@ -1,6 +1,7 @@
 import { Zoom, defineAll, el, morph, mountDevPanel, onData, setText, ticker } from "../ax";
 import "./apps.css";
 import { hub } from "./hub";
+import { dropCard } from "./card";
 import { Analyzer, AxIssues } from "./issues";
 import { AxLinks } from "./links";
 import { AxSplit } from "./split";
@@ -69,6 +70,7 @@ async function open(name: string) {
   analyzer = undefined;
   hub.resetFindings();
   hub.resetAnchors();
+  dropCard();
   hub.clear();
   stage.replaceChildren(el("div", "t5", "LOADING"));
   ctx.replaceChildren();

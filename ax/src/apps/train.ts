@@ -1,6 +1,7 @@
 import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme } from "../ax";
 import type { AxStat } from "../ax/type";
 import { hub, within, type Finding } from "./hub";
+import { hideCard, showCard, type Card } from "./card";
 import { cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "./issues";
 
 interface RankCols {
@@ -17,6 +18,7 @@ export interface TrainData {
 
 const PHASES = ["data", "fwd", "bwd", "ar", "opt"] as const;
 const PHASE_LABEL: Record<string, string> = { data: "DATA", fwd: "FWD", bwd: "BWD", ar: "ALL-RED", opt: "OPTIM" };
+const PHASE_NAME: Record<string, string> = { data: "Data loading", fwd: "Forward", bwd: "Backward", ar: "All-reduce", opt: "Optimizer step" };
 const PHASE_TONE: Record<string, keyof Theme> = { data: "s4", fwd: "s1", bwd: "accent", ar: "s2", opt: "s3" };
 
 /** Replay state: the run plays back from step 0 so the monitor and the analyst see it arrive. */
@@ -536,8 +538,36 @@ export class RankHeat extends AxCanvas {
     if (hs != null) this.hair(this.x(hs), this.pad.t, this.x(hs), this.h - this.pad.b, th.text, 0.6);
     for (const id of hub.selection)
       if (id.startsWith("step:")) this.hair(this.x(Number(id.slice(5))), this.pad.t, this.x(Number(id.slice(5))), this.h - this.pad.b, th.warn, 0.9, [2, 2]);
+    const c = this.hover && this.cellAt(this.hover);
+    if (!c) return cardAt(this, this.cv, null, null);
+    const rk = d.ranks[c.r], st = stepTime(rk, c.s), ar = run.arSum[c.r][c.s];
+    const v = Math.min(1, Math.max(0, (st / med - 0.85) / 0.9));
+    cardAt(this, this.cv, this.hover, {
+      tone: v > 0.8 ? th.alert : v > 0.5 ? th.warn : th.s1,
+      chip: `R${c.r}`,
+      right: `S${c.s}`,
+      title: "Step time",
+      rows: [
+        ["STEP", ms(st)],
+        ["VS MEDIAN", pct(st / med - 1)],
+        ["FWD + BWD", ms(rk.fwd[c.s] + rk.bwd[c.s])],
+        ["ALL-REDUCE", ms(ar)],
+        ["DATA", ms(rk.data[c.s])],
+      ],
+      share: ar / st,
+    });
   }
 }
+
+/** Shows `c` at `hover`, a point on canvas `cv` of view `who`, or takes the card down when `c` is null. */
+function cardAt(who: object, cv: HTMLElement, hover: { x: number; y: number } | null, c: Card | null) {
+  if (!c || !hover) return hideCard(who);
+  const rc = cv.getBoundingClientRect();
+  showCard(who, c, rc.left + hover.x, rc.top + hover.y);
+}
+
+const ms = (v: number) => `${fmt(v * 1000, 1)} ms`;
+const pct = (v: number) => `${v >= 0 ? "+" : ""}${Math.round(v * 100)}%`;
 
 function heat(th: Theme, v: number) {
   if (v > 0.8) return alpha(th.alert, 0.5 + (v - 0.8) * 2.5);
@@ -557,6 +587,29 @@ export class PhaseBars extends AxCanvas {
   protected setup() {
     hub.addEventListener("change", () => this.invalidate());
     hub.anchor((id) => this.anchorOf(id));
+    this.cv.addEventListener("pointermove", () => {
+      const h = this.hit();
+      hub.setHover(h ? `phase:${h.r}:${h.p}` : null);
+    });
+    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
+  }
+
+  /** The rank and phase under the pointer. */
+  private hit() {
+    const d = run.d;
+    if (!d || !this.hover) return null;
+    const { top, rh, L, W } = this.geom();
+    const r = Math.floor((this.hover.y - top) / rh);
+    if (r < 0 || r >= d.meta.world) return null;
+    const all = d.ranks.map((_, i) => this.means(i));
+    const total = Math.max(...all.map((m) => Object.values(m).reduce((u, v) => u + v, 0)));
+    let x = L;
+    for (const p of PHASES) {
+      const w = (all[r][p] / total) * W;
+      if (this.hover.x >= x && this.hover.x < x + w) return { r, p, m: all[r], all };
+      x += w;
+    }
+    return null;
   }
 
   window(): [number, number] {
@@ -650,6 +703,23 @@ export class PhaseBars extends AxCanvas {
       this.label(`${fmt(sum * 1000, 0)}ms`, this.w - 2, y + rh * 0.36, th.text, 8.5, "right");
       this.label(`${Math.round((m.ar / sum) * 100)}% AR`, this.w - 2, y + rh * 0.72, alpha(th.s2, 0.8), 7, "right");
     });
+    const h = this.hit();
+    if (!h) return cardAt(this, this.cv, null, null);
+    const sum = Object.values(h.m).reduce((u, v) => u + v, 0);
+    const mean = h.all.reduce((u, m) => u + m[h.p], 0) / h.all.length;
+    cardAt(this, this.cv, this.hover, {
+      tone: toneColor(th, h.p),
+      chip: `R${h.r}`,
+      right: `S${a}–${b}`,
+      title: PHASE_NAME[h.p],
+      share: h.m[h.p] / sum,
+      rows: [
+        ["MEAN / STEP", ms(h.m[h.p])],
+        ["SHARE", `${Math.round((h.m[h.p] / sum) * 100)}%`],
+        ["ALL RANKS", ms(mean)],
+        ["VS RANKS", pct(h.m[h.p] / mean - 1)],
+      ],
+    });
   }
 }
 
@@ -667,7 +737,7 @@ export class LayerHeat extends AxCanvas {
     hub.anchor((id) => this.anchorOf(id));
     this.cv.addEventListener("pointermove", () => {
       const r = this.rowAt(this.hover!.y);
-      hub.setHover(r != null && this.hover!.x < this.pad.l ? `layer:${run.d!.model.groups[r]}` : null);
+      hub.setHover(r != null ? `layer:${run.d!.model.groups[r]}` : null);
     });
     this.cv.addEventListener("pointerleave", () => hub.setHover(null));
   }
@@ -726,12 +796,35 @@ export class LayerHeat extends AxCanvas {
     }
     const cx = this.pad.l + nCols * cw;
     this.hair(cx, this.pad.t, cx, this.h - this.pad.b, th.accent, 0.9);
+    const r = this.hover ? this.rowAt(this.hover.y) : null;
+    if (r == null || !nCols) return cardAt(this, this.cv, null, null);
+    const c = Math.max(0, Math.min(nCols - 1, Math.floor((this.hover!.x - this.pad.l) / cw)));
+    const ratio = (k: number) => m.u[k][r] / (m.w[k][r] + 1e-9);
+    const v = (Math.log10(ratio(c) + 1e-9) + 4.2) / 2.4;
+    const kv: [string, string][] = [
+      ["RATIO", ratio(c).toExponential(2)],
+      ["UPDATE", m.u[c][r].toExponential(2)],
+      ["WEIGHT", m.w[c][r].toFixed(2)],
+    ];
+    if (c > 0) kv.push(["VS PREV", pct(ratio(c) / ratio(c - 1) - 1)]);
+    cardAt(this, this.cv, this.hover, {
+      tone: v > 0.82 ? th.warn : th.s1,
+      chip: m.groups[r].toUpperCase(),
+      right: `S${m.steps[c]}`,
+      title: "Update / weight norm",
+      rows: kv,
+    });
   }
 }
 
 export class HeadEntropy extends AxCanvas {
   protected setup() {
     hub.addEventListener("change", () => this.invalidate());
+    this.cv.addEventListener("pointermove", () => {
+      const h = this.cellAt();
+      hub.setHover(h ? `head:${h[0]}:${h[1]}` : null);
+    });
+    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
     hub.anchor((id) => {
       if (!run.d || !this.isConnected || !id.startsWith("head:")) return null;
       const [l, h] = id.slice(5).split(":").map(Number);
@@ -740,6 +833,13 @@ export class HeadEntropy extends AxCanvas {
       const p = { x: rc.left + x0 + h * c + c / 2, y: rc.top + y0 + l * c + c / 2 };
       return within(this, p) ? p : null;
     });
+  }
+
+  private cellAt(): [number, number] | null {
+    if (!run.d || !this.hover) return null;
+    const { x0, y0, c, L, H } = this.geom();
+    const h = Math.floor((this.hover.x - x0) / c), l = Math.floor((this.hover.y - y0) / c);
+    return l >= 0 && l < L && h >= 0 && h < H ? [l, h] : null;
   }
 
   private geom() {
@@ -778,6 +878,24 @@ export class HeadEntropy extends AxCanvas {
       }
     }
     for (let h = 0; h < H; h++) this.label(`H${h}`, x0 + h * c + c / 2, y0 + L * c + 6, alpha(th.text, 0.45), 7, "center");
+    const hc = this.cellAt();
+    if (!hc) return cardAt(this, this.cv, null, null);
+    const [l, h] = hc;
+    const e = ent[l][h];
+    const rows: [string, string][] = [
+      ["ENTROPY", `${e.toFixed(2)} nats`],
+      ["OF MAX", `${Math.round((e / maxE) * 100)}%`],
+      ["SPREAD", `≈ ${fmt(Math.exp(e), 0)} tokens`],
+    ];
+    if (idx > 0) rows.push([`VS S${m.steps[idx - 1]}`, `${e - m.ent[idx - 1][l][h] >= 0 ? "+" : ""}${(e - m.ent[idx - 1][l][h]).toFixed(2)}`]);
+    cardAt(this, this.cv, this.hover, {
+      tone: th.s2,
+      chip: `L${l} · H${h}`,
+      right: `S${m.steps[idx]}`,
+      title: "Attention entropy",
+      share: 1 - e / maxE,
+      rows,
+    });
   }
 }
 

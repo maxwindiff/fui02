@@ -134,7 +134,7 @@ Hovered records get soft dashed leaders with no trace. Leaders are drawn only wh
 `morph(scope, change)` runs `change`, a DOM update moving or resizing panels, inside a view transition. Before the update, it gives each top-level panel under `scope` a view transition name. The browser then snapshots each panel separately and moves its group from the old box to the new one.
 
 - The snapshots keep their natural size, pinned to the top left and clipped by the moving group, so text never stretches.
-- Panels changing box get a hairline outline while they move.
+- Band panels changing box get a hairline outline while they move. Rail and bare panels move without one, since they have no box.
 - Rendering pauses while the browser waits for the new state, so `morph()` resizes and redraws every canvas synchronously with `AxCanvas.flushAll()` before the capture.
 - With reduced motion, or without view transitions, the change applies at once.
 
@@ -146,7 +146,7 @@ Panels with `foldable` collapse to their header through `morph()`. `ax-split` pa
 
 ### Tooltips
 
-Any element with a `tip` attribute gets a tooltip after 320ms of hover. `tip.ts` tries the side from the nearest `tip-at` first, then the other sides, and takes the first with room. The tooltip carries a title from `tip-title` or the element's label, the tip text, and an optional `tip-code` line. Canvas views draw their hover cards in the same style: a band header with a tone chip, key/value rows on dotted leaders and, where relevant, a segment meter.
+Any element with a `tip` attribute gets a tooltip after 320ms of hover. `tip.ts` tries the side from the nearest `tip-at` first, then the other sides, and takes the first with room. The tooltip carries a title from `tip-title` or the element's label, the tip text, and an optional `tip-code` line. Canvas views show hover cards in the same style through `showCard()` in `src/apps/card.ts`: a band header with a tone chip, key/value rows on dotted leaders and, where relevant, a share bar or a segment meter. The card is a DOM overlay positioned at the pointer, so a short canvas can show a card taller than itself.
 
 ## Settings
 

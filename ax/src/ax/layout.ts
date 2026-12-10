@@ -40,7 +40,8 @@ export async function morph(scope: ParentNode, change: () => void, front?: HTMLE
     change();
     AxCanvas.flushAll();
     const after = boxes(panels);
-    const moved = panels.filter((_, i) => after[i] !== before[i]);
+    // rail and bare panels have no box, so an outline around them would draw one
+    const moved = panels.filter((p, i) => after[i] !== before[i] && !p.hasAttribute("variant"));
     const sel = (pseudo: string, ps: HTMLElement[]) => ps.map((p) => `::view-transition-${pseudo}(${p.style.getPropertyValue("view-transition-name")})`).join(",");
     const css: string[] = [];
     if (moved.length) css.push(`${sel("image-pair", moved)} { outline: 1px solid color-mix(in srgb, var(--ax-text) 60%, transparent); outline-offset: -1px; }`);

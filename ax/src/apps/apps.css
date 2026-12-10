@@ -245,3 +245,26 @@ re-list, re-cfg { outline: none; }
 .re-src__l.is-lit .re-src__t { color: var(--ax-text); }
 .re-src__l.is-sel { background: color-mix(in srgb, var(--ax-accent) 16%, transparent); box-shadow: inset 2px 0 0 var(--ax-accent); }
 .re-src__l.is-sel .re-src__t { color: var(--ax-text); }
+
+/* hover card (card.ts) ----------------------------------------------- */
+
+.ax-card { position: absolute; z-index: 30; min-width: calc(170px * var(--ax-scale)); max-width: 340px; padding-bottom: 6px; background: color-mix(in srgb, var(--ax-void) 94%, transparent); box-shadow: inset 0 0 0 1px var(--ax-t22), inset 2px 0 0 var(--tone); pointer-events: none; display: none; font: 500 var(--ax-t4) var(--ax-m); color: var(--ax-text); }
+.ax-card.is-on { display: block; }
+.ax-card::before, .ax-card::after { content: ""; position: absolute; right: 0; width: 6px; height: 6px; border: 0 solid var(--ax-text); }
+.ax-card::before { top: 0; border-width: 1px 1px 0 0; }
+.ax-card::after { bottom: 0; border-width: 0 1px 1px 0; }
+.ax-card__head { display: flex; justify-content: space-between; align-items: stretch; gap: 16px; height: calc(14px * var(--ax-scale)); background: var(--ax-band); padding-right: 7px; }
+.ax-card__chip { display: grid; place-items: center; padding: 0 5px; background: var(--tone); color: var(--ax-void); font-weight: 700; white-space: nowrap; }
+.ax-card__right { align-self: center; font-weight: 600; white-space: nowrap; }
+.ax-card__title { padding: 5px 7px 0; font: 600 var(--ax-t3) var(--ax-m); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ax-card__share { margin: 4px 7px 2px; height: 3px; background: color-mix(in srgb, var(--tone) 18%, transparent); }
+.ax-card__share i { display: block; height: 100%; background: var(--tone); }
+.ax-card__row { display: flex; align-items: baseline; gap: 6px; padding: 1px 7px 0; line-height: 1.35; }
+.ax-card__k { color: var(--ax-t45); white-space: nowrap; }
+.ax-card__lead { flex: 1; min-width: 12px; align-self: center; height: 1px; margin-top: 3px; background: radial-gradient(circle, var(--ax-t22) 0.5px, transparent 0.8px) 0 0 / 3px 1px repeat-x; }
+.ax-card__v { white-space: nowrap; text-align: right; }
+.ax-card__meter { margin-top: 2px; }
+.ax-card__cells { display: flex; gap: 2px; align-self: center; }
+.ax-card__cells i { width: calc(4px * var(--ax-scale)); height: calc(6px * var(--ax-scale)); background: var(--ax-t08); }
+.ax-card__cells i.is-on { background: var(--tone); }
+.ax-card__cells i.is-low { background: var(--ax-warn); }
