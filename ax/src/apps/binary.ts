@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, el, fmt, type Theme } from "../ax";
+import { AxCanvas, DIALECTS, alpha, el, fmt, reducedMotion, store, type Theme } from "../ax";
 import { hub, within, type Finding } from "./hub";
 import { noteTag, panelTabs, sevTone, type Analyzer, type Job } from "./issues";
 
@@ -18,14 +18,15 @@ const hx = (a: number, w = 9) => a.toString(16).padStart(w, "0");
 const fnOf = (a: number) => bin.d!.functions.find((f) => a >= f.start && a < f.end) ?? null;
 const insAt = (a: number) => fnOf(a)?.insns.find((i) => i.a === a) ?? null;
 
-function select(addr: number, scroll = true) {
+/** Selects the instruction at `addr` and scrolls every view to it except `from`, the view the click came from. */
+function select(addr: number, from: Element | null = null) {
   bin.ins = addr;
   const f = fnOf(addr);
   if (f) bin.fn = f.name;
   hub.select([`ins:${addr}`]);
   for (const n of document.querySelectorAll("re-list, re-cfg, re-hex")) {
     (n as AxCanvas).invalidate();
-    if (scroll) n.dispatchEvent(new Event("reveal"));
+    if (n !== from) n.dispatchEvent(new Event("reveal"));
   }
   document.dispatchEvent(new Event("re-sel"));
 }
@@ -67,8 +68,8 @@ export class Listing extends AxCanvas {
       if (ln.ins.t != null && this.hover!.x > 200) select(ln.ins.t);
       else if (ln.ins.ref?.startsWith("_") && this.hover!.x > 200) {
         const f = bin.d!.functions.find((x) => x.name === ln.ins!.ref);
-        f ? select(f.start) : select(ln.ins.a, false);
-      } else select(ln.ins.a, false);
+        f ? select(f.start) : select(ln.ins.a, this);
+      } else select(ln.ins.a, this);
     });
     this.addEventListener("keydown", (e) => {
       const i = bin.lines.findIndex((l) => l.ins?.a === bin.ins);
@@ -195,10 +196,11 @@ export class CfgView extends AxCanvas {
   private laid = "";
   private pan = { x: 0, y: 0, k: 1 };
   private drag: { x: number; y: number; px: number; py: number } | null = null;
+  private glide = 0;
 
   protected setup() {
     hub.addEventListener("change", () => this.invalidate());
-    this.addEventListener("reveal", () => this.centerOn());
+    this.addEventListener("reveal", () => this.laid === bin.fn && this.centerOn(false, true));
     hub.anchor((id) => {
       if (!this.isConnected || !id.startsWith("ins:")) return null;
       const a = Number(id.slice(4));
@@ -210,6 +212,7 @@ export class CfgView extends AxCanvas {
     });
     this.cv.addEventListener("wheel", (e) => {
       e.preventDefault();
+      this.glide++;
       const k = Math.exp(-e.deltaY * (e.ctrlKey ? 0.003 : 0.002));
       const nk = Math.max(0.3, Math.min(2.5, this.pan.k * k));
       this.pan.x = e.offsetX - ((e.offsetX - this.pan.x) * nk) / this.pan.k;
@@ -218,6 +221,7 @@ export class CfgView extends AxCanvas {
       this.invalidate();
     }, { passive: false });
     this.cv.addEventListener("pointerdown", (e) => {
+      this.glide++;
       this.drag = { x: e.clientX, y: e.clientY, px: this.pan.x, py: this.pan.y };
       this.cv.setPointerCapture(e.pointerId);
     });
@@ -237,7 +241,7 @@ export class CfgView extends AxCanvas {
           const f = bin.d!.functions.find((q) => q.name === this.laid)!;
           const row = Math.floor((y - n.y - 12) / 9.5);
           const ins = f.insns.filter((i) => i.a >= n.b.start && i.a < n.b.end);
-          select(ins[Math.max(0, Math.min(ins.length - 1, row))]?.a ?? n.b.start);
+          select(ins[Math.max(0, Math.min(ins.length - 1, row))]?.a ?? n.b.start, this);
         }
       }
     });
@@ -293,13 +297,31 @@ export class CfgView extends AxCanvas {
     this.centerOn(true);
   }
 
-  private centerOn(reset = false) {
+  /** Pans to the block holding the selected instruction. With `animate`, the pan eases there over a few frames. */
+  private centerOn(reset = false, animate = false) {
     const n = this.nodes.find((q) => bin.ins >= q.b.start && bin.ins < q.b.end) ?? this.nodes[0];
     if (!n) return;
     if (reset) this.pan.k = 0.9;
-    this.pan.x = this.w / 2 - n.x * this.pan.k;
-    this.pan.y = Math.min(16, this.h / 3 - n.y * this.pan.k);
-    this.invalidate();
+    const tx = this.w / 2 - n.x * this.pan.k;
+    const ty = Math.min(16, this.h / 3 - n.y * this.pan.k);
+    const my = ++this.glide;
+    if (!animate || reducedMotion.matches) {
+      this.pan.x = tx;
+      this.pan.y = ty;
+      this.invalidate();
+      return;
+    }
+    const x0 = this.pan.x, y0 = this.pan.y, t0 = performance.now();
+    const dur = 420 * DIALECTS[store.s.dialect].dur;
+    const step = (now: number) => {
+      if (my !== this.glide) return;
+      const u = Math.min(1, (now - t0) / dur), e = 1 - (1 - u) ** 4;
+      this.pan.x = x0 + (tx - x0) * e;
+      this.pan.y = y0 + (ty - y0) * e;
+      this.invalidate();
+      if (u < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
   }
 
   protected draw(th: Theme) {

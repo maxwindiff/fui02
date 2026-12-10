@@ -621,7 +621,7 @@ export class SimScene extends AxView3D {
     g.lineWidth = 1;
     const b = F().base, aw = Math.atan2(cy, cx - b[0]);
     this.P(cx + Math.cos(aw) * (r + 1.5), cy + Math.sin(aw) * (r + 1.5), 4.8);
-    this.label("ROCK LENS", this.px, this.py, th.alert, 7.5, "center", lit ? 1 : 0.6);
+    this.label("HARD GROUND", this.px, this.py, th.alert, 7.5, "center", lit ? 1 : 0.6);
     this.label("8× HARDNESS", this.px, this.py + 9, th.alert, 6.5, "center", lit ? 0.8 : 0.4);
     const mk = hub.mark("rock");
     if (mk?.notes.length) noteTag(g, th, mk.notes.join(" "), this.px, this.py + 20, mk.sev, "left", lit);
@@ -934,15 +934,15 @@ function simJobs(): Job[] {
       const rel = trucks.flatMap((t, ei) => t.events.map((ev, k) => ({ ev, k, ei })).filter((x) => x.ev.kind === "relief" && x.ev.hard));
       const eps = [...new Set(hard.map((x) => x.ei))];
       return [{
-        id: "rock", job: "hard digging", severity: "alert", title: `Rock lens adds ${dc.toFixed(1)} s per pass`, metric: `+${dc.toFixed(1)} s`, where: eps.map((i) => trucks[i].id).join(" "),
+        id: "rock", job: "hard digging", severity: "alert", title: `Hard ground adds ${dc.toFixed(1)} s per pass`, metric: `+${dc.toFixed(1)} s`, where: eps.map((i) => trucks[i].id).join(" "),
         facts: [
-          ["Passes in rock", `${hard.length} of ${all.length}, ${fmt(hard.reduce((a, x) => a + x.p.hard, 0), 1)} m³ bank`],
-          ["Cycle", `${mean(hard.map((x) => x.p.cycle)).toFixed(1)} s in rock, ${mean(soft.map((x) => x.p.cycle)).toFixed(1)} s in soil`],
+          ["Passes in hard ground", `${hard.length} of ${all.length}, ${fmt(hard.reduce((a, x) => a + x.p.hard, 0), 1)} m³ bank`],
+          ["Cycle", `${mean(hard.map((x) => x.p.cycle)).toFixed(1)} s in hard ground, ${mean(soft.map((x) => x.p.cycle)).toFixed(1)} s in soil`],
           ["At relief", `${fmt(hard.reduce((a, x) => a + x.p.relief, 0), 1)} s across ${rel.length} events, ${d.machine.relief} bar`],
-          ["Lens", `${d.rock[0].toFixed(1)}, ${d.rock[1].toFixed(1)} m, r ${d.rock[2]} m, 8× hardness`],
+          ["Patch", `${d.rock[0].toFixed(1)}, ${d.rock[1].toFixed(1)} m, r ${d.rock[2]} m, 8× hardness`],
         ],
         evidence: ["rock", ...eps.map((i) => `ep:${i}`), ...hard.map((x) => `pass:${x.ei}:${x.p.k}`), ...rel.map((x) => `ev:${x.ei}:${x.k}`)],
-        notes: Object.fromEntries([["rock", "STALLS STICK"], ...eps.map((i) => [`ep:${i}`, "ROCK"]), ...hard.map((x) => [`pass:${x.ei}:${x.p.k}`, "ROCK"])]),
+        notes: Object.fromEntries([["rock", "STALLS STICK"], ...eps.map((i) => [`ep:${i}`, "HARD"]), ...hard.map((x) => [`pass:${x.ei}:${x.p.k}`, "HARD"])]),
       }];
     },
   });

@@ -28,11 +28,7 @@ export class AxStat extends AxElement {
     this.foot = el("span", "ax-stat__foot");
     this.append(this.lbl, row);
     if (this.hasAttribute("spark")) {
-      this.spark = svg("svg", { class: "ax-stat__spark", preserveAspectRatio: "none", viewBox: "0 0 100 20" });
-      this.spark.append(svg("path", { fill: "none", stroke: "currentColor", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
-      this.spark.append(svg("path", { fill: "currentColor", opacity: 0.12, stroke: "none" }));
-      this.spark.append(svg("rect", { width: 2.2, height: 3.2, fill: "var(--ax-text)" }));
-      this.append(this.spark);
+      this.addSpark();
       this.series = walk(40, this.num("seed", 7), 0.5, 0.22);
     }
     this.append(this.foot);
@@ -47,6 +43,21 @@ export class AxStat extends AxElement {
     this.unit.textContent = this.str("unit");
     this.foot.textContent = this.str("foot");
     this.foot.hidden = !this.hasAttribute("foot");
+    this.paint();
+  }
+
+  private addSpark() {
+    this.spark = svg("svg", { class: "ax-stat__spark", preserveAspectRatio: "none", viewBox: "0 0 100 20" });
+    this.spark.append(svg("path", { fill: "none", stroke: "currentColor", "stroke-width": 1, "vector-effect": "non-scaling-stroke" }));
+    this.spark.append(svg("path", { fill: "currentColor", opacity: 0.12, stroke: "none" }));
+    this.spark.append(svg("rect", { width: 2.2, height: 3.2, fill: "var(--ax-text)" }));
+    this.insertBefore(this.spark, this.foot.isConnected ? this.foot : null);
+  }
+
+  /** Replaces the sparkline with `values`, adding a sparkline if the stat has none. */
+  set data(values: number[]) {
+    if (!this.spark) this.addSpark();
+    this.series = values.length > 1 ? values : [values[0] ?? 0, values[0] ?? 0];
     this.paint();
   }
 

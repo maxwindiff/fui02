@@ -1,4 +1,5 @@
-import { AxCanvas, alpha, el, fmt, onData, setText, store, type Theme } from "../ax";
+import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme } from "../ax";
+import type { AxStat } from "../ax/type";
 import { hub, within, type Finding } from "./hub";
 import { cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "./issues";
 
@@ -22,6 +23,8 @@ const PHASE_TONE: Record<string, keyof Theme> = { data: "s4", fwd: "s1", bwd: "a
 export const run = {
   d: null as TrainData | null,
   cursor: 0,
+  /** The replay position with its fraction of a step, so the step axis grows every frame instead of every data tick. */
+  at: 0,
   playing: true,
   rate: 40,
   ewma: [] as number[],
@@ -32,7 +35,7 @@ export const run = {
 
 /** Visible step domain: zoomed to observed data (300-step floor) until the replay cursor grows past it. */
 function domSteps(n: number) {
-  return Math.min(n, Math.max(300, run.cursor + 1));
+  return Math.min(n, Math.max(300, run.at + 1));
 }
 
 function stepTime(r: RankCols, i: number) {
@@ -1073,23 +1076,41 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   stage.querySelector("#tr-transport")!.append(tr.root);
 
   const kpis = stage.querySelector("#tr-kpis")!;
-  const stat = (label: string, foot: string, tone?: string) => {
-    const s = document.createElement("ax-stat");
+  const stat = (label: string, tip: string, tone?: string) => {
+    const s = document.createElement("ax-stat") as AxStat;
     s.setAttribute("size", "m");
     s.setAttribute("label", label);
     s.setAttribute("text", "–");
-    s.setAttribute("foot", foot);
+    s.setAttribute("tip", tip);
     if (tone) s.setAttribute("tone", tone), s.setAttribute("colored", "");
     kpis.append(s);
     return s;
   };
-  const kStep = stat("Step", `of ${fmt(d.meta.steps)}`);
-  const kLoss = stat("Train loss", "EWMA 0.96 · nats/byte", "s1");
-  const kVal = stat("Val loss", "64 × 128 B held out", "s3");
-  const kTok = stat("Throughput", "tokens/s · all ranks");
-  const kStepT = stat("Step time", "p50 / p95 slowest rank");
-  const kEta = stat("ETA", "at current rate");
-  const kG = stat("Grad norm", "pre-clip · rank 0", "s4");
+  const kStep = stat("Step", `Replay position of ${fmt(d.meta.steps)} steps.`);
+  const prog = el("div", "tr-prog");
+  const progFill = el("i");
+  prog.append(progFill);
+  kStep.append(prog);
+  const kLoss = stat("Train loss", "EWMA 0.96 of rank 0 loss, nats per byte.", "s1");
+  const kVal = stat("Val loss", "Loss on 64 x 128 B held out.", "s3");
+  const kTok = stat("Throughput", "Tokens per second over all ranks, last 50 steps.");
+  const kStepT = stat("Step time", "p50 / p95 of the slowest rank, last 50 steps, in ms.");
+  const kEta = stat("ETA", "Time left at the current rate.");
+  const kG = stat("Grad norm", "Pre-clip gradient norm on rank 0.", "s4");
+  // each KPI sparkline covers the run so far in up to 60 buckets, one mean per bucket
+  const SPARK = 60;
+  const series = (c: number, f: (s: number) => number) => {
+    const per = Math.max(1, (c + 1) / SPARK);
+    const out: number[] = [];
+    for (let b = 0; b * per <= c; b++) {
+      const s0 = Math.floor(b * per), s1 = Math.min(c, Math.max(s0, Math.floor((b + 1) * per) - 1));
+      let sum = 0;
+      for (let s = s0; s <= s1; s++) sum += f(s);
+      out.push(sum / (s1 - s0 + 1));
+    }
+    return out;
+  };
+  const tokRate = (s: number) => (s ? (d.meta.batch * d.meta.ctx * d.meta.world) / Math.max(1e-3, d.ranks[0].t1[s] - d.ranks[0].t1[s - 1]) : 0);
 
   const samples = stage.querySelector("#tr-samples")!;
   let shownEvals = 0;
@@ -1111,6 +1132,13 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     const left = (d.meta.steps - 1 - c) * per;
     kEta.setAttribute("text", c >= d.meta.steps - 1 ? "DONE" : `${Math.floor(left / 60)}:${String(Math.round(left % 60)).padStart(2, "0")}`);
     kG.setAttribute("text", d.ranks[0].gnorm[c].toFixed(2));
+    progFill.style.width = `${(c / Math.max(1, d.meta.steps - 1)) * 100}%`;
+    kLoss.data = series(c, (s) => run.ewma[s]);
+    kVal.data = ev.map((e) => e.val!);
+    kTok.data = series(c, tokRate).slice(1);
+    kStepT.data = series(c, (s) => run.step[s]);
+    kG.data = series(c, (s) => d.ranks[0].gnorm[s]);
+    kEta.data = series(c, (s) => (d.meta.steps - 1 - s) * run.step[s]);
     setText(foldLoss, `S${c} · ${run.ewma[c].toFixed(3)}`);
     if (ev.length !== shownEvals) {
       shownEvals = ev.length;
@@ -1151,18 +1179,26 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     for (const row of samples.querySelectorAll<HTMLElement>(".sample")) row.classList.toggle("is-lit", hub.isLit(row.dataset.id!));
   });
 
-  let acc = 0;
-  const stop = onData((dt) => {
+  // the cursor advances every frame so the plots grow smoothly. Readouts and the slower plots follow on the data clock.
+  let acc = 0, moved = false;
+  const fast = stage.querySelectorAll<AxCanvas>("tr-loss, tr-ranks");
+  const stopFrame = ticker.add((dt) => {
     if (!run.playing || !store.s.live || run.cursor >= d.meta.steps - 1) return;
     acc += dt * run.rate;
     const n = Math.floor(acc);
-    if (!n) return;
     acc -= n;
     run.cursor = Math.min(d.meta.steps - 1, run.cursor + n);
-    update();
+    run.at = run.cursor >= d.meta.steps - 1 ? run.cursor : run.cursor + acc;
+    moved ||= n > 0;
+    for (const q of fast) q.invalidate();
   });
+  const stopData = onData(() => {
+    if (moved) (moved = false), update();
+  });
+  const stop = () => (stopFrame(), stopData());
   tr.onSeek = (s) => {
-    run.cursor = s;
+    run.cursor = run.at = s;
+    acc = 0;
     if (s < 250) hub.resetFindings();
     lastScan = -1;
     update();

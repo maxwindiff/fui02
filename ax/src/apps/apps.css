@@ -152,7 +152,10 @@ ax-panel > .ax-panel__body > .ax-canvas { flex: 1; min-height: 0; }
 .kpis > ax-stat { padding: 0 10px; box-shadow: inset 1px 0 0 var(--ax-rule); min-width: 0; overflow: hidden; }
 .kpis > ax-stat:first-child { box-shadow: none; padding-left: 2px; }
 .kpis ax-stat .ax-stat__val { font-size: calc(18px * var(--ax-scale)); }
-.kpis .ax-stat__foot { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kpis .ax-stat__spark { height: calc(14px * var(--ax-scale)); margin-top: 1px; opacity: 0.4; }
+.kpis .ax-stat__spark rect { display: none; }
+.tr-prog { height: calc(14px * var(--ax-scale)); margin-top: 1px; display: flex; align-items: flex-end; opacity: 0.4; background: linear-gradient(color-mix(in srgb, currentColor 45%, transparent), color-mix(in srgb, currentColor 45%, transparent)) 0 100% / 100% 1px no-repeat; }
+.tr-prog i { display: block; height: 3px; background: currentColor; }
 .sub-head { display: flex; align-items: center; gap: 8px; padding: 2px 0 3px; }
 
 .transport { display: flex; align-items: center; gap: 8px; }
