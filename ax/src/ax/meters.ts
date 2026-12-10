@@ -1,4 +1,4 @@
-import { AxElement, alpha, el, every, seeded, setText, storeOf, theme, toneColor, type Theme } from "./core";
+import { AxElement, alpha, el, every, meter, seeded, setText, storeOf, theme, toneColor, type Theme } from "./core";
 import { setNum, tail } from "./motion";
 
 function drift(base: number, amp: number) {
@@ -64,6 +64,7 @@ export class AxSeg extends AxElement {
 
   private set(v: number) {
     this.v = Math.min(1, Math.max(0, v));
+    meter(this, this.v, 1, this.str("k"));
     const n = this.cells.length;
     const lit = Math.round(this.v * n);
     if (lit !== this.lit) {
@@ -146,6 +147,7 @@ export class AxBullet extends AxElement {
 
   private set(v: number) {
     this.v = v;
+    meter(this, v, 1, this.str("k"));
     this.bar.style.width = `${v * 100}%`;
     const miss = v < this.num("target", 0.75);
     this.bar.style.background = miss && this.hasAttribute("strict") ? "var(--ax-warn)" : "";

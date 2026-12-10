@@ -693,8 +693,11 @@ ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-aler
 @keyframes ax-type { from { clip-path: inset(0 100% 0 0); } }
 .ax-unfold > * { animation: ax-type calc(0.16s * var(--ax-mdur)) steps(6, end) calc(var(--i, 0) * 28ms * var(--ax-mdur)) backwards; }
 
+.ax-canvas:focus-visible, ax-table:focus-visible { outline: 1px solid var(--ax-accent); outline-offset: -1px; }
+
 @media (prefers-reduced-motion: reduce) {
-  .ax-d, .ax-unfold > * { animation: none !important; }
+  .ax-d, .ax-unfold > *, .ax-seg__cell, .ax-log__row.is-new, ax-pip.is-flash { animation: none !important; }
+  ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
   .ax-tabs__bar.is-moving, .ax-ring__arc, .ax-tile__bar { transition: none !important; }
 }
 

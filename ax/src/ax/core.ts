@@ -417,6 +417,29 @@ export function ambientLoop(period: number, fn: (phase: number) => void, hz = 30
   });
 }
 
+/**
+ * Makes `node` focusable and calls the handler for each key in `map` that is pressed while it has focus. Handled
+ * keys skip the browser's default action, such as scrolling on the arrow keys.
+ */
+export function keys(node: HTMLElement, map: Record<string, (e: KeyboardEvent) => void>) {
+  if (!node.hasAttribute("tabindex")) node.tabIndex = 0;
+  node.addEventListener("keydown", (e) => {
+    const fn = map[e.key];
+    if (!fn || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    fn(e);
+  });
+}
+
+/** Exposes `node` to screen readers as a meter named `label`, reading `value` on a 0 to `max` scale. */
+export function meter(node: HTMLElement, value: number, max: number, label: string) {
+  node.setAttribute("role", "meter");
+  node.setAttribute("aria-valuemin", "0");
+  node.setAttribute("aria-valuemax", String(max));
+  node.setAttribute("aria-valuenow", String(+value.toFixed(3)));
+  if (label) node.setAttribute("aria-label", label);
+}
+
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -629,12 +652,14 @@ export abstract class AxCanvas extends AxElement {
   private visible = false;
   private st: Store | null = null;
   private stop: (() => void) | null = null;
+  private said = "";
 
   static all = new Set<AxCanvas>();
 
   protected init() {
     this.classList.add("ax-canvas");
     this.cv = el("canvas", "ax-canvas__cv");
+    this.cv.setAttribute("role", "img");
     this.prepend(this.cv);
     this.g = this.cv.getContext("2d")!;
     halftone(this.g, () => this.dpr);
@@ -722,7 +747,17 @@ export abstract class AxCanvas extends AxElement {
     } finally {
       drawing = null;
     }
+    const said = this.getAttribute("aria-label") ?? this.describe();
+    if (said !== this.said) this.cv.setAttribute("aria-label", (this.said = said));
   };
+
+  /**
+   * A short summary of what the canvas shows, read by screen readers as the canvas's label. Subclasses describe
+   * their data; the default is the title of the enclosing panel. An `aria-label` on the element replaces it.
+   */
+  protected describe(): string {
+    return this.closest("ax-panel")?.querySelector(".ax-panel__title")?.textContent?.trim() || this.localName.replace(/^ax-/, "");
+  }
 
   /** The settings this canvas draws from, found on connect. */
   protected get store(): Store {

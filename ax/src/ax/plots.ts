@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, capture, ambientLoop, el, every, fmt, pad, seeded, toneColor, walk, type Listener, type ListenOpts, type Theme } from "./core";
+import { AxCanvas, alpha, capture, ambientLoop, el, every, fmt, keys, pad, seeded, toneColor, walk, type Listener, type ListenOpts, type Theme } from "./core";
 import { heatColor } from "./meters";
 import { cellAt, linear, niceTicks, rangeDrag, tickText } from "./scale";
 
@@ -104,6 +104,13 @@ export class AxLine extends AxCanvas {
   private changed() {
     this.invalidate();
     this.dispatchEvent(new Event("data"));
+  }
+
+  protected describe() {
+    const n = this.series[0]?.length ?? 0;
+    if (!n) return "Line plot, no data";
+    const last = this.series.map((s, i) => `${this.labels[i] ?? `series ${i + 1}`} ${s[n - 1].toFixed(2)}`);
+    return `Line plot of ${this.series.length} series over ${n} samples. Latest: ${last.join(", ")}`;
   }
 
   protected connected() {
@@ -341,6 +348,21 @@ export class AxTrack extends AxCanvas {
       cursors: { l: "ew-resize", r: "ew-resize", move: "grab", new: "grab" },
       prevent: true,
     });
+    // arrows move the window and shift-arrows move its right edge
+    const nudge = (d: number) => (e: KeyboardEvent) => {
+      if (e.shiftKey) this.b = Math.min(1, Math.max(this.a + 0.04, this.b + d));
+      else {
+        const span = this.b - this.a;
+        this.a = Math.max(0, Math.min(1 - span, this.a + d));
+        this.b = this.a + span;
+      }
+      this.push();
+    };
+    keys(this, { ArrowLeft: nudge(-0.02), ArrowRight: nudge(0.02) });
+  }
+
+  protected describe() {
+    return `Overview, window from ${Math.round(this.a * 100)}% to ${Math.round(this.b * 100)}%`;
   }
 
   protected connected() {
@@ -424,6 +446,12 @@ export class AxBars extends AxCanvas {
   set data(values: number[]) {
     this.values = values;
     this.invalidate();
+  }
+
+  protected describe() {
+    if (!this.values.length) return "Histogram, no data";
+    const peak = this.values.indexOf(Math.max(...this.values));
+    return `Histogram of ${this.values.length} bins, highest at bin ${peak + 1}`;
   }
 
   protected connected() {
@@ -530,6 +558,14 @@ export class AxHeat extends AxCanvas {
     this.invalidate();
   }
 
+  protected describe() {
+    if (!this.cells.length) return "Heat map, no data";
+    let best = [0, 0];
+    this.cells.forEach((row, y) => row.forEach((v, x) => v > this.cells[best[0]][best[1]] && (best = [y, x])));
+    const [y, x] = best;
+    return `Heat map of ${this.cells.length} rows by ${this.cells[0].length} columns, highest ${this.cells[y][x].toFixed(2)} in ${this.rowLabels[y] ?? `row ${y + 1}`} column ${x + 1}`;
+  }
+
   private sample(x: number, y: number, ph: number, n: number) {
     const v = 0.45 + 0.3 * Math.sin(x / 3.1 + ph) * Math.cos(y / 2.3 + x / 9) + (n - 0.5) * 0.35;
     return Math.max(0, Math.min(1, v));
@@ -625,6 +661,11 @@ export class AxScatter extends AxCanvas {
 
   get data(): ScatterData {
     return { points: this.pts, clusters: this.clusters };
+  }
+
+  protected describe() {
+    const counts = this.clusters.map((c, i) => `${c} ${this.pts.filter((p) => p.c === i).length}`);
+    return `Scatter plot of ${this.pts.length} points. ${counts.join(", ")}`;
   }
 
   set data(d: ScatterData) {
@@ -794,6 +835,11 @@ export class AxStrip extends AxCanvas {
     this.invalidate();
   }
 
+  protected describe() {
+    if (!this.rows.length) return "Track strip, no data";
+    return `${this.rows.length} tracks of ${this.rows[0].length} samples, playhead at ${this.at}, ${this.labels[this.sel] ?? `track ${this.sel + 1}`} selected`;
+  }
+
   /** The playhead's sample index. */
   get head() {
     return this.at;
@@ -812,6 +858,14 @@ export class AxStrip extends AxCanvas {
     }
     this.sel = Math.min(Math.max(0, this.rows.length - 1), this.num("select", 2));
     if (this.hasAttribute("labels")) this.labels = this.str("labels").split(",");
+    // up and down select a track, left and right move the playhead
+    const step = (dr: number, dh: number) => () => {
+      if (!this.rows.length) return;
+      this.sel = Math.max(0, Math.min(this.rows.length - 1, this.sel + dr));
+      this.at = Math.max(0, Math.min(this.rows[0].length - 1, this.at + dh));
+      this.invalidate();
+    };
+    keys(this, { ArrowUp: step(-1, 0), ArrowDown: step(1, 0), ArrowLeft: step(0, -1), ArrowRight: step(0, 1) });
     this.cv.addEventListener("pointerdown", (e) => {
       if (!this.rows.length) return;
       const pts = this.rows[0].length;
@@ -925,6 +979,10 @@ export class AxField extends AxCanvas {
 
   get data(): FieldData {
     return { sites: this.sites, routes: this.routes };
+  }
+
+  protected describe() {
+    return `Map of ${this.sites.length} sites: ${this.sites.map((s) => s.label).join(", ")}`;
   }
 
   set data(d: FieldData) {

@@ -1,4 +1,4 @@
-import { AxCanvas, AxElement, alpha, capture, el, every, pad, seeded, setText, svg, toneColor, type Theme } from "./core";
+import { AxCanvas, AxElement, alpha, capture, el, every, pad, seeded, setText, svg, toneColor, type Theme, keys, meter } from "./core";
 import { setNum } from "./motion";
 
 export interface Tile {
@@ -95,6 +95,7 @@ export class AxRing extends AxElement {
     s.append(svg("circle", { r: 13.5, class: "ax-ring__inner" }));
     this.txt = svg("text", { y: 4.2, "text-anchor": "middle", class: "ax-ring__v" });
     s.append(this.txt);
+    s.setAttribute("aria-hidden", "true");
     this.append(s);
     if (this.hasAttribute("label")) this.append(el("span", "ax-ring__l", this.str("label")));
     this.v = this.num("value", 50);
@@ -117,6 +118,7 @@ export class AxRing extends AxElement {
   }
 
   private paint() {
+    meter(this, this.v, 100, this.str("label"));
     this.arc.style.strokeDasharray = `${this.v.toFixed(1)} 100`;
     setText(this.txt, pad(Math.round(this.v), 2));
   }
@@ -263,6 +265,11 @@ export class AxTimeline extends AxCanvas {
     return this.sel;
   }
 
+  protected describe() {
+    const tc = (k: number) => `${Math.round(this.range[0] + k * (this.range[1] - this.range[0]))} s`;
+    return `Timeline of ${this.list.length} tracks: ${this.list.map((t) => t.name).join(", ")}. Playhead at ${tc(this.head)}, selection ${tc(this.sel[0])} to ${tc(this.sel[1])}`;
+  }
+
   set selection(s: [number, number]) {
     this.sel = s;
     this.invalidate();
@@ -270,6 +277,14 @@ export class AxTimeline extends AxCanvas {
 
   protected setup() {
     if (this.hasAttribute("sample")) this.sample();
+    // arrows move the playhead by one sample, shift-arrows grow or shrink the selection from its right end
+    const nudge = (d: number) => (e: KeyboardEvent) => {
+      const k = d / this.n;
+      if (e.shiftKey) this.sel = [this.sel[0], Math.min(1, Math.max(this.sel[0] + 0.004, this.sel[1] + k * 4))];
+      else this.head = Math.min(1, Math.max(0, this.head + k));
+      this.invalidate();
+    };
+    keys(this, { ArrowLeft: nudge(-1), ArrowRight: nudge(1) });
     let drag: number | null = null;
     const at = (e: PointerEvent) => {
       const b = this.cv.getBoundingClientRect();

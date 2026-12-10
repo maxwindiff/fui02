@@ -75,7 +75,7 @@ ax-links { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 @keyframes links-trace { from { stroke-dashoffset: 1; opacity: calc(0.9 * var(--lk, 1)); } 70% { opacity: calc(0.9 * var(--lk, 1)); } to { stroke-dashoffset: 0; opacity: calc(0.45 * var(--lk, 1)); } }
 @keyframes links-in { from { opacity: 0; } }
 @keyframes links-lock { 0% { transform: scale(2.8) rotate(45deg); opacity: 0; } 55% { transform: scale(0.8) rotate(0deg); opacity: var(--lo); } 78% { transform: scale(1.12); } 100% { transform: scale(1); opacity: var(--lo); } }
-@media (prefers-reduced-motion: reduce) { .links__path, .links__lock, .links__dot { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .links__path, .links__lock, .links__dot, .ax-issues__row.is-new { animation: none !important; } }
 .links__path.is-soft { stroke-dasharray: 2 3; }
 .links__dot, .links__src { fill: var(--ax-accent); }
 .links__path.is-warn, .links__lock.is-warn { stroke: var(--ax-warn); }

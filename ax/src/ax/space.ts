@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, capture, pad, reducedMotion, seeded, ticker, toneColor, type Listener, type ListenOpts, type Theme } from "./core";
+import { AxCanvas, alpha, capture, keys, pad, reducedMotion, seeded, ticker, toneColor, type Listener, type ListenOpts, type Theme } from "./core";
 
 function mix(a: string, b: string, k: number) {
   const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
@@ -221,6 +221,11 @@ export class AxTerrain extends AxView3D {
     this.pitch = this.num("pitch", 0.55);
   }
 
+  protected describe() {
+    if (!this.hgt.length) return "Terrain, no data";
+    return `Terrain on a ${this.n} by ${this.n} grid, scan at ${Math.round(this.scan * 100)}% across`;
+  }
+
   get data(): TerrainData {
     return { n: this.n, heights: this.hgt };
   }
@@ -394,6 +399,10 @@ export interface GlobeData {
 export class AxGlobe extends AxView3D {
   private land: number[] = [];
   private sites: GeoSite[] = [];
+
+  protected describe() {
+    return `Globe with ${this.sites.length} sites: ${this.sites.map((s) => s.label).join(", ")}`;
+  }
   private routes: [number, number][] = [];
 
   get data(): GlobeData {
@@ -604,6 +613,10 @@ export interface Part {
  */
 export class AxSchematic extends AxView3D {
   private parts: Part[] = [];
+
+  protected describe() {
+    return `Exploded assembly of ${this.parts.length} parts: ${this.parts.map((p) => p.code).join(", ")}`;
+  }
 
   get data(): Part[] {
     return this.parts;
@@ -838,11 +851,17 @@ export class AxNetwork extends AxView3D {
         this.invalidate();
       }
     });
-    this.cv.addEventListener("click", () => {
-      if (this.hoverLayer < 0) return;
-      this.selected = this.hoverLayer;
-      this.dispatchEvent(new CustomEvent("layer", { detail: this.selected, bubbles: true }));
+    const pick = (i: number) => {
+      this.selected = i;
+      this.dispatchEvent(new CustomEvent("layer", { detail: i, bubbles: true }));
       this.invalidate();
+    };
+    this.cv.addEventListener("click", () => this.hoverLayer >= 0 && pick(this.hoverLayer));
+    keys(this, {
+      ArrowLeft: () => pick(Math.max(0, this.selected - 1)),
+      ArrowRight: () => pick(Math.min(this.arch.layers - 1, this.selected + 1)),
+      Home: () => pick(0),
+      End: () => pick(this.arch.layers - 1),
     });
   }
 
@@ -860,6 +879,11 @@ export class AxNetwork extends AxView3D {
    * 0-1 activity per cell, one array per layer. Each layer has a cell per query head, then per KV head, then the
    * MLP cells.
    */
+  protected describe() {
+    const a = this.arch;
+    return `${a.name} transformer, ${a.layers} layers of ${a.heads} heads, layer ${this.selected} selected`;
+  }
+
   get activations(): Float32Array[] {
     return this.act;
   }

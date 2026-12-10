@@ -1,4 +1,4 @@
-import { AxElement, el, every, fmt, signed, type Listener, type ListenOpts } from "./core";
+import { AxElement, el, every, fmt, signed, type Listener, type ListenOpts, keys } from "./core";
 
 export type ColType = "id" | "text" | "num" | "delta" | "seg" | "spark" | "status";
 
@@ -57,6 +57,15 @@ export class AxTable extends AxElement {
       const row = tr && this.view[tr.sectionRowIndex];
       if (row) this.select(row);
     });
+    // up and down move the selection through the visible rows
+    const step = (d: number) => () => {
+      if (!this.view.length) return;
+      const i = this.sel ? this.view.indexOf(this.sel) : -1;
+      const row = this.view[Math.max(0, Math.min(this.view.length - 1, i < 0 ? 0 : i + d))];
+      this.select(row);
+      this.trs.get(row)?.scrollIntoView({ block: "nearest" });
+    };
+    keys(this, { ArrowUp: step(-1), ArrowDown: step(1) });
   }
 
   set columns(c: Column[]) {
