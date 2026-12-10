@@ -214,13 +214,13 @@ ax-table tr.is-lit td:first-child { box-shadow: inset 2px 0 0 var(--ax-accent); 
 /* interp -------------------------------------------------------------- */
 
 .ip-prompt { min-height: min-content; }
-.ip-toks { display: flex; flex-wrap: wrap; gap: 2px; align-items: stretch; overflow: hidden; }
+.ip-toks { display: flex; flex-wrap: wrap; gap: 2px; align-items: baseline; overflow: hidden; }
 .ip-tok { --s: 0; display: inline-flex; flex-direction: column; align-items: flex-start; padding: 1px 4px 1px 3px; background: color-mix(in srgb, var(--ax-s4) calc(var(--s) * 45%), transparent); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--ax-s4) calc(var(--s) * 100%), transparent); cursor: default; }
 .ip-tok__t { font: 500 var(--ax-t3) var(--ax-m); color: var(--ax-text); white-space: pre; }
 .ip-sp { font-style: normal; opacity: 0.3; }
 .ip-tok__p { font: 500 calc(7px * var(--ax-scale)) var(--ax-m); color: var(--ax-t45); }
 .ip-tok.is-lit { box-shadow: inset 0 0 0 1px var(--ax-accent); }
-.ip-out { display: inline-flex; align-items: center; gap: 8px; margin-left: 10px; padding-left: 10px; box-shadow: inset 1px 0 0 var(--ax-rule); }
+.ip-out { display: flex; flex-basis: 100%; align-items: baseline; gap: 8px; margin-top: 3px; padding-left: 3px; }
 .ip-out__k { font: 600 var(--ax-t5) var(--ax-f); letter-spacing: 0.14em; color: var(--ax-t45); }
 .ip-out__c { font: 500 var(--ax-t4) var(--ax-m); color: var(--ax-t45); }
 .ip-out__c b { color: var(--ax-t70); font-weight: 500; }
