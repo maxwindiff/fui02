@@ -24,8 +24,8 @@ let timer = 0;
  * `hideCard()` takes it down.
  *
  * A card plays the hover chain: a leader extends from the point toward the card's nearest corner after 80 ms, then
- * the card fades in and its values decode. While it shows, a call with the same card only moves it, and a new card
- * decodes its values in place.
+ * the card appears and its values decode. While it shows, a call with the same card only moves it, and a new card
+ * writes its values plainly, so a sweep does not flash scrambled digits.
  */
 export function showCard(who: object, c: Card, x: number, y: number) {
   if (!box) {
@@ -42,13 +42,12 @@ export function showCard(who: object, c: Card, x: number, y: number) {
     shown = key;
     fill(box, c);
     clearTimeout(timer);
-    const vals = [...box.querySelectorAll<HTMLElement>(".ax-card__v, .ax-card__right")].map((n) => [n, n.textContent ?? ""] as const);
-    const run = () => {
-      if (shown !== key) return;
-      for (const [n, t] of vals) (n.textContent = ""), decode(n, t, "0123456789");
-    };
-    if (fresh) timer = window.setTimeout(run, 140);
-    else run();
+    if (fresh) {
+      const vals = [...box.querySelectorAll<HTMLElement>(".ax-card__v, .ax-card__right")].map((n) => [n, n.textContent ?? ""] as const);
+      timer = window.setTimeout(() => {
+        if (shown === key) for (const [n, t] of vals) (n.textContent = ""), decode(n, t, "0123456789");
+      }, 150);
+    }
   }
   box.classList.add("is-on");
   const hr = host.getBoundingClientRect();

@@ -81,7 +81,7 @@ ax-links { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 @keyframes links-pulse { 0% { stroke-dashoffset: 0; opacity: 0; } 6% { opacity: 1; } 88% { opacity: 1; } 100% { stroke-dashoffset: -0.95; opacity: 0; } }
 @keyframes links-in { from { opacity: 0; } }
 @keyframes links-out { to { opacity: 0; } }
-@keyframes links-lock { 0% { transform: scale(2.8) rotate(45deg); opacity: 0; } 55% { transform: scale(0.8) rotate(0deg); opacity: var(--lo); } 78% { transform: scale(1.12); } 100% { transform: scale(1); opacity: var(--lo); } }
+@keyframes links-lock { 0% { transform: scale(2.4) rotate(45deg); opacity: 0; } 45% { transform: scale(1.3) rotate(0deg); opacity: var(--lo); } 70% { transform: scale(0.85); } 100% { transform: scale(1); opacity: var(--lo); } }
 @media (prefers-reduced-motion: reduce) {
   .links__path, .links__lock, .links__dot, .links__svg > g, .ax-issues__row.is-new { animation: none !important; }
   .links__pulse { display: none; }
@@ -94,7 +94,7 @@ ax-links { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 .links__dot.is-alert { fill: var(--ax-alert); }
 /* panels that hold none of a ripple's records dim until its last lock lands (links.ts) */
 ax-panel { transition: opacity calc(0.3s * var(--ax-mdur)) var(--ax-mease); }
-ax-panel.is-dim { opacity: 0.7; transition-duration: calc(0.15s * var(--ax-mdur)); }
+ax-panel.is-dim { opacity: 0.55; transition-duration: calc(0.15s * var(--ax-mdur)); }
 @media (prefers-reduced-motion: reduce) { ax-panel { transition: none; } }
 
 /* finding marks on table rows (markRow) and lit rows */
@@ -110,7 +110,7 @@ ax-table tr.is-lit td:first-child { box-shadow: inset 2px 0 0 var(--ax-accent); 
 
 .ax-card { position: absolute; z-index: 30; min-width: calc(170px * var(--ax-scale)); max-width: 340px; padding-bottom: 6px; background: color-mix(in srgb, var(--ax-void) 94%, transparent); box-shadow: inset 0 0 0 1px var(--ax-t22), inset 2px 0 0 var(--tone); pointer-events: none; font: 500 var(--ax-t4) var(--ax-m); color: var(--ax-text); opacity: 0; visibility: hidden; transition: opacity 0.08s linear, visibility 0s linear 0.08s; }
 /* hover chain: a leader extends from the pointer toward the card after 80 ms, then the card fades in */
-.ax-card.is-on { opacity: 1; visibility: visible; transition: opacity calc(0.1s * var(--ax-mdur)) linear calc(0.14s * var(--ax-mdur)), visibility 0s; }
+.ax-card.is-on { opacity: 1; visibility: visible; transition: opacity calc(0.05s * var(--ax-mdur)) linear calc(0.1s * var(--ax-mdur)), visibility 0s; }
 .ax-card__lead-in { position: absolute; z-index: 30; height: 1px; background: var(--ax-text); opacity: 0.7; pointer-events: none; transform-origin: 0 50%; scale: 0 1; transition: scale 0.06s linear; }
 .ax-card__lead-in.is-on { scale: 1 1; transition: scale calc(0.1s * var(--ax-mdur)) var(--ax-mease) calc(0.08s * var(--ax-mdur)); }
 @media (prefers-reduced-motion: reduce) { .ax-card, .ax-card__lead-in { transition: none !important; } }

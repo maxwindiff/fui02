@@ -1,4 +1,4 @@
-import { AxElement, alpha, el, onData, setText, theme, type Listener, type ListenOpts, type Theme } from "./core";
+import { AxElement, DIALECTS, alpha, el, onData, reducedMotion, setText, storeOf, theme, type Listener, type ListenOpts, type Theme } from "./core";
 import { unfold } from "./layout";
 import { hub, SEV_RANK, type Finding, type Severity } from "./hub";
 
@@ -215,7 +215,15 @@ export class AxIssues extends AxElement {
         kv.append(el("span", "ax-issues__k", "RULE"), el("span", "ax-issues__v", `${f.job} · ${f.evidence.length} refs`));
         facts.append(kv);
         parts.push(facts);
-        if (this.opened === f.id) queueMicrotask(() => unfold(facts));
+        if (this.opened === f.id) {
+          // the facts type in as the first leader's lock lands
+          const wait = reducedMotion.matches ? 0 : 220 * DIALECTS[storeOf(this).s.dialect].dur;
+          facts.style.visibility = "hidden";
+          setTimeout(() => {
+            facts.style.visibility = "";
+            unfold(facts);
+          }, wait);
+        }
       }
       r.replaceChildren(...parts);
       this.listEl.append(r);

@@ -627,7 +627,7 @@ ax-log { display: block; overflow: hidden; min-height: 0; }
   transition: opacity 0.08s linear, visibility 0s linear 0.08s;
 }
 /* hover chain: the target lights, a leader extends toward the tooltip after 80 ms, then the tooltip fades in */
-.ax-tip.is-on { opacity: 1; visibility: visible; transition: opacity calc(0.1s * var(--ax-mdur)) linear calc(0.14s * var(--ax-mdur)), visibility 0s; }
+.ax-tip.is-on { opacity: 1; visibility: visible; transition: opacity calc(0.05s * var(--ax-mdur)) linear calc(0.1s * var(--ax-mdur)), visibility 0s; }
 .ax-tip__lead { position: absolute; z-index: 50; width: 1px; height: 1px; background: var(--ax-text); opacity: 0.8; pointer-events: none; scale: 0 1; transition: scale 0.06s linear; }
 .ax-tip__lead.is-v { scale: 1 0; }
 .ax-tip__lead.is-on { scale: 1 1; transition: scale calc(0.1s * var(--ax-mdur)) var(--ax-mease) calc(0.06s * var(--ax-mdur)); }
@@ -649,8 +649,8 @@ ax-log { display: block; overflow: hidden; min-height: 0; }
   visibility: hidden;
   transition: opacity 0.08s linear, visibility 0s linear 0.08s;
 }
-.ax-chip.is-on { opacity: 1; visibility: visible; transition: opacity calc(0.1s * var(--ax-mdur)) linear calc(0.14s * var(--ax-mdur)), visibility 0s; }
-.ax-chip__lead { position: absolute; z-index: 3; left: 0; top: 0; width: 10px; height: 1px; background: var(--ax-text); opacity: 0.8; pointer-events: none; transform-origin: 0 0; scale: 0 1; transition: scale 0.06s linear; }
+.ax-chip.is-on { opacity: 1; visibility: visible; transition: opacity calc(0.05s * var(--ax-mdur)) linear calc(0.1s * var(--ax-mdur)), visibility 0s; }
+.ax-chip__lead { position: absolute; z-index: 3; left: 0; top: 0; width: 12px; height: 1px; background: var(--ax-text); opacity: 0.8; pointer-events: none; transform-origin: 0 0; scale: 0 1; transition: scale 0.06s linear; }
 .ax-chip__lead.is-flip { transform-origin: 100% 0; }
 .ax-chip__lead.is-on { scale: 1 1; transition: scale calc(0.1s * var(--ax-mdur)) var(--ax-mease) calc(0.08s * var(--ax-mdur)); }
 .ax-chip__h { font: 600 var(--ax-t5) var(--ax-f); letter-spacing: 0.12em; color: var(--ax-t45); margin-bottom: 2px; }

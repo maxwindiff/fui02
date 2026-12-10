@@ -146,12 +146,14 @@ function linkRegistry($: Q, tb: AxTable) {
     hub.setHover(r ? ID(r) : null);
   }, { signal: hub.signal });
   tb.addEventListener("pointerleave", () => hub.setHover(null), { signal: hub.signal });
+  // a row's anchor is its trend cell, on the side facing the views it links to
+  const trend = COLS_TB.findIndex((c) => c.key === "trend");
   hub.anchor((id) => {
     const r = byId.get(id);
-    const tr = r && tb.rowEl(r);
-    if (!tr) return null;
-    const rc = tr.getBoundingClientRect();
-    const p = { x: rc.left + 4, y: rc.top + rc.height / 2 };
+    const td = r && tb.rowEl(r)?.cells[trend];
+    if (!td) return null;
+    const rc = td.getBoundingClientRect();
+    const p = { x: rc.left + rc.width / 2, y: rc.top + rc.height / 2, r: rc.height / 2 };
     return within(tb, p) ? p : null;
   });
   // the brackets sit just inside the row's first cells, clear of its label
@@ -173,7 +175,6 @@ function linkRegistry($: Q, tb: AxTable) {
   };
   tb.decorate = (r, tr) => tr.classList.toggle("is-lit", hub.isLit(ID(r)));
   hub.addEventListener("change", paint, { signal: hub.signal });
-  sel(tb.rows[0]);
 }
 
 /* wiring -------------------------------------------------------------- */

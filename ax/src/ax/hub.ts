@@ -42,7 +42,8 @@ export interface Mark {
   notes: string[];
 }
 
-export type Anchor = (id: string) => { x: number; y: number } | null;
+/** A view's point for a record, and optionally the radius of the mark there, which the lock brackets clear. */
+export type Anchor = (id: string) => { x: number; y: number; r?: number } | null;
 
 type P = { x: number; y: number };
 
@@ -53,6 +54,7 @@ export interface Hit {
   n: number;
   x: number;
   y: number;
+  r?: number;
   /** When the lock lands, in ms on the `performance.now()` clock. */
   at: number;
   /** Whether the hit sits in the panel the gesture came from, so no leader runs to it. */
@@ -204,7 +206,7 @@ class Hub extends EventTarget {
   }
 
   locate(id: string) {
-    const out: { x: number; y: number }[] = [];
+    const out: { x: number; y: number; r?: number }[] = [];
     for (const a of this.anchors) {
       const p = a(id);
       if (p) out.push(p);
@@ -255,7 +257,7 @@ class Hub extends EventTarget {
     for (const id of ids)
       this.locate(id).forEach((p, n) => {
         const pan = panelAt(p);
-        hits.push({ id, n, x: p.x, y: p.y, at: t0, src: !!panel && pan === panel, panel: pan });
+        hits.push({ id, n, x: p.x, y: p.y, r: p.r, at: t0, src: !!panel && pan === panel, panel: pan });
       });
     if (hits.length > 48) hits.length = 48;
     const dist = (h: Hit) => (from ? Math.hypot(h.x - from.x, h.y - from.y) : 0);
@@ -299,7 +301,7 @@ function gesture(kind: Ripple["kind"], now: number) {
 }
 
 /** The innermost visible panel holding a viewport point. */
-function panelAt(p: P) {
+export function panelAt(p: P) {
   let best: Element | null = null;
   for (const n of document.querySelectorAll("ax-panel")) if (within(n, p) && (!best || best.contains(n))) best = n;
   return best;

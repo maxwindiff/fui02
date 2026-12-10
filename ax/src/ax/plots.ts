@@ -5,26 +5,33 @@ import { decode } from "./motion";
 import { cellAt, linear, niceTicks, rangeDrag, tickText } from "./scale";
 
 /**
- * A lit band: a 1px outline in the text ink around (x, y, w, h). While a ripple's one-shot mark runs (`k` from 0 to
- * 1), a second outline grows 6px outward from it and fades.
+ * A lit band at (x, y, w, h): a faint wash with a 2px bar in the text ink on its left edge. While a ripple's one-shot
+ * mark runs (`k` from 0 to 1), an outline grows 6px out from the band and fades.
  */
 function litBand(g: CanvasRenderingContext2D, th: Theme, x: number, y: number, w: number, h: number, k: number | null) {
-  g.strokeStyle = th.text;
-  g.lineWidth = 1;
-  g.globalAlpha = 0.85;
-  g.strokeRect(Math.round(x) - 0.5, Math.round(y) - 0.5, Math.round(w) + 1, Math.round(h) + 1);
+  x = Math.round(x);
+  y = Math.round(y);
+  w = Math.round(w);
+  h = Math.round(h);
+  g.fillStyle = alpha(th.text, 0.08);
+  g.fillRect(x, y, w, h);
+  g.fillStyle = th.text;
+  g.fillRect(x, y, 2, h);
   if (k != null) {
     const d = Math.round(6 * ease(k));
+    g.strokeStyle = th.text;
+    g.lineWidth = 1;
     g.globalAlpha = 0.9 * (1 - k);
-    g.strokeRect(Math.round(x) - 0.5 - d, Math.round(y) - 0.5 - d, Math.round(w) + 1 + 2 * d, Math.round(h) + 1 + 2 * d);
+    g.strokeRect(x - 0.5 - d, y - 0.5 - d, w + 1 + 2 * d, h + 1 + 2 * d);
+    g.globalAlpha = 1;
   }
-  g.globalAlpha = 1;
 }
 
 /**
  * Shared hover readout. It rewrites only when the hovered index changes. A hover plays as a chain: the view lights
  * the mark under the pointer at once, a short leader extends from the pointer toward the chip after 80 ms, and then
- * the chip fades in and its values decode. Leaving reverses the chain within 150 ms.
+ * the chip appears and its values decode. Moving to another mark while the chip shows writes the new values
+ * plainly, so a sweep does not flash scrambled digits. Leaving reverses the chain within 150 ms.
  */
 class Chip {
   el = el("div", "ax-chip");
@@ -43,23 +50,22 @@ class Chip {
       this.el.replaceChildren();
       build(this.el);
       clearTimeout(this.timer);
-      const vals = [...this.el.querySelectorAll<HTMLElement>("b")].map((b) => [b, b.textContent ?? ""] as const);
-      const run = () => {
-        if (this.key !== key) return;
-        for (const [b, t] of vals) (b.textContent = ""), decode(b, t, "0123456789");
-      };
-      // a chip that is just appearing decodes its values once it shows
-      if (fresh) this.timer = window.setTimeout(run, 140);
-      else run();
+      if (fresh) {
+        const vals = [...this.el.querySelectorAll<HTMLElement>("b")].map((b) => [b, b.textContent ?? ""] as const);
+        // a chip that is just appearing decodes its values once it shows
+        this.timer = window.setTimeout(() => {
+          if (this.key === key) for (const [b, t] of vals) (b.textContent = ""), decode(b, t, "0123456789");
+        }, 150);
+      }
     }
     this.el.classList.add("is-on");
     this.lead.classList.add("is-on");
     const cw = this.el.offsetWidth;
-    const flip = x + 12 + cw > w;
-    const left = flip ? x - 12 - cw : x + 12;
+    const flip = x + 14 + cw > w;
+    const left = flip ? x - 14 - cw : x + 14;
     this.el.style.transform = `translate(${Math.round(left)}px, ${Math.round(y)}px)`;
     this.lead.classList.toggle("is-flip", flip);
-    this.lead.style.translate = `${Math.round(flip ? x - 12 : x + 2)}px ${Math.round(y + 10)}px`;
+    this.lead.style.translate = `${Math.round(flip ? x - 14 : x + 2)}px ${Math.round(y + 10)}px`;
   }
 
   hide() {
