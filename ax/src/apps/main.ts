@@ -1,5 +1,5 @@
 import "../ax/fonts";
-import { Zoom, defineAll, el, morph, mountDevPanel, onData, setText, ticker, hub, dropCard, Analyzer, type AxIssues, type AxLinks } from "../ax";
+import { Zoom, defineAll, el, morph, swap, assemble, mountDevPanel, onData, setText, ticker, hub, dropCard, Analyzer, type AxIssues, type AxLinks } from "../ax";
 import "./apps.css";
 
 defineAll();
@@ -54,10 +54,7 @@ let analyzer: Analyzer | undefined;
 let token = 0;
 const zoom = new Zoom(stage);
 
-async function open(name: string) {
-  if (!APPS[name]) name = "train";
-  const my = ++token;
-  const pending = APPS[name]();
+function teardown() {
   unmount?.();
   unmount = undefined;
   analyzer?.stop();
@@ -67,18 +64,38 @@ async function open(name: string) {
   hub.endViews();
   dropCard();
   hub.clear();
-  stage.replaceChildren(el("div", "t5", "LOADING"));
   ctx.replaceChildren();
-  const mount = await pending;
+}
+
+/**
+ * Opens the app `name`. While its code and data load, the old app stays on screen. A load that takes longer than
+ * 150 ms clears the stage and shows LOADING. The new app then replaces what is on the stage through `swap()` and
+ * assembles.
+ */
+async function open(name: string) {
+  if (!APPS[name]) name = "train";
+  const my = ++token;
+  const pending = APPS[name]();
+  const quick = await Promise.race([pending, new Promise<null>((r) => setTimeout(() => r(null), 150))]);
   if (my !== token) return;
-  analyzer = new Analyzer();
-  links.source = (id) => stage.querySelector<AxIssues>("ax-issues")?.rowPoint(id) ?? null;
-  stage.replaceChildren();
-  unmount = mount(stage, ctx, analyzer);
-  const zoomable = !stage.querySelector(".sec-grid");
-  zoom.attach(zoomable);
-  requestAnimationFrame(() => my === token && zoom.attach(zoomable));
-  tabs.value = name;
+  if (!quick) {
+    teardown();
+    stage.replaceChildren(el("div", "t5", "LOADING"));
+  }
+  const mount = quick ?? (await pending);
+  if (my !== token) return;
+  swap(stage, ctx, () => {
+    teardown();
+    analyzer = new Analyzer();
+    links.source = (id) => stage.querySelector<AxIssues>("ax-issues")?.rowPoint(id) ?? null;
+    stage.replaceChildren();
+    unmount = mount(stage, ctx, analyzer);
+    const zoomable = !stage.querySelector(".sec-grid");
+    zoom.attach(zoomable);
+    requestAnimationFrame(() => my === token && zoom.attach(zoomable));
+    tabs.value = name;
+    assemble(stage);
+  });
   if (location.hash.slice(1) !== name) history.replaceState(null, "", `#${name}`);
 }
 

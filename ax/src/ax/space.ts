@@ -47,6 +47,8 @@ function fbm(x: number, y: number, z: number, oct = 4) {
  * view turns slowly and redraws at up to 30 Hz; otherwise it redraws only on interaction.
  */
 export abstract class AxView3D extends AxCanvas {
+  /** A wipe would slice the solids in the scene, so a scene fades up on arrival. */
+  protected arrive: "wipe" | "fade" | "own" = "fade";
   protected yaw = 0.6;
   protected pitch = 0.42;
   protected dist = 4.2;

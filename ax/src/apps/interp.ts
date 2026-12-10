@@ -123,21 +123,24 @@ function seqMs(now: number) {
   return store.s.dialect === "stepped" ? Math.floor(ms / 60) * 60 : ms;
 }
 
-function startSeq(toks: HTMLElement) {
+/** Starts the prompt sequence, at the time `at` on the `performance.now()` clock when given, or now. */
+function startSeq(toks: HTMLElement, at?: number) {
   endSeq();
   if (reducedMotion.matches || store.s.updates === "off") return;
   const k = Math.min(1, dur());
+  const wait = Math.max(0, (at ?? 0) - performance.now());
   const T = P().tokens.length, f1 = first1();
   const end = Math.max(rankAt(ip.d!.layers, T), f1 >= 0 ? rankAt(f1, T) + LOCK : 0);
   const ac = new AbortController();
-  const timer = setTimeout(endSeq, end * k + 40);
+  const timer = setTimeout(endSeq, wait + end * k + 40);
   toks.style.setProperty("--ip-k", String(k));
+  toks.style.setProperty("--ip-wait", `${wait}ms`);
   toks.style.setProperty("--ip-step", `${tokStep(P().tokens.length)}ms`);
   toks.classList.add("is-typing");
   const chip = document.querySelector("#ip-prompt .ax-segment__chip.is-on");
   chip?.classList.add("ip-hit");
   seq = {
-    t0: performance.now(), k, end, stop: () => {
+    t0: performance.now() + wait, k, end, stop: () => {
       ac.abort();
       clearTimeout(timer);
       toks.classList.remove("is-typing");
@@ -145,7 +148,7 @@ function startSeq(toks: HTMLElement) {
     },
   };
   for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, endSeq, { capture: true, signal: ac.signal });
-  for (const v of document.querySelectorAll<AxCanvas>("ip-lens, ip-pattern")) redrawFor(v, end * k + 32);
+  for (const v of document.querySelectorAll<AxCanvas>("ip-lens, ip-pattern")) redrawFor(v, wait + end * k + 32);
 }
 
 function endSeq() {
@@ -241,6 +244,8 @@ function tokCardOff(now = false) {
  * position.
  */
 export class LensGrid extends AxCanvas {
+  /** The prompt sequence reveals the grid when the tab assembles. */
+  protected arrive = "own" as const;
   private cell: [number, number] | null = null;
   /** The cursor glides from `from` to `ip.layer` over `ms`, starting at `t0`. */
   private cur = { from: 11, t0: -Infinity, ms: 160 };
@@ -674,6 +679,7 @@ const cellNum = (v: number) => (v >= 0.995 ? "1.0" : v.toFixed(2).slice(1));
  * settle. Clicking a row pins it as the query, and leaders then run from the query to the tokens it attends to most.
  */
 export class PatternView extends AxCanvas {
+  protected arrive = "own" as const;
   private key = "";
   private prompt = -1;
   /** The matrix the cells morph toward, and their square-root weights at the start of the morph. */
@@ -1285,6 +1291,9 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && ip.pin >= 0) pattern.pin(-1);
   }, { signal: hub.signal });
+  // the prompt sequence is I1's and I2's part of the tab-entry assembly
+  toks.dataset.arrive = "";
+  stage.addEventListener("assemble", (e) => startSeq(toks, (e as CustomEvent<{ at: (n: Element) => number }>).detail.at(toks)), { signal: hub.signal });
   paintToks();
   run();
   return () => {

@@ -181,7 +181,7 @@ All motion runs from two clocks in `core.ts`:
 - `ticker` runs once per animation frame, capped by the frame-rate setting, and scales `dt` by the data-speed setting.
 - `onData()` runs a 10 Hz data clock on top of the ticker. Every feed on a page updates on the same tick, so the browser composites one frame per tick. Separate timers would each force their own frame, and on a 120 Hz display that adds up to a composite on nearly every vsync.
 
-No CSS animation loops. Each one is finite and starts when data or the view changes, so a screen of static charts uses no GPU time between updates.
+No CSS animation loops. Each one is finite and starts when data or the view changes, so a screen of static charts uses no GPU time between updates. The heartbeat is the one motion that runs at rest, and it steps on the data clock.
 
 The dialect setting (snap, stepped, glide) sets `--ax-mdur` and `--ax-mease`, the duration multiplier and easing for every motion rule in `ax.css`. Script-driven motion reads the same multiplier from `DIALECTS`.
 
@@ -198,7 +198,7 @@ Segment bars and table seg cells light new cells one after another at 28ms per c
 Two more helpers in `motion.ts` write text:
 
 - `countTo(node, value, format)` counts a number to its new value over 400 ms when it jumps by more than 5%, since a digit tail cannot show a jump that large. Smaller changes go through `setNum()`.
-- `decode(node, text, scramble?)` resolves a short value or code from the left through random glyphs, each drawn from the alphabet of the character it replaces, in six 40 ms steps. Only the characters in `scramble` change, so a status code can keep its letter. The node holds the width of the final text meanwhile.
+- `decode(node, text, scramble?)` resolves a short value or code from the left through random glyphs, each drawn from the alphabet of the character it replaces, in six 40 ms steps. Only the characters in `scramble` change, so a status code can keep its letter. The node holds the width of the final text meanwhile. With `{ delay }`, the node stays blank for that long before the decode starts, and with `{ arrive: true }` it decodes text that is new to the screen even with updates off. `settle(node)` ends a decode or count at once on its final text.
 
 Both run from one ticker subscription, which ends with the last job, and both write the final text at once under reduced motion or with updates off. A table status change uses `decode()` together with a pip blink and a status-colored rail down the row's left edge, which fades out on the data clock. Sorting and filtering a table move the rows in view from their old places with FLIP transforms, and a row that passes others dims to a ghost on leaving and comes back up on arriving, so crossing text never stacks at full strength.
 
@@ -238,6 +238,22 @@ A canvas view can mark the moment a ripple reaches it. `hub.reached(node)` gives
 
 The overlay draws only while something is lit, and it leaves the DOM alone while nothing moves, so it costs nothing at rest. Anchors are dropped on every tab switch.
 
+### Arrival
+
+Three motions mark arriving at a tab and a screen at rest. Each has its own setting, so the dev panel can turn it off.
+
+**Tab entry** (`arrive`). After an app mounts, `assemble(stage)` in `layout.ts` builds its panels up in about 700 ms. It groups the top-level panels into rows by their top edge and starts the rows 60 ms apart, and the panels within a row 20 ms apart, left to right. For each panel:
+
+1. Its frame's top edge traces from the code corner, 2px and white, then the sides follow and the trace fades. The header band wipes open from the same corner, lit toward the text ink, and settles to its ink before the code chip blinks.
+2. From 60 ms, its title decodes through `decode()`, with dim `=-/\` glyphs standing in for unresolved characters, so that a title never reads as another word on the way.
+3. From 80 ms, its canvases reveal, its first six table rows slide in one after another, and its other contents fade in.
+
+The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its reveal from `arrival()`. By default a canvas wipes on from the left behind short ticks at the edge, and the 3D views fade up instead, since a wipe would slice their solids. `ax-line` draws on from the left, axes and all, behind a pen head on its first series. `ax-bars` raises its bins from the left, and `ax-heat` lands its columns one after another at their final values, each with a hairline on its left edge while it lands. A view with an entry sequence of its own sets `arrive = "own"` and listens for `assemble` on the stage, whose `detail.at(node)` gives the time the contents of the node's panel start. Interp plays its prompt sequence from then, and RE starts its CFG ignition then. A pointer press, key or wheel ends the assembly on its final state, through `endAssembly()`. It does not run under reduced motion or with live data off, since live off asks for the still document.
+
+**Heartbeat** (`beat`). While live data is on, a short dash at 70% ink runs along the foot of the header band of each titled top-level panel. It leaves the code chip once every 8 s, each panel at its own phase, steps 32 px on each tick of the data clock, and goes out of sight before it would pass the panel's right edge. The chip inverts for the first two ticks. While the panel holds content in the alert state, the dash is red. `heartbeat()` in `motion.ts` writes one transform per moving dash per tick, so the heartbeat adds no frames of its own. It is the only motion that keeps running at rest, and it stops under reduced motion and with live data off.
+
+**Tab transition** (`swap`). `swap(stage, parts, change)` runs a tab switch as a view transition. The new stage stands at full strength from its first frame and assembles, while the old one fades out in 60 ms, before the first frames trace. With tab entry off, the two crossfade over 300 ms. The header, tab bar and status line stay live, so the tab indicator glides across meanwhile. While the new app loads, the old one stays on screen, and only a load longer than 150 ms shows LOADING. With reduced motion or without view transitions, the switch cuts.
+
 ### Layout changes
 
 `morph(scope, change)` runs `change`, a DOM update moving or resizing panels, inside a view transition. Before the update, it gives each top-level panel under `scope` a view transition name. The browser then snapshots each panel separately and moves its group from the old box to the new one.
@@ -267,7 +283,13 @@ Every canvas is an image to screen readers. The toolkit plots label it with a su
 
 The table, overview track, strip, timeline, network view and findings list take keyboard focus. Arrow keys move the selection, window or playhead, as each entry in COMPONENTS.md describes. A focus ring in the accent ink appears on keyboard focus only.
 
-With reduced motion, the view transitions, alert loops, rolling digits, segment fills, canvas tweens, text decodes, table row moves, log and findings entrances, finding diagram draw-ins, linked-view ripples, panel dimming, hover chains and the slow turn of the 3D views all stop. Data still updates.
+With reduced motion, data still updates, and all of this motion stops:
+- the tab-entry assembly, the heartbeat and the view transitions
+- alert loops, rolling digits, segment fills and canvas tweens
+- text decodes, table row moves, and log and findings entrances
+- finding diagram draw-ins
+- linked-view ripples, panel dimming and hover chains
+- the slow turn of the 3D views
 
 Contrast ratios of each ink on the panel ground, against the WCAG thresholds of 4.5 for body text and 3 for large text and marks:
 

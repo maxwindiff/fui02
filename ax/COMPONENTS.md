@@ -28,6 +28,8 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 - `flush`: no body padding, for tables and timelines
 - `foldable`: a fold control that collapses the panel to its header
 - Children with `slot="head"` go into the header after the title, and children with `slot="meta"` go to its right end.
+- A titled top-level band panel carries a heartbeat dash along the foot of its header band while live data and the heartbeat setting are on.
+- `titleParts` (property): the title's name and sub elements with their text, which the tab-entry assembly decodes.
 
 **`ax-rule`** is a section rule with a label. `code` sets the index code and `meta` the text at the right end.
 

@@ -398,6 +398,8 @@ function fitText(g: CanvasRenderingContext2D, text: string, w: number) {
 }
 
 export class CfgView extends AxCanvas {
+  /** The ignition wave is the graph's part of the tab-entry assembly. */
+  protected arrive = "own" as const;
   private nodes: Node[] = [];
   private edges: Edge[] = [];
   private laid = "";
@@ -561,12 +563,20 @@ export class CfgView extends AxCanvas {
       if (e.kind === "back") e.b.blink = Math.max(e.b.blink, e.t + e.d);
     }
     this.span = Math.max(...this.nodes.map((n) => n.t + Math.max(FLASH, SETTLE)), ...this.edges.map((e) => e.t + e.d), ...this.nodes.map((n) => n.blink + 160));
-    this.lit0 = reducedMotion.matches ? -Infinity : performance.now();
-    if (!reducedMotion.matches) redrawFor(this, this.span * dur() + 32);
+    // in a tab-entry assembly, the wave starts when the graph's panel reveals its contents
+    const now = performance.now(), at = Math.max(now, this.arriveAt ?? now);
+    this.lit0 = reducedMotion.matches ? -Infinity : at;
+    if (!reducedMotion.matches) redrawFor(this, at - now + this.span * dur() + 32);
     this.ripple.clear();
     this.selId = this.hovId = -1;
     this.laid = f.name;
     this.centerOn(true);
+  }
+
+  /** An input that ends the assembly also ends the ignition, so the graph lands lit. */
+  arrived() {
+    super.arrived();
+    this.lit0 = -Infinity;
   }
 
   /** Pans to the block holding the selected instruction. With `animate`, the pan eases there over a few frames. */

@@ -1,4 +1,6 @@
-import { AxCanvas, el, reducedMotion } from "./core";
+import { AxCanvas, DIALECTS, el, reducedMotion, storeOf } from "./core";
+import type { AxPanel } from "./frame";
+import { decode, settle } from "./motion";
 
 /*
  * Layout motion. A layout change (zoom, dock, fold, a drawer opening) runs inside `morph()`, which animates each
@@ -170,4 +172,144 @@ export class Zoom {
       q.style.top = `${y0 + y - r.top}px`;
     }
   }
+}
+
+/*
+ * Tab-entry assembly. The panels start row by row in reading order, ROW_GAP ms apart, and COL_GAP ms apart within a
+ * row. The times are in ms at the snap dialect, counted from each panel's start:
+ *   0 to 180      the frame's top edge traces from the code corner, then its sides, and the header band wipes open
+ *                 from the same corner, lit at first and settling to its ink, before the code chip blinks
+ *   60 to 240     the title decodes through block glyphs
+ *   80 to 460     the canvases reveal, the first table rows slide in, and the other contents switch on
+ * Canvases reveal through `AxCanvas.arriveAt`: by default a wipe from the left, while plots such as `ax-line` and
+ * `ax-heat` draw their own reveal. An app whose views have an entry sequence of their own listens for `assemble` on
+ * the stage and starts it at `detail.at(node)`, the time the contents of the panel holding `node` start.
+ */
+const ROW_GAP = 60, COL_GAP = 20, TITLE = 60, BODY = 80, REVEAL = 380, ROWS = 6;
+
+let running: { stage: HTMLElement; stop: (cut: boolean) => void } | null = null;
+
+/** Ends a running assembly. With `cut`, everything lands on its final state at once. */
+export function endAssembly(cut = true) {
+  running?.stop(cut);
+}
+
+/** Marks the elements under `node` that switch on as a whole, down to the views that reveal in their own way. */
+function plain(node: Element, out: HTMLElement[]) {
+  for (const c of Array.from(node.children) as HTMLElement[]) {
+    if (c.matches(".ax-canvas, ax-table, ax-panel, [data-arrive]")) continue;
+    if (c.querySelector(".ax-canvas, ax-table, ax-panel, [data-arrive]")) plain(c, out);
+    else out.push(c);
+  }
+}
+
+/** Each panel's start in ms, row by row from the top and left to right within a row. */
+function starts(panels: HTMLElement[]) {
+  const box = new Map(panels.map((p) => [p, p.getBoundingClientRect()]));
+  const sorted = [...panels].sort((a, b) => box.get(a)!.top - box.get(b)!.top);
+  const rows: HTMLElement[][] = [];
+  for (const p of sorted) {
+    const row = rows[rows.length - 1];
+    if (row && box.get(p)!.top - box.get(row[0])!.top < 24) row.push(p);
+    else rows.push([p]);
+  }
+  const at = new Map<HTMLElement, number>();
+  rows.forEach((row, r) => row.sort((a, b) => box.get(a)!.left - box.get(b)!.left).forEach((p, c) => at.set(p, r * ROW_GAP + c * COL_GAP)));
+  return at;
+}
+
+/**
+ * Plays the tab-entry assembly on the panels under `stage`, as the comment above lays out. It skips under reduced
+ * motion, with live data off, and with the arrive setting off. A pointer press, key or wheel ends it on its final state.
+ */
+export function assemble(stage: HTMLElement) {
+  endAssembly();
+  const s = storeOf(stage).s;
+  if (!s.arrive || !s.live || reducedMotion.matches) return;
+  const k = DIALECTS[s.dialect].dur;
+  const t0 = performance.now();
+  const panels = Array.from(stage.querySelectorAll<AxPanel>("ax-panel")).filter((p) => !p.parentElement?.closest("ax-panel") && p.getClientRects().length);
+  const at = starts(panels);
+  const titles: HTMLElement[] = [];
+  const marked: HTMLElement[] = [];
+  const views: AxCanvas[] = [];
+  for (const p of panels) {
+    const d = at.get(p)!;
+    p.style.setProperty("--ax-d0", `${d}ms`);
+    for (const q of [p, ...p.querySelectorAll<AxPanel>("ax-panel")])
+      for (const [node, text] of q.titleParts ?? []) {
+        decode(node, text, undefined, { delay: TITLE + d, arrive: true, noise: "=-/\\" });
+        titles.push(node);
+      }
+    for (const c of p.querySelectorAll<AxCanvas>(".ax-canvas")) {
+      c.arriveAt = t0 + (BODY + d) * k;
+      c.invalidate();
+      views.push(c);
+    }
+    for (const t of p.querySelectorAll("ax-table"))
+      t.querySelectorAll<HTMLElement>("tbody tr").forEach((r, j) => j < ROWS && (r.style.setProperty("--ax-ar", String(j)), marked.push(r)));
+    const body = p.querySelector(":scope > .ax-panel__body");
+    const flat: HTMLElement[] = [];
+    if (body) plain(body, flat);
+    for (const n of flat) n.classList.add("ax-asm-in");
+    marked.push(...flat, p);
+  }
+  stage.classList.remove("ax-assemble");
+  void stage.offsetWidth;
+  stage.classList.add("ax-assemble");
+  const bodyAt = (node: Element) => {
+    const p = panels.find((q) => q.contains(node));
+    return t0 + (BODY + (p ? at.get(p)! : 0)) * k;
+  };
+  stage.dispatchEvent(new CustomEvent("assemble", { detail: { t0, at: bodyAt } }));
+
+  const ac = new AbortController();
+  const end = (BODY + REVEAL + Math.max(0, ...at.values())) * k;
+  const timer = setTimeout(() => endAssembly(false), end + 40);
+  const me = {
+    stage,
+    stop(cut: boolean) {
+      if (running !== me) return;
+      running = null;
+      ac.abort();
+      clearTimeout(timer);
+      stage.classList.remove("ax-assemble");
+      for (const n of marked) n.classList.remove("ax-asm-in"), n.style.removeProperty("--ax-ar"), n.style.removeProperty("--ax-d0");
+      if (!cut) return;
+      for (const n of titles) settle(n);
+      for (const c of views) c.arrived();
+    },
+  };
+  running = me;
+  for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, () => endAssembly(), { capture: true, passive: true, signal: ac.signal });
+}
+
+let swapping = 0;
+
+/**
+ * Runs `change`, which replaces what `stage` shows, as a tab transition. The outgoing view fades out while the
+ * incoming one fades in. When `change` starts an assembly, the incoming view stands at full strength at once and
+ * assembles over the fading old one. The chrome around the stage stays live, so a tab bar's indicator glides across
+ * meanwhile. `parts` are further regions that change with the
+ * stage, such as a status line, and they crossfade. Without view transitions, under reduced motion or with the swap
+ * setting off, the change cuts.
+ */
+export async function swap(stage: HTMLElement, parts: HTMLElement | HTMLElement[], change: () => void) {
+  const start = (document as unknown as { startViewTransition?: StartViewTransition }).startViewTransition;
+  if (!start || reducedMotion.matches || !storeOf(stage).s.swap || !stage.childElementCount) return change();
+  const my = ++swapping;
+  const named = [stage, ...[parts].flat()];
+  named.forEach((n, i) => n.style.setProperty("view-transition-name", i ? `ax-swap-part${i}` : "ax-swap"));
+  const root = document.documentElement;
+  const t = start.call(document, async () => {
+    change();
+    AxCanvas.flushAll();
+    root.classList.toggle("ax-swap-asm", running?.stage === stage);
+  });
+  try {
+    await t.finished;
+  } catch {}
+  if (my !== swapping) return;
+  for (const n of named) n.style.removeProperty("view-transition-name");
+  root.classList.remove("ax-swap-asm");
 }
