@@ -242,7 +242,7 @@ export class SimScene extends AxView3D {
     this.dist = 4.5;
     this.zoom = 1.05;
     this.setAttribute("still", "");
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
       if (!this.isConnected || !sim.trucks.length) return null;
       let w: V | null = null;
@@ -702,7 +702,7 @@ export class SimTime extends AxCanvas {
   private L = 70;
 
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
       if (!this.isConnected || !sim.trucks.length) return null;
       const rc = this.cv.getBoundingClientRect();
@@ -844,7 +844,7 @@ export class SimTime extends AxCanvas {
 
 export class SimJoints extends AxCanvas {
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
       if (!this.isConnected || !sim.trucks.length || !id.startsWith("bar:")) return null;
       const [ep, j, f] = id.slice(4).split(":").map(Number);
@@ -1156,7 +1156,7 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
     sim.speed = sim.speed === 4 ? 8 : sim.speed === 8 ? 1 : sim.speed === 1 ? 2 : 4;
     paintTr();
   });
-  document.addEventListener("sm-frame", paintTr);
+  document.addEventListener("sm-frame", paintTr, { signal: hub.signal });
 
   const cols: Column[] = [
     { key: "id", label: "Truck", type: "id" },
@@ -1197,7 +1197,7 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
       const p = E().passes[Number(pm[2])];
       if (p) (seek((p.t0 + p.cycle * 0.35) / d.dt), (sim.playing = false), refresh());
     }
-  });
+  }, { signal: hub.signal });
   hub.anchor((id) => {
     if (!id.startsWith("ep:")) return null;
     const i = Number(id.slice(3));
@@ -1213,7 +1213,7 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
     trEl.classList.toggle("is-lit", hub.isLit(`ep:${i}`) || i === sim.ep);
     markRow(trEl, `ep:${i}`);
   };
-  hub.addEventListener("change", () => table.redecorate());
+  hub.addEventListener("change", () => table.redecorate(), { signal: hub.signal });
   const first = sim.trucks.findIndex((t) => t.passes.some((p) => p.hard > 0.3));
   sim.ep = Math.max(0, first);
   seek(Math.round(sim.trucks[sim.ep].arrive / d.dt));

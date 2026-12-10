@@ -59,7 +59,7 @@ export class LensGrid extends AxCanvas {
   }
 
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
       if (!ip.d || !this.isConnected) return null;
       const { left, top, cw, ch, T } = this.geom();
@@ -174,7 +174,7 @@ export class HeadThumbs extends AxCanvas {
   }
 
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
       if (!ip.d || !this.isConnected || !id.startsWith("head:")) return null;
       const [l, h] = id.slice(5).split(":").map(Number);
@@ -248,7 +248,7 @@ export class HeadThumbs extends AxCanvas {
 
 export class PatternView extends AxCanvas {
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     this.cv.addEventListener("pointermove", () => {
       const q = this.rowAt();
       if (q !== ip.query) (ip.query = q), this.invalidate();
@@ -337,7 +337,7 @@ export class HeadGrid extends AxCanvas {
   }
 
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
       if (!ip.d || !this.isConnected || !id.startsWith("head:")) return null;
       const [l, h] = id.slice(5).split(":").map(Number);
@@ -402,7 +402,7 @@ export class HeadScatter extends AxCanvas {
   }
 
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
       if (!ip.d || !this.isConnected || !id.startsWith("head:")) return null;
       const [l, h] = id.slice(5).split(":").map(Number);
@@ -670,7 +670,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   });
   hub.addEventListener("change", () => {
     for (const c of toks.querySelectorAll<HTMLElement>(".ip-tok")) c.classList.toggle("is-lit", hub.isLit(`tok:${c.dataset.i}`));
-  });
+  }, { signal: hub.signal });
 
   const run = () => {
     hub.resetFindings();

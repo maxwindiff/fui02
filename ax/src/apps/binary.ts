@@ -38,9 +38,9 @@ export class Listing extends AxCanvas {
 
   protected setup() {
     this.tabIndex = 0;
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     this.addEventListener("reveal", () => this.scrollToSel());
-    hub.addEventListener("focus", (e) => {
+    this.listen(hub, "focus", (e) => {
       const id = (e as CustomEvent<string>).detail;
       if (id.startsWith("ins:")) select(Number(id.slice(4)));
       if (id.startsWith("fn:")) {
@@ -197,7 +197,7 @@ export class CfgView extends AxCanvas {
   private glide = 0;
 
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     this.addEventListener("reveal", () => this.laid === bin.fn && this.centerOn(false, true));
     hub.anchor((id) => {
       if (!this.isConnected || !id.startsWith("ins:")) return null;
@@ -418,7 +418,7 @@ export class CfgView extends AxCanvas {
 
 export class HexView extends AxCanvas {
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
       if (!this.isConnected || !id.startsWith("str:")) return null;
       const a = Number(id.slice(4));
@@ -812,8 +812,8 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
       const c = src.getBoundingClientRect(), b = r.getBoundingClientRect();
       if (b.top < c.top || b.bottom > c.bottom) src.scrollTop += b.top - c.top - c.height / 3;
     }
-  });
-  hub.addEventListener("change", sync);
+  }, { signal: hub.signal });
+  hub.addEventListener("change", sync, { signal: hub.signal });
   hub.anchor((id) => {
     if (id.startsWith("fn:") || id.startsWith("str:") || id.startsWith("ref:")) {
       const r = stage.querySelector<HTMLElement>(`.re-row[data-id="${id}"]`);

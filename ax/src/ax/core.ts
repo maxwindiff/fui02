@@ -530,17 +530,42 @@ export type ListenOpts = boolean | AddEventListenerOptions;
 
 export abstract class AxElement extends HTMLElement {
   private ready = false;
+  private holds: (() => () => void)[] = [];
+  private drops: (() => void)[] = [];
+  private attached = false;
 
   connectedCallback() {
     if (!this.ready) {
       this.ready = true;
       this.init();
     }
+    this.attached = true;
+    this.drops = this.holds.map((h) => h());
     this.connected();
   }
 
   disconnectedCallback() {
+    this.attached = false;
+    for (const d of this.drops) d();
+    this.drops = [];
     this.disconnected();
+  }
+
+  /**
+   * Runs `hold` each time the element enters the document, and the function it returns each time the element
+   * leaves. Subscriptions to long-lived objects go through it, so a removed element can be collected.
+   */
+  protected whileConnected(hold: () => () => void) {
+    this.holds.push(hold);
+    if (this.attached) this.drops.push(hold());
+  }
+
+  /** Listens for `type` on `target` while the element is in the document. */
+  protected listen(target: EventTarget, type: string, fn: (e: Event) => void) {
+    this.whileConnected(() => {
+      target.addEventListener(type, fn);
+      return () => target.removeEventListener(type, fn);
+    });
   }
 
   protected abstract init(): void;
@@ -663,11 +688,22 @@ export abstract class AxCanvas extends AxElement {
     this.prepend(this.cv);
     this.g = this.cv.getContext("2d")!;
     halftone(this.g, () => this.dpr);
-    new ResizeObserver(() => this.resize()).observe(this);
-    new IntersectionObserver((es) => {
+    const ro = new ResizeObserver(() => this.resize());
+    const io = new IntersectionObserver((es) => {
       this.visible = es[es.length - 1].isIntersecting;
       if (this.visible) this.invalidate();
-    }).observe(this);
+    });
+    this.whileConnected(() => {
+      AxCanvas.all.add(this);
+      ro.observe(this);
+      io.observe(this);
+      return () => {
+        AxCanvas.all.delete(this);
+        this.hover = null;
+        ro.disconnect();
+        io.disconnect();
+      };
+    });
     this.cv.addEventListener("pointermove", (e) => {
       const r = this.cv.getBoundingClientRect();
       this.hover = { x: e.clientX - r.left, y: e.clientY - r.top };
@@ -677,7 +713,6 @@ export abstract class AxCanvas extends AxElement {
       this.hover = null;
       this.invalidate();
     });
-    AxCanvas.all.add(this);
     this.setup();
   }
 

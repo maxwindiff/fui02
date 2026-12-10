@@ -148,8 +148,8 @@ re-list, re-cfg { outline: none; }
 .re-row__n { font: 500 var(--ax-t3) var(--ax-m); color: var(--ax-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .re-row__n.is-str { color: var(--ax-s3); }
 .re-row__m { font: 500 var(--ax-t5) var(--ax-m); color: var(--ax-t45); white-space: nowrap; }
-.re-src { overflow: auto; flex: 1; min-height: 0; font: 400 var(--ax-t4) / 1.45 var(--ax-m); scrollbar-width: thin; scrollbar-color: var(--ax-line) transparent; }
-.re-src__l { display: grid; grid-template-columns: 28px minmax(0, 1fr); cursor: pointer; }
+.re-src { display: grid; grid-template-columns: minmax(max-content, 1fr); align-content: start; overflow: auto; flex: 1; min-height: 0; font: 400 var(--ax-t4) / 1.45 var(--ax-m); scrollbar-width: thin; scrollbar-color: var(--ax-line) transparent; }
+.re-src__l { display: grid; grid-template-columns: 28px max-content; cursor: pointer; }
 .re-src__n { color: var(--ax-t22); text-align: right; padding-right: 8px; }
 .re-src__t { color: var(--ax-t70); white-space: pre; }
 .re-src__l.is-lit { background: var(--ax-t08); }

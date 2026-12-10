@@ -64,9 +64,9 @@ export class TrainLoss extends AxCanvas {
   private lastHover: string | null = null;
 
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => this.anchorOf(id));
-    onData((dt) => {
+    this.whileConnected(() => onData((dt) => {
       if (this.hover) {
         const k = `${Math.round(this.hover.x)}:${Math.round(this.hover.y)}`;
         if (k === this.lastHover) this.dwell += dt;
@@ -75,7 +75,7 @@ export class TrainLoss extends AxCanvas {
         if (want && !this.loupeAt) (this.loupeAt = { ...this.hover, t: 0 }), this.invalidate();
         if (!want && this.loupeAt && this.dwell === 0) (this.loupeAt = null), this.invalidate();
       } else if (this.loupeAt) (this.loupeAt = null), this.invalidate();
-    });
+    }));
     this.cv.addEventListener("pointermove", () => {
       const s = this.stepAt(this.hover!.x);
       hub.setHover(s == null ? null : `step:${s}`);
@@ -423,7 +423,7 @@ export class RankHeat extends AxCanvas {
   private pad = { l: 40, r: 8, t: 4, b: 14 };
 
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => this.anchorOf(id));
     this.cv.addEventListener("pointermove", () => {
       const c = this.cellAt(this.hover!);
@@ -582,7 +582,7 @@ function median(a: number[]) {
 
 export class PhaseBars extends AxCanvas {
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => this.anchorOf(id));
     this.cv.addEventListener("pointermove", () => {
       const h = this.hit();
@@ -730,7 +730,7 @@ export class LayerHeat extends AxCanvas {
   private pad = { l: 58, r: 8, t: 4, b: 14 };
 
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => this.anchorOf(id));
     this.cv.addEventListener("pointermove", () => {
       const r = this.rowAt(this.hover!.y);
@@ -816,7 +816,7 @@ export class LayerHeat extends AxCanvas {
 
 export class HeadEntropy extends AxCanvas {
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     this.cv.addEventListener("pointermove", () => {
       const h = this.cellAt();
       hub.setHover(h ? `head:${h[0]}:${h[1]}` : null);
@@ -1292,7 +1292,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   });
   hub.addEventListener("change", () => {
     for (const row of samples.querySelectorAll<HTMLElement>(".sample")) row.classList.toggle("is-lit", hub.isLit(row.dataset.id!));
-  });
+  }, { signal: hub.signal });
 
   // the cursor advances every frame so the plots grow smoothly. Readouts and the slower plots follow on the data clock.
   let acc = 0, moved = false;

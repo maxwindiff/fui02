@@ -20,7 +20,7 @@ export class AxLinks extends AxElement {
   protected init() {
     this.root = svg("svg", { class: "links__svg" });
     this.append(this.root);
-    hub.addEventListener("change", () => this.draw());
+    this.listen(hub, "change", () => this.draw());
   }
 
   protected connected() {

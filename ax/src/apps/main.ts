@@ -64,6 +64,7 @@ async function open(name: string) {
   analyzer = undefined;
   hub.resetFindings();
   hub.resetAnchors();
+  hub.endViews();
   dropCard();
   hub.clear();
   stage.replaceChildren(el("div", "t5", "LOADING"));

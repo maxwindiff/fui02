@@ -166,8 +166,8 @@ export class TraceView extends AxCanvas {
 
   protected setup() {
     this.tabIndex = 0;
-    hub.addEventListener("change", () => this.invalidate());
-    hub.addEventListener("focus", (e) => this.revealId((e as CustomEvent<string>).detail));
+    this.listen(hub, "change", () => this.invalidate());
+    this.listen(hub, "focus", (e) => this.revealId((e as CustomEvent<string>).detail));
     hub.anchor((id) => this.anchorOf(id));
     this.cv.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -609,7 +609,7 @@ export class TraceOverview extends AxCanvas {
    * A click outside the window centers it there.
    */
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     let v0: [number, number] = [0, 0];
     rangeDrag(this.cv, {
       at: (e) => e.offsetX,
@@ -725,7 +725,7 @@ export class Roofline extends AxCanvas {
   private pad = { l: 34, r: 10, t: 10, b: 18 };
 
   protected setup() {
-    hub.addEventListener("change", () => this.invalidate());
+    this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
       if (!id.startsWith("roof:") || !this.isConnected) return null;
       const p = this.pts.find((x) => `roof:${x.name}:${x.shape}` === id);
@@ -1117,7 +1117,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
     markRow(tr, id);
   };
   table.redecorate();
-  hub.addEventListener("change", () => table.redecorate());
+  hub.addEventListener("change", () => table.redecorate(), { signal: hub.signal });
 
   const detail = stage.querySelector("#pf-detail")!;
   const showDetail = () => {
@@ -1188,7 +1188,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
     const [r, ti, i] = id.slice(6).split(":").map(Number);
     perf.sel = { r, t: ti, i };
     showDetail();
-  });
+  }, { signal: hub.signal });
   showDetail();
   const first = t.ranks[0].threads[0].slices.findIndex((s) => t.names[s[3]] === "forward");
   const f = slice(0, 0, first);

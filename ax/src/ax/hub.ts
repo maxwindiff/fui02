@@ -129,6 +129,26 @@ class Hub extends EventTarget {
   }
 
   /** Drops every anchor, for when the views that registered them are replaced. */
+  private views = new AbortController();
+
+  /**
+   * A signal that aborts on the next `endViews()`. Code that builds a set of views passes it to the listeners it adds
+   * to the hub or the document, so they go away with those views.
+   */
+  get signal() {
+    return this.views.signal;
+  }
+
+  /**
+   * Removes the listeners added with `signal` and drops the hovered record, for when the views are replaced. A
+   * removed view gets no pointerleave, so its hover would otherwise outlive it.
+   */
+  endViews() {
+    this.views.abort();
+    this.views = new AbortController();
+    this.setHover(null);
+  }
+
   resetAnchors() {
     this.anchors.clear();
   }

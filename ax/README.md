@@ -56,7 +56,10 @@ An app view is an element or a panel of elements fed from script. Components tak
 
 [COMPONENTS.md](COMPONENTS.md) lists each element's attributes, properties and events.
 
-To link views, register records with the `hub` from `src/ax/hub.ts`. A view calls `hub.select()` and `hub.setHover()` with record ids such as `rank:3`, redraws on the hub's `change` event, and registers an anchor with `hub.anchor()` so `ax-links` can draw leaders to its records. Findings from an `Analyzer` go to the hub too, and `markRow()`, `cornerMark()` and `noteTag()` mark the records they cite.
+To link views, register records with the `hub` from `src/ax/hub.ts`. A view calls `hub.select()` and `hub.setHover()` with record ids such as `rank:3`, redraws on the hub's `change` event, and registers an anchor with `hub.anchor()` so `ax-links` can draw leaders to its records. The hub outlives the views, so their listeners have to come off when the views go:
+
+- Inside an element, `this.listen(hub, "change", fn)` adds the listener while the element is in the document, and `this.whileConnected()` does the same for any subscription with an undo function, such as `onData()`.
+- Code that builds a set of views passes `{ signal: hub.signal }` to `addEventListener`. The app calls `hub.endViews()` before it replaces the views, which removes those listeners and the hovered record. Findings from an `Analyzer` go to the hub too, and `markRow()`, `cornerMark()` and `noteTag()` mark the records they cite.
 
 A custom canvas view extends `AxCanvas` and implements `draw(th)`. The base class sizes the backing store, tracks the pointer in `this.hover` and redraws only after `invalidate()`. `describe()` returns the text a screen reader announces for the canvas. The scale module holds the pieces most plots need:
 
