@@ -148,6 +148,8 @@ Glow is a second, wider stroke under a plotted line. `AxCanvas.line()` strokes t
 
 Plots draw on canvas through `AxCanvas`. Each plot has a dirty flag, and the shared ticker redraws only flagged plots, once per frame. A plot is flagged when a sample arrives, the pointer moves over it, it resizes, or a setting changes. Otherwise it stays idle. Backing stores run at the device pixel ratio, capped at 2.
 
+A view animates a data change through `tween(key, ms)`, `progress(key)` and `eased(key)` on `AxCanvas`. `tween()` starts a transition and keeps the canvas redrawing until it ends, and `draw()` reads its progress and draws the state in between. On a restart, the view takes the state it drew last as the new starting point, so a new sample retargets a running transition instead of queuing behind it. The duration scales with the dialect, `ease()` from `core.ts` applies the dialect's easing in script, and reduced motion, updates off and an offscreen canvas skip the transition. The line plot slides by a sample per push, the histogram moves its bins, and the heat map slides its field and lifts its new column, then steps it down to its values.
+
 A view with a large static part and a small moving part, such as a timeline under a playhead, draws the static part through `layer(name, key, paint)`. The layer is an offscreen canvas inside the element, so its text picks up the same CSS as the visible canvas, such as tabular figures. It repaints only when its key, the size or the theme changes, and each frame copies it with one `drawImage()` before drawing the moving part on top. The Sim timeline and joint plots use it for their traces.
 
 The 3D views (`ax-terrain`, `ax-globe`, `ax-schematic`, `ax-network` and the Sim scene) project points with Canvas 2D instead of WebGL. Drag orbits the camera and the wheel zooms. While live data is on, a view turns slowly and redraws at up to 30 Hz. With live data off it redraws only on interaction.
@@ -179,7 +181,14 @@ The dialect setting (snap, stepped, glide) sets `--ax-mdur` and `--ax-mease`, th
 - roll: the digit drops into place with a short CSS animation.
 - off: the digit changes in place.
 
-Segment bars light new cells one after another at 28ms per cell, white first, then settle to their tone (`ax-seg-in`). Changed matrix cells get an outline, stepped down through the same `data-age` mechanism. A table cell changed through `update()` gets a green or red tint that fades over nine data ticks, through the same `data-age` mechanism, so a streaming table repaints at the data rate instead of on every display frame.
+Segment bars and table seg cells light new cells one after another at 28ms per cell, white first, then settle to their tone (`ax-seg-in`). Changed matrix cells get an outline, stepped down through the same `data-age` mechanism. A table number changed through `update()` gets the digit tail, and a changed delta cell shows its arrow and its direction's color for nine data ticks, through the same `data-age` mechanism, so a streaming table repaints at the data rate instead of on every display frame.
+
+Two more helpers in `motion.ts` write text:
+
+- `countTo(node, value, format)` counts a number to its new value over 400 ms when it jumps by more than 5%, since a digit tail cannot show a jump that large. Smaller changes go through `setNum()`.
+- `decode(node, text, scramble?)` resolves a short value or code from the left through random glyphs, each drawn from the alphabet of the character it replaces, in six 40 ms steps. Only the characters in `scramble` change, so a status code can keep its letter. The node holds the width of the final text meanwhile.
+
+Both run from one ticker subscription, which ends with the last job, and both write the final text at once under reduced motion or with updates off. A table status change uses `decode()` together with a pip blink and a status-colored rail down the row's left edge, which fades out on the data clock. Sorting and filtering a table move the rows in view from their old places with FLIP transforms, and a row that passes others dims to a ghost on leaving and comes back up on arriving, so crossing text never stacks at full strength.
 
 Replays advance their position every frame, including fractions of a step, so plots grow and rescale continuously. Readouts follow on the data clock.
 
@@ -231,7 +240,7 @@ Every canvas is an image to screen readers. The toolkit plots label it with a su
 
 The table, overview track, strip, timeline, network view and findings list take keyboard focus. Arrow keys move the selection, window or playhead, as each entry in COMPONENTS.md describes. A focus ring in the accent ink appears on keyboard focus only.
 
-With reduced motion, the view transitions, alert loops, rolling digits, segment fills, log and findings entrances and the slow turn of the 3D views all stop. Data still updates.
+With reduced motion, the view transitions, alert loops, rolling digits, segment fills, canvas tweens, text decodes, table row moves, log and findings entrances and the slow turn of the 3D views all stop. Data still updates.
 
 Contrast ratios of each ink on the panel ground, against the WCAG thresholds of 4.5 for body text and 3 for large text and marks:
 

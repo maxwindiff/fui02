@@ -100,11 +100,10 @@ function makeRows(n: number, seed: number): Row[] {
 const COLS_TB: Column[] = [
   { key: "id", label: "Id", type: "id" },
   { key: "name", label: "Series", type: "text" },
-  { key: "region", label: "Region", type: "text" },
-  { key: "rows", label: "Rows", type: "num", jitter: 0.002 },
-  { key: "lat", label: "Latency", type: "num", decimals: 1, unit: "ms", jitter: 0.05 },
+  { key: "rows", label: "Rows", type: "num", bar: true, jitter: 0.002 },
+  { key: "lat", label: "Latency", type: "num", decimals: 1, unit: "ms", bar: true, jitter: 0.05 },
   { key: "delta", label: "Δ%", type: "delta" },
-  { key: "load", label: "Load", type: "seg", warn: 0.7, alert: 0.9, jitter: 0.05 },
+  { key: "load", label: "Load", type: "seg", alert: 0.9, jitter: 0.05 },
   { key: "trend", label: "Trend 24h", type: "spark" },
   { key: "status", label: "Code", type: "status" },
 ];
@@ -131,6 +130,7 @@ const WIRE: Record<string, ($: Q, root: HTMLElement) => (() => void) | void> = {
   data: ($, root) => {
     const tb = $<AxTable>("#tb");
     tb.columns = COLS_TB;
+    tb.groupBy = { key: "region", noun: "series", stat: { label: "Med lat", key: "lat", of: "median" } };
     tb.rows = makeRows(160, 17);
     tb.sortBy("load", false);
     wireFilter(tb, $<AxSearch>("#tb-search"), $<AxSegment>("#tb-status"));
