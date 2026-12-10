@@ -50,7 +50,7 @@ function changed() {
 /* motion ------------------------------------------------------------------------------------------------------- */
 
 const dur = () => DIALECTS[store.s.dialect].dur;
-const clamp = (u: number) => (u < 0 ? 0 : u > 1 ? 1 : u);
+const clamp = (u: number, lo = 0, hi = 1) => (u < lo ? lo : u > hi ? hi : u);
 /** Progress `u` in five steps under the stepped dialect. */
 const steps = (u: number) => (store.s.dialect === "stepped" ? Math.ceil(u * 5) / 5 : u);
 const out2 = (u: number) => 1 - (1 - u) ** 2;
@@ -102,17 +102,17 @@ function brackets(g: CanvasRenderingContext2D, x: number, y: number, w: number, 
  * from the switch:
  *   1. The prompt's segment chip flashes, and tokens type into I1 from the left, one every `tokStep()`. Pattern rows
  *      and lens column heads appear with their tokens.
- *   2. From 60 ms the logit-lens columns ink in from the left, each from L0 down to L11, `ROW` ms per layer.
+ *   2. From 30 ms the logit-lens columns ink in from the left, each from L0 down to L11, `ROW` ms per layer.
  *   3. The answer-rank trace draws down the layers just behind the ink of the last column.
  *   4. When the trace reaches the layer where the answer turns top-1, brackets close on that cell, hold and fade.
- * The whole sequence ends by about 1.2 s. The stepped dialect shortens it, and glide keeps the snap length. A click or
- * key ends it at once.
+ * The whole sequence ends by about 600 ms. The stepped dialect shortens it, and glide keeps the snap length. A click
+ * or key ends it at once.
  */
-const ROW = 22, LOCK = 560;
-const tokStep = (T: number) => Math.min(24, 280 / T);
-const colStart = (t: number, T: number) => 60 + t * Math.min(16, 300 / T);
+const ROW = 12, LOCK = 240;
+const tokStep = (T: number) => Math.min(12, 150 / T);
+const colStart = (t: number, T: number) => 30 + t * Math.min(8, 150 / T);
 /** When the answer-rank trace reaches layer `l`. */
-const rankAt = (l: number, T: number) => colStart(T - 1, T) + l * ROW + 40;
+const rankAt = (l: number, T: number) => colStart(T - 1, T) + l * ROW + 20;
 const first1 = () => P().answer_rank.findIndex((r) => r === 0);
 let seq: { t0: number; k: number; end: number; stop: () => void } | null = null;
 
@@ -161,8 +161,8 @@ function endSeq() {
 /* hover card --------------------------------------------------------------------------------------------------- */
 
 /*
- * Hovering a token runs a chain: the token brightens at once, a leader draws out of it after 80 ms, and a card with
- * the token's top five lens entries fades in at 200 ms. The delays are CSS animation delays under `.is-in`. Moving to
+ * Hovering a token runs a chain: the token brightens at once, a leader draws out of it after 30 ms, and a card with
+ * the token's top five lens entries fades in at 80 ms. The delays are CSS animation delays under `.is-in`. Moving to
  * another token while the card shows moves the card and the leader without replaying them. Leaving takes both down
  * after a short grace, so a sweep along a row of chips plays the chain once.
  */
@@ -248,7 +248,7 @@ export class LensGrid extends AxCanvas {
   protected arrive = "own" as const;
   private cell: [number, number] | null = null;
   /** The cursor glides from `from` to `ip.layer` over `ms`, starting at `t0`. */
-  private cur = { from: 11, t0: -Infinity, ms: 160 };
+  private cur = { from: 11, t0: -Infinity, ms: 100 };
   private mlpAt = -Infinity;
 
   private geom() {
@@ -261,8 +261,9 @@ export class LensGrid extends AxCanvas {
     const widths = p.tokens.map((t) => this.g.measureText(show(t)).width);
     const slant = Math.max(...widths) > cw - 3;
     const top = slant ? Math.round(10 + Math.min(40, Math.max(...widths) * 0.71)) : 18;
-    const rh = 3, rTop = this.h - 4 - 13 * rh;
-    return { L, T, left, top, cw, ch: (rTop - 10 - top) / L, right, slant, widths, rh, rTop };
+    const R = p.resid.length;
+    const rh = Math.max(3, Math.min(5, Math.round(this.h / 80))), rTop = this.h - 4 - R * rh;
+    return { L, T, left, top, cw, ch: (rTop - 10 - top) / L, right, slant, widths, R, rh, rTop };
   }
 
   /** The cursor's layer at `now`, fractional while it glides. */
@@ -275,7 +276,7 @@ export class LensGrid extends AxCanvas {
     if (l === ip.layer) return;
     const now = performance.now();
     const from = this.cursorAt(now);
-    const ms = Math.min(320, 120 + 30 * Math.abs(l - from));
+    const ms = Math.min(200, 80 + 15 * Math.abs(l - from));
     this.cur = { from, t0: now, ms };
     ip.layer = l;
     redrawFor(this, ms * dur() + 32);
@@ -286,7 +287,7 @@ export class LensGrid extends AxCanvas {
   /** Grows the MLP bars in, for a switch to MLP mode. */
   grow() {
     this.mlpAt = performance.now();
-    redrawFor(this, (320 + 35 * 12) * dur() + 32);
+    redrawFor(this, (160 + 10 * 12) * dur() + 32);
     this.invalidate();
   }
 
@@ -336,7 +337,7 @@ export class LensGrid extends AxCanvas {
     this.cv.addEventListener("pointermove", () => {
       if (!this.hover) return;
       if (drag) return this.setLayer(layerAt());
-      const { left, top, cw, ch, L, T, rh, rTop } = this.geom();
+      const { left, top, cw, ch, L, T, R, rh, rTop } = this.geom();
       const { x, y } = this.hover;
       const rc = this.cv.getBoundingClientRect();
       const t = Math.floor((x - left) / cw);
@@ -349,9 +350,9 @@ export class LensGrid extends AxCanvas {
       if (hit) {
         hub.setHover(`tok:${hit.col}`);
         tokCard(hit.col, hit.row, rc.left + left + cw * (hit.col + 0.5), rc.top + top + ch * (hit.row + 0.5));
-      } else if (inCols && y >= rTop - 3 && y < rTop + 13 * rh + 3) {
+      } else if (inCols && y >= rTop - 3 && y < rTop + R * rh + 3) {
         hub.setHover(`tok:${t}`);
-        tokCard(t, ip.layer, rc.left + left + cw * (t + 0.5), rc.top + rTop + 13 * rh, true);
+        tokCard(t, ip.layer, rc.left + left + cw * (t + 0.5), rc.top + rTop + R * rh, true);
       } else {
         hub.setHover(gutter ? `layer:${l}` : null);
         tokCardOff();
@@ -466,8 +467,8 @@ export class LensGrid extends AxCanvas {
     if (seq && f1 >= 0 && !mlp) {
       const tl = rankAt(f1, T);
       if (ms >= tl && ms < tl + LOCK) {
-        const s = 4 + 6 * (1 - out3(clamp((ms - tl) / 200)));
-        g.globalAlpha = ms < tl + 400 ? 1 : 1 - (ms - tl - 400) / (LOCK - 400);
+        const s = 4 + 6 * (1 - out3(clamp((ms - tl) / 100)));
+        g.globalAlpha = ms < tl + 140 ? 1 : 1 - (ms - tl - 140) / (LOCK - 140);
         g.strokeStyle = th.ok;
         g.lineWidth = 1.5;
         brackets(g, left + (T - 0.5) * cw, top + (f1 + 0.5) * ch, cw + 2 * s, ch + 2 * s, 7);
@@ -487,7 +488,7 @@ export class LensGrid extends AxCanvas {
     if (ms < colStart(T - 1, T) + l * ROW) return;
     const g = this.g;
     const max = Math.max(...p.mlp.flat().map((n) => n[1]));
-    const grow = prog(performance.now(), this.mlpAt + l * 35 * dur(), 320);
+    const grow = prog(performance.now(), this.mlpAt + l * 10 * dur(), 160);
     const sw = w / 6;
     const k = 0.3 + 0.7 * on;
     p.mlp[l].forEach(([n, a], j) => {
@@ -507,26 +508,36 @@ export class LensGrid extends AxCanvas {
   }
 
   /**
-   * The residual norm strip: one column per position, one row from the embeddings down to each layer, on a log
-   * scale. Rows past the cursor dim with the grid.
+   * The residual norm strip: one column per position, one row from the embeddings down to each layer. Each cell shows
+   * the norm against the median of its row on a log scale, so the positions that stand out at each depth read at once,
+   * and a profile in the right gutter shows the median of each row. Rows past the cursor dim with the grid.
    */
   private resid(th: Theme, left: number, cw: number, T: number, rh: number, rTop: number, ms: number, cy: number) {
     const g = this.g;
     const R = P().resid;
-    // the first position carries a norm many times the rest, so it stays out of the scale and draws hatched
-    const flat = R.flatMap((row) => row.slice(1));
-    const lo = Math.log(Math.min(...flat)), hi = Math.log(Math.max(...flat));
+    // the first position carries a norm many times the rest, so it stays out of the medians and the scale
+    const med = R.map((row) => {
+      const s = row.slice(1).sort((a, b) => a - b);
+      return s.length ? s[s.length >> 1] : row[0];
+    });
+    const rel = R.map((row, r) => row.map((v) => Math.log(v / med[r])));
+    // the scale spans three deviations either side of the median, and a cell more than three spans out draws hatched
+    const devs = rel.flatMap((row) => row.slice(1));
+    const span = Math.max(0.02, 3 * Math.sqrt(devs.reduce((a, v) => a + v * v, 0) / (devs.length || 1)));
     const hatch = hatchPattern(g, th.s2, this.dpr);
     for (let r = 0; r < R.length; r++) {
       const k = 0.3 + 0.7 * clamp(cy - r + 2);
+      const y = rTop + r * rh;
       for (let t = 0; t < T; t++) {
         if (ms < colStart(t, T) + r * ROW) continue;
-        const u = (Math.log(R[r][t]) - lo) / (hi - lo || 1);
-        g.fillStyle = alpha(th.s2, (u > 1 ? 0.3 : 0.04 + 0.8 * clamp(u)) * k);
-        g.fillRect(left + t * cw + 0.5, rTop + r * rh, cw - 1, rh - 1);
-        if (u > 1) {
+        const u = rel[r][t] / span;
+        const x = left + t * cw + 0.5;
+        const off = Math.abs(u) > 3;
+        g.fillStyle = alpha(th.s2, (off ? 0.3 : 0.06 + 0.84 * ((clamp(u, -1, 1) + 1) / 2) ** 1.6) * k);
+        g.fillRect(x, y, cw - 1, rh);
+        if (off) {
           g.fillStyle = hatch;
-          g.fillRect(left + t * cw + 0.5, rTop + r * rh, cw - 1, rh - 1);
+          g.fillRect(x, y, cw - 1, rh);
         }
       }
     }
@@ -537,7 +548,20 @@ export class LensGrid extends AxCanvas {
       }
     this.label("EMB", left - 5, rTop + 2, alpha(th.text, 0.45), 6.5, "right");
     this.label(`L${R.length - 2}`, left - 5, rTop + R.length * rh - 2, alpha(th.text, 0.45), 6.5, "right");
-    this.label("RESID ‖x‖", this.w - 58, rTop + (R.length * rh) / 2, alpha(th.text, 0.45), 7);
+
+    // the profile: each row's median norm as a bar on a log scale, with the first and last values
+    const hx = this.w - 58, bw = 30;
+    const lo = Math.log(Math.min(...med)), hi = Math.log(Math.max(...med));
+    this.label("RESID ‖x‖", hx, rTop - 5, alpha(th.text, 0.45), 6.5);
+    for (let r = 0; r < R.length; r++) {
+      if (ms < colStart(T - 1, T) + r * ROW) continue;
+      const u = (Math.log(med[r]) - lo) / (hi - lo || 1);
+      g.fillStyle = alpha(th.s2, 0.75 * (0.3 + 0.7 * clamp(cy - r + 2)));
+      g.fillRect(hx, rTop + r * rh, Math.max(1, 2 + u * (bw - 2)), rh - 1);
+    }
+    const num = (v: number) => (v < 10 ? v.toFixed(1) : fmt(Math.round(v)));
+    this.label(num(med[0]), this.w - 4, rTop + 2, alpha(th.text, 0.45), 6.5, "right");
+    this.label(num(med[R.length - 1]), this.w - 4, rTop + R.length * rh - 2, alpha(th.text, 0.7), 6.5, "right");
   }
 
   /** The answer's rank after each layer, on a log scale. Layers past the cursor draw dim and without numbers. */
@@ -671,12 +695,12 @@ export class HeadThumbs extends AxCanvas {
 
 /* large pattern for the selected head ------------------------------------------------------------------------ */
 
-const MORPH = 450;
+const MORPH = 180;
 const cellNum = (v: number) => (v >= 0.995 ? "1.0" : v.toFixed(2).slice(1));
 
 /**
  * The attention pattern of the selected head. Picking another head morphs every cell from where it stands to the new
- * weight over 450 ms, and a pick during a morph starts from the cells as they are drawn at that moment. The head name
+ * weight over 180 ms, and a pick during a morph starts from the cells as they are drawn at that moment. The head name
  * cross-fades, the header numbers count to their new values, and the cell value labels cross-fade once the cells
  * settle. Clicking a row pins it as the query, and leaders then run from the query to the tokens it attends to most.
  */
@@ -719,7 +743,7 @@ export class PatternView extends AxCanvas {
   pin(q: number) {
     ip.pin = q;
     this.pinT0 = performance.now();
-    if (q >= 0) redrawFor(this, 560 * dur() + 32);
+    if (q >= 0) redrawFor(this, 260 * dur() + 32);
     this.invalidate();
   }
 
@@ -754,13 +778,13 @@ export class PatternView extends AxCanvas {
       const T = A.length;
       const snap = new Float32Array(T * T);
       for (let q = 0; q < T; q++) for (let k = 0; k <= q; k++) snap[q * T + k] = this.at(q, k, now);
-      const e = prog(now, this.nums.t0, Math.min(280, 300 / dur()));
+      const e = prog(now, this.nums.t0, Math.min(180, 240 / dur()));
       this.nums.from = this.nums.from.map((v, i) => v + (this.nums.to[i] - v) * e);
       if (prog(now, this.t0, MORPH) >= 1) this.labs = this.to;
       this.from = snap;
       this.was = `L${this.key.replace(":", "H")}`;
       this.t0 = this.nums.t0 = now;
-      redrawFor(this, (MORPH + 160) * dur() + 32);
+      redrawFor(this, (MORPH + 100) * dur() + 32);
     } else {
       this.from = null;
       this.labs = A;
@@ -784,15 +808,15 @@ export class PatternView extends AxCanvas {
     this.retarget(A, [ip.d.induction[l][h], ip.d.prev_token[l][h], p.dla[l][h], p.ablate[l][h]], now);
     const settled = prog(now, this.t0, MORPH) >= 1;
     if (settled) this.from = null;
-    // value labels hand over to the new head over 140 ms once the cells settle
-    const lf = settled ? prog(now, this.t0 + MORPH * dur(), 140) : 0;
+    // value labels hand over to the new head over 90 ms once the cells settle
+    const lf = settled ? prog(now, this.t0 + MORPH * dur(), 90) : 0;
     if (lf >= 1) this.labs = A;
 
-    // the outgoing name fades out over the first 80 ms and the new one in over the next 120 ms
-    const out = prog(now, this.t0, 80);
+    // the outgoing name fades out over the first 60 ms and the new one in over the next 90 ms
+    const out = prog(now, this.t0, 60);
     if (out < 1) this.label(this.was, 0, 8, th.accent, 11, "left", 1 - out, false, 700);
-    this.label(`L${l}H${h}`, 0, 8, th.accent, 11, "left", prog(now, this.t0 + 80 * dur(), 120), false, 700);
-    const e = prog(now, this.nums.t0, Math.min(280, 300 / dur()));
+    this.label(`L${l}H${h}`, 0, 8, th.accent, 11, "left", prog(now, this.t0 + 60 * dur(), 90), false, 700);
+    const e = prog(now, this.nums.t0, Math.min(180, 240 / dur()));
     const [ind, prv, dla, ab] = this.nums.from.map((v, i) => v + (this.nums.to[i] - v) * e);
     const sg = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
     this.label(`IND ${ind.toFixed(2)}  PREV ${prv.toFixed(2)}  DLA ${sg(dla)}  ABL ${sg(ab)}`, 52, 8, alpha(th.text, 0.6), 7.5);
@@ -868,7 +892,7 @@ export class PatternView extends AxCanvas {
     // each leader climbs in its own lane of the query's column, so the shared run reads as separate traces
     for (let i = top4.length - 1; i >= 0; i--) {
       const [k, v] = top4[i];
-      const e = prog(now, this.pinT0 + i * 40 * dur(), 300);
+      const e = prog(now, this.pinT0 + i * 25 * dur(), 160);
       if (e <= 0) continue;
       const fade = clamp((v - 0.05) / 0.07);
       // the leader to the first token spans the whole width, so it stays quieter
