@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job } from "../ax";
+import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
 import type { AxStat } from "../ax/type";
 
 interface RankCols {
@@ -835,8 +835,8 @@ export class HeadEntropy extends AxCanvas {
   private cellAt(): [number, number] | null {
     if (!run.d || !this.hover) return null;
     const { x0, y0, c, L, H } = this.geom();
-    const h = Math.floor((this.hover.x - x0) / c), l = Math.floor((this.hover.y - y0) / c);
-    return l >= 0 && l < L && h >= 0 && h < H ? [l, h] : null;
+    const hit = cellAt({ x: x0, y: y0, cw: c, ch: c, cols: H, rows: L }, this.hover);
+    return hit ? [hit.row, hit.col] : null;
   }
 
   private geom() {

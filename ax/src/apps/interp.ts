@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, el, fmt, setText, type Theme, hub, within, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job } from "../ax";
+import { AxCanvas, alpha, el, fmt, setText, type Theme, hub, within, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt } from "../ax";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];
@@ -82,10 +82,9 @@ export class LensGrid extends AxCanvas {
     });
     this.cv.addEventListener("pointermove", () => {
       const { left, top, cw, ch, L, T } = this.geom();
-      const t = Math.floor((this.hover!.x - left) / cw), l = Math.floor((this.hover!.y - top) / ch);
-      const inside = t >= 0 && t < T && l >= 0 && l < L;
-      this.cell = inside ? [l, t] : null;
-      hub.setHover(inside ? `tok:${t}` : null);
+      const hit = cellAt({ x: left, y: top, cw, ch, cols: T, rows: L }, this.hover);
+      this.cell = hit ? [hit.row, hit.col] : null;
+      hub.setHover(hit ? `tok:${hit.col}` : null);
     });
     this.cv.addEventListener("pointerleave", () => {
       this.cell = null;
@@ -202,8 +201,8 @@ export class HeadThumbs extends AxCanvas {
   private at(): [number, number] | null {
     if (!this.hover) return null;
     const { L, H, left, top, c } = this.geom();
-    const h = Math.floor((this.hover.x - left) / c), l = Math.floor((this.hover.y - top) / c);
-    return l >= 0 && l < L && h >= 0 && h < H ? [l, h] : null;
+    const hit = cellAt({ x: left, y: top, cw: c, ch: c, cols: H, rows: L }, this.hover);
+    return hit ? [hit.row, hit.col] : null;
   }
 
   protected draw(th: Theme) {
@@ -347,16 +346,20 @@ export class HeadGrid extends AxCanvas {
       const p = { x: rc.left + left + h * c + c / 2, y: rc.top + top + l * c + c / 2 };
       return within(this, p) ? p : null;
     });
-    this.cv.addEventListener("pointermove", () => {
+    const headAt = () => {
       const { left, top, c } = this.geom();
-      const h = Math.floor((this.hover!.x - left) / c), l = Math.floor((this.hover!.y - top) / c);
-      hub.setHover(l >= 0 && l < ip.d!.layers && h >= 0 && h < ip.d!.heads ? `head:${l}:${h}` : null);
+      const hit = cellAt({ x: left, y: top, cw: c, ch: c, cols: ip.d!.heads, rows: ip.d!.layers }, this.hover);
+      return hit && [hit.row, hit.col];
+    };
+    this.cv.addEventListener("pointermove", () => {
+      const at = headAt();
+      hub.setHover(at ? `head:${at[0]}:${at[1]}` : null);
     });
     this.cv.addEventListener("pointerleave", () => hub.setHover(null));
     this.cv.addEventListener("click", () => {
-      const { left, top, c } = this.geom();
-      const h = Math.floor((this.hover!.x - left) / c), l = Math.floor((this.hover!.y - top) / c);
-      if (l < 0 || l >= ip.d!.layers || h < 0 || h >= ip.d!.heads) return;
+      const at = headAt();
+      if (!at) return;
+      const [l, h] = at;
       ip.head = [l, h];
       hub.select([`head:${l}:${h}`]);
       changed();

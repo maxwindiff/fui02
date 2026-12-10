@@ -23,6 +23,7 @@ export * from "./card";
 export * from "./issues";
 export * from "./links";
 export * from "./split";
+export * from "./scale";
 export type { Column, Row } from "./table";
 export { ARCHS, AxTerrain, AxNetwork, AxHeat, AxBars };
 export { AxView3D } from "./space";

@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, capture, el, fmt, type Theme, type AxTable, type Column, type Row, hub, within, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job } from "../ax";
+import { AxCanvas, alpha, el, fmt, type Theme, type AxTable, type Column, type Row, hub, within, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job, rangeDrag, log10 } from "../ax";
 
 /* data ------------------------------------------------------------------------------------------------------- */
 
@@ -605,27 +605,17 @@ export class TraceOverview extends AxCanvas {
    * A drag inside the window moves it, a drag on either edge resizes it, and a drag elsewhere brushes a new range.
    * A click outside the window centers it there.
    */
-  private modeAt(x: number) {
-    const a = this.xOf(perf.view[0]), b = this.xOf(perf.view[1]);
-    if (Math.abs(x - a) < 5) return "l";
-    if (Math.abs(x - b) < 5) return "r";
-    return x > a && x < b ? "move" : "new";
-  }
-
   protected setup() {
     hub.addEventListener("change", () => this.invalidate());
-    const CURSOR = { l: "ew-resize", r: "ew-resize", move: "grab", new: "crosshair" };
-    this.cv.addEventListener("pointermove", (e) => {
-      if (!e.buttons) this.cv.style.cursor = CURSOR[this.modeAt(e.offsetX)];
-    });
-    this.cv.addEventListener("pointerdown", (e) => {
-      capture(this.cv, e.pointerId);
-      const mode = this.modeAt(e.offsetX);
-      const x0 = e.offsetX, v0 = [...perf.view] as [number, number];
-      const minW = (perf.span[1] - perf.span[0]) * 0.002;
-      if (mode === "move") this.cv.style.cursor = "grabbing";
-      const mv = (ev: PointerEvent) => {
-        const x = ev.offsetX, dt = this.tAt(x) - this.tAt(x0);
+    let v0: [number, number] = [0, 0];
+    rangeDrag(this.cv, {
+      at: (e) => e.offsetX,
+      edges: () => [this.xOf(perf.view[0]), this.xOf(perf.view[1])],
+      grab: () => 5,
+      start: () => void (v0 = [...perf.view] as [number, number]),
+      drag: (mode, x0, x) => {
+        const dt = this.tAt(x) - this.tAt(x0);
+        const minW = (perf.span[1] - perf.span[0]) * 0.002;
         if (mode === "move") this.onView([v0[0] + dt, v0[1] + dt]);
         else if (mode === "l") this.onView([Math.min(this.tAt(x), v0[1] - minW), v0[1]]);
         else if (mode === "r") this.onView([v0[0], Math.max(this.tAt(x), v0[0] + minW)]);
@@ -633,21 +623,19 @@ export class TraceOverview extends AxCanvas {
           this.brush = [Math.min(x0, x), Math.max(x0, x)];
           this.invalidate();
         }
-      };
-      this.cv.addEventListener("pointermove", mv);
-      this.cv.addEventListener("pointerup", (ev) => {
-        this.cv.removeEventListener("pointermove", mv);
-        this.cv.style.cursor = CURSOR[this.modeAt(ev.offsetX)];
+      },
+      end: (mode, _x0, x) => {
         if (mode !== "new") return;
         const b = this.brush;
         this.brush = null;
         if (b && b[1] - b[0] >= 3) this.onView([this.tAt(b[0]), this.tAt(b[1])]);
         else {
-          const t = this.tAt(ev.offsetX), w = v0[1] - v0[0];
+          const t = this.tAt(x), w = v0[1] - v0[0];
           this.onView([t - w / 2, t + w / 2]);
         }
         this.invalidate();
-      }, { once: true });
+      },
+      cursors: { l: "ew-resize", r: "ew-resize", move: "grab", new: "crosshair", moving: "grabbing" },
     });
   }
 
@@ -750,12 +738,14 @@ export class Roofline extends AxCanvas {
     });
   }
 
+  /** Arithmetic intensity on a log axis from 10^-0.5 to 10^3 FLOP/byte. */
   private X(ai: number) {
-    return this.pad.l + ((Math.log10(ai) + 0.5) / 3.5) * (this.w - this.pad.l - this.pad.r);
+    return log10([-0.5, 3], [this.pad.l, this.w - this.pad.r])(ai);
   }
 
+  /** Throughput on a log axis from 1 to 10^3.5 GFLOP/s. */
   private Y(gf: number) {
-    return this.h - this.pad.b - ((Math.log10(gf) - 0) / 3.5) * (this.h - this.pad.t - this.pad.b);
+    return log10([0, 3.5], [this.h - this.pad.b, this.pad.t])(gf);
   }
 
   private nearest() {

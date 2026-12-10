@@ -1,21 +1,6 @@
 import { AxCanvas, alpha, capture, ambientLoop, el, every, fmt, pad, seeded, toneColor, walk, type Listener, type ListenOpts, type Theme } from "./core";
 import { heatColor } from "./meters";
-
-/** Rounded axis ticks covering [lo, hi], about `n` of them. */
-export function niceTicks(lo: number, hi: number, n = 4): number[] {
-  const span = hi - lo || 1;
-  const raw = span / n;
-  const mag = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw;
-  const out: number[] = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-6; v += step) out.push(+v.toFixed(10) || 0);
-  return out;
-}
-
-function tickText(v: number, step: number) {
-  const dec = step >= 1 ? 0 : Math.min(3, Math.ceil(-Math.log10(step)));
-  return v.toFixed(dec);
-}
+import { cellAt, linear, niceTicks, rangeDrag, tickText } from "./scale";
 
 /** Shared hover readout. It rewrites only when the hovered index changes. */
 class Chip {
@@ -166,7 +151,7 @@ export class AxLine extends AxCanvas {
       lo -= padY;
       hi += padY;
     }
-    const X = (i: number) => P.x + ((i - i0) / (i1 - i0)) * P.w;
+    const X = linear([i0, i1], [P.x, P.x + P.w]);
     const Y = (v: number) => P.y + P.h - ((v - lo) / (hi - lo)) * P.h;
     const ra = 0.25 + th.rules * 0.5;
 
@@ -324,43 +309,38 @@ export class AxTrack extends AxCanvas {
   protected setup() {
     this.a = this.num("from", 0.55);
     this.b = this.num("to", 1);
-    let mode: "move" | "a" | "b" | null = null;
     let grab = 0;
-    const k = (e: PointerEvent) => {
-      const r = this.cv.getBoundingClientRect();
-      return Math.min(1, Math.max(0, (e.clientX - r.left - 4) / (r.width - 8)));
-    };
-    this.cv.addEventListener("pointerdown", (e) => {
-      e.preventDefault();
-      const x = k(e);
-      const edge = 6 / this.w;
-      mode = Math.abs(x - this.a) < edge ? "a" : Math.abs(x - this.b) < edge ? "b" : x > this.a && x < this.b ? "move" : null;
-      if (!mode) {
-        const span = this.b - this.a;
-        this.a = Math.max(0, Math.min(1 - span, x - span / 2));
-        this.b = this.a + span;
-        mode = "move";
-      }
-      grab = x - this.a;
-      capture(this.cv, e.pointerId);
-      this.push();
+    rangeDrag(this.cv, {
+      at: (e) => {
+        const r = this.cv.getBoundingClientRect();
+        return Math.min(1, Math.max(0, (e.clientX - r.left - 4) / (r.width - 8)));
+      },
+      edges: () => [this.a, this.b],
+      grab: () => 6 / this.w,
+      // a press outside the window centers the window there and then moves it
+      start: (mode, x) => {
+        if (mode === "new") {
+          const span = this.b - this.a;
+          this.a = Math.max(0, Math.min(1 - span, x - span / 2));
+          this.b = this.a + span;
+        }
+        grab = x - this.a;
+        this.push();
+        return mode === "new" ? "move" : mode;
+      },
+      drag: (mode, _x0, x) => {
+        if (mode === "l") this.a = Math.min(x, this.b - 0.04);
+        else if (mode === "r") this.b = Math.max(x, this.a + 0.04);
+        else {
+          const span = this.b - this.a;
+          this.a = Math.max(0, Math.min(1 - span, x - grab));
+          this.b = this.a + span;
+        }
+        this.push();
+      },
+      cursors: { l: "ew-resize", r: "ew-resize", move: "grab", new: "grab" },
+      prevent: true,
     });
-    this.cv.addEventListener("pointermove", (e) => {
-      const x = k(e);
-      this.cv.style.cursor = Math.abs(x - this.a) < 6 / this.w || Math.abs(x - this.b) < 6 / this.w ? "ew-resize" : "grab";
-      if (!mode) return;
-      if (mode === "a") this.a = Math.min(x, this.b - 0.04);
-      else if (mode === "b") this.b = Math.max(x, this.a + 0.04);
-      else {
-        const span = this.b - this.a;
-        this.a = Math.max(0, Math.min(1 - span, x - grab));
-        this.b = this.a + span;
-      }
-      this.push();
-    });
-    const end = () => (mode = null);
-    this.cv.addEventListener("pointerup", end);
-    this.cv.addEventListener("lostpointercapture", end);
   }
 
   protected connected() {
@@ -576,11 +556,8 @@ export class AxHeat extends AxCanvas {
     const P = { x: 38, y: 2, w: this.w - 40, h: this.h - 16 };
     const cw = P.w / cols, ch = P.h / rows;
     const tone = this.str("tone", "s1");
-    let hx = -1, hy = -1;
-    if (this.hover && this.hover.x > P.x && this.hover.y > P.y && this.hover.y < P.y + P.h) {
-      hx = Math.floor((this.hover.x - P.x) / cw);
-      hy = Math.floor((this.hover.y - P.y) / ch);
-    }
+    const hit = cellAt({ x: P.x, y: P.y, cw, ch, cols, rows }, this.hover);
+    const hx = hit?.col ?? -1, hy = hit?.row ?? -1;
     for (let y = 0; y < rows; y++) {
       this.label(this.rowLabels[y] || "", P.x - 6, P.y + (y + 0.5) * ch, th.text, 8, "right", y === hy ? 1 : 0.55, false, 600);
       for (let x = 0; x < cols; x++) {
@@ -598,7 +575,7 @@ export class AxHeat extends AxCanvas {
     }
     const every_ = cols > 30 ? 6 : 4;
     for (let x = 0; x < cols; x += every_) this.label(pad(x, 2), P.x + (x + 0.5) * cw, this.h - 6, th.text, 8, "center", x === hx ? 1 : 0.45);
-    if (hx >= 0 && hy >= 0 && hx < cols && hy < rows && this.hover) {
+    if (hit && this.hover) {
       g.strokeStyle = th.text;
       g.lineWidth = 1;
       const x0 = Math.round(P.x + hx * cw), y0 = Math.round(P.y + hy * ch);

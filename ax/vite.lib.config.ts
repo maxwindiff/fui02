@@ -1,6 +1,6 @@
 import { defineConfig } from "vite";
 
-const modules = ["core", "frame", "type", "meters", "table", "plots", "controls", "log", "dense", "space", "motion", "layout", "tip", "dev", "hub", "card", "issues", "links", "split", "fonts"];
+const modules = ["core", "frame", "type", "meters", "table", "plots", "controls", "log", "dense", "space", "motion", "layout", "tip", "dev", "hub", "card", "issues", "links", "split", "scale", "fonts"];
 
 // the library build: one ES module per toolkit module plus the index, with the font packages left to the
 // consumer's bundler

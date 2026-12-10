@@ -1,4 +1,4 @@
-import { AxCanvas, AxView3D, alpha, el, fmt, setText, solid, store, type Theme, type AxTable, type Column, hub, within, markRow, noteTag, panelTabs, type Analyzer, type Job } from "../ax";
+import { AxCanvas, AxView3D, alpha, el, fmt, setText, solid, store, type Theme, type AxTable, type Column, hub, within, markRow, noteTag, panelTabs, type Analyzer, type Job, stepFor, stepTicks } from "../ax";
 
 interface Pass { k: number; t0: number; t_end?: number; psi_dig: number; psi_truck: number; swing: number; u: number; bank: number; fill: number; spill: number; relief: number; peak: number; hard: number; cycle: number }
 interface Ev { t: number; kind: string; pass: number; v?: number; joint?: string; phase?: string; hard?: boolean }
@@ -870,9 +870,8 @@ export class SimJoints extends AxCanvas {
     // time ticks at the first 1, 2 or 5 step giving at least 60px between them, ruled through all four joints
     const t0 = e.frames[0].t, t1 = e.frames[n - 1].t;
     const span = Math.max(1e-6, t1 - t0);
-    const step = [1, 2, 5, 10, 20, 30, 60, 120].find((k) => (k / span) * W >= 60) ?? 300;
     const B = 4 * rh;
-    for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) {
+    for (const t of stepTicks(t0, t1, stepFor(span, W, 60))) {
       const x = L + ((t - t0) / span) * W;
       this.hair(x, 0, x, B, alpha(th.text, 0.08), 1);
       this.hair(x, B, x, B + 3, alpha(th.text, 0.4), 1);
