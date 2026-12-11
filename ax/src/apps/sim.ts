@@ -832,18 +832,29 @@ export class SimScene extends AxView3D {
     const bins = Array.from({ length: nb }, () => Array.from({ length: nf }, () => new Path2D()));
     const hot = Array.from({ length: nf }, () => new Path2D());
     const sz = Math.max(1.1, 1.25 * this.zoom * (this.w / 900));
-    for (let iy = 0; iy < t.ny; iy++)
-      for (let ix = 0; ix < t.nx; ix++) {
-        const c = iy * t.nx + ix;
-        const hsh = Math.imul(c, 2654435761) >>> 0;
-        const x = t.x0 + (ix + 0.5 + ((hsh & 1023) / 1023 - 0.5) * 0.8) * t.cell, y = t.y0 + (iy + 0.5 + (((hsh >> 10) & 1023) / 1023 - 0.5) * 0.8) * t.cell, h = T.cur[c];
+    // The scan reaches about 1.5 times past the surveyed grid, at a coarser spacing so the dot count stays about the
+    // same. Its outline is a wobbling oval, and the dots thin out toward it. Past the grid, each point takes the
+    // height of the nearest edge cell plus rolling ground that grows with the distance out.
+    const cx = t.x0 + (t.nx * t.cell) / 2, cy = t.y0 + (t.ny * t.cell) / 2, hx = t.nx * t.cell * 0.8, hy = t.ny * t.cell * 0.8, st = t.cell * 1.42;
+    const mx = Math.ceil((2 * hx) / st), my = Math.ceil((2 * hy) / st);
+    for (let iy = 0; iy < my; iy++)
+      for (let ix = 0; ix < mx; ix++) {
+        const hsh = Math.imul(iy * mx + ix + 7919, 2654435761) >>> 0;
+        const x = cx - hx + (ix + 0.5 + ((hsh & 1023) / 1023 - 0.5) * 0.8) * st, y = cy - hy + (iy + 0.5 + (((hsh >> 10) & 1023) / 1023 - 0.5) * 0.8) * st;
+        const u = (x - cx) / hx, v = (y - cy) / hy, rr = Math.hypot(u, v), a = Math.atan2(v, u);
+        const edge = 0.93 + 0.06 * Math.sin(3 * a + 0.7) + 0.04 * Math.sin(7 * a + 2.1) + 0.02 * Math.sin(13 * a);
+        if (rr > edge || (rr > edge - 0.2 && ((hsh >>> 20) & 1023) / 1023 < (rr - edge + 0.2) / 0.2)) continue;
+        const fx = (x - t.x0) / t.cell, fy = (y - t.y0) / t.cell;
+        const gx = Math.max(0, Math.min(t.nx - 1, Math.floor(fx))), gy = Math.max(0, Math.min(t.ny - 1, Math.floor(fy)));
+        const c = gy * t.nx + gx, out = Math.max(-fx, fx - t.nx, -fy, fy - t.ny, 0);
+        const h = T.cur[c] + Math.min(1, out / 6) * (0.9 * Math.sin(x * 0.19 + y * 0.11) + 0.6 * Math.sin(x * 0.07 - y * 0.23 + 1.3));
         this.P(x, y, h);
         const px = this.px - sz / 2, py = this.py - sz / 2;
         if (px < -4 || py < -4 || px > this.w + 4 || py > this.h + 4) continue;
         const k = Math.max(0, Math.min(nb - 1, Math.floor(((h + 0.6) / 5.4) * nb)));
         const fz = this.fade(this.pz);
         const fb = Math.max(0, Math.min(nf - 1, Math.floor(((fz - 0.28) / 0.72) * nf)));
-        if (store.s.sceneCuts && fr.t - T.age[c] < 30) {
+        if (store.s.sceneCuts && !out && fr.t - T.age[c] < 30) {
           hot[fb].rect(px - 0.3, py - 0.3, sz + 0.6, sz + 0.6);
           continue;
         }
