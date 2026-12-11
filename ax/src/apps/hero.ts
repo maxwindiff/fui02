@@ -858,15 +858,44 @@ export class TrainTerrain extends AxCanvas {
       g.strokeStyle = alpha(th.text, 0.18);
       g.stroke();
 
-      // the back wall along the floor's straight back edge, with a grid every 500 steps and every half unit, and the
-      // far side of the rim
-      quad([[rx, 1, 0], [1 - rx, 1, 0], [1 - rx, 1, TOP], [rx, 1, TOP]]);
-      g.fillStyle = alpha(th.text, 0.02);
-      g.fill();
-      g.strokeStyle = alpha(th.text, 0.22);
-      g.stroke();
-      for (let s = 250; s < steps; s += 250) line3([SX(s), 1, 0], [SX(s), 1, TOP], alpha(th.text, s % 500 ? 0.05 : 0.11));
-      for (let z = 0.25; z < TOP; z += 0.25) line3([rx, 1, z], [1 - rx, 1, z], alpha(th.text, z % 0.5 ? 0.05 : 0.11));
+      // behind the floor, a lattice instead of a wall: grid lines at the loss's plane run past its edges and fade
+      // with distance from the chart, and two fainter planes of crosses stand further back
+      {
+        // a line from a to b whose ink fades in from a over the first `fa` of its length and out toward b over the last `fb`
+        const fade = (a: [number, number, number], b: [number, number, number], peak: number, fa: number, fb: number) => {
+          const pa = P(...a), pb = P(...b), gr = g.createLinearGradient(pa[0], pa[1], pb[0], pb[1]);
+          gr.addColorStop(0, alpha(th.text, 0));
+          gr.addColorStop(fa, alpha(th.text, peak));
+          gr.addColorStop(1 - fb, alpha(th.text, peak));
+          gr.addColorStop(1, alpha(th.text, 0));
+          g.strokeStyle = gr;
+          g.beginPath();
+          g.moveTo(...pa);
+          g.lineTo(...pb);
+          g.stroke();
+        };
+        const H = TOP + 0.9, W0 = -0.35, W1 = 1.35;
+        g.lineWidth = 1;
+        for (let st = -500; st <= steps + 500; st += 250) {
+          const x = SX(st), out = x < 0 || x > 1 ? 0.45 : 1;
+          fade([x, 1, 0], [x, 1, H], (st % 500 ? 0.05 : 0.11) * out, 0.02, 0.45);
+        }
+        for (let z = 0.25; z < H; z += 0.25) {
+          const up = z > TOP ? 1 - (z - TOP) / (H - TOP) : 1;
+          fade([W0, 1, z], [W1, 1, z], (z % 0.5 ? 0.05 : 0.11) * up, 0.25, 0.25);
+        }
+        // the floor's grid carries on behind the chart, fading away from it
+        for (let st = 0; st <= steps; st += 500) fade([SX(st), 1, 0], [SX(st), 1.6, 0], 0.08, 0.001, 0.8);
+        for (const [y, a] of [[1.15, 0.22], [1.35, 0.12]] as const) {
+          g.fillStyle = alpha(th.text, a);
+          for (let st = 0; st <= steps; st += 500)
+            for (let z = 0.5; z <= TOP; z += 0.5) {
+              const [cx, cy] = P(SX(st), y, z);
+              g.fillRect(cx - 2, cy - 0.5, 4, 1);
+              g.fillRect(cx - 0.5, cy - 2, 1, 4);
+            }
+        }
+      }
       band(true, 0.04);
 
     });
