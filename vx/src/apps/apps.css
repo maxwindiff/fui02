@@ -148,3 +148,8 @@ body {
 .pl-ctl__row vx-button { flex: 1; }
 .pl-ctl__row .vx-btn__body { padding-inline: 4px; }
 .pl-ctl__row .vx-btn__label { font-size: 13px; }
+.pl-soe vx-log { position: relative; padding-left: 16px; }
+.pl-soe vx-log::before { content: ""; position: absolute; left: 4px; top: 0; bottom: 0; border-left: 1px solid color-mix(in srgb, var(--vx-ink) 35%, transparent); }
+.pl-soe .vx-log__row { position: relative; }
+.pl-soe .vx-log__row::before { content: ""; position: absolute; left: -15px; top: 50%; width: 5px; height: 5px; margin-top: -3px; transform: rotate(45deg); border: 1px solid currentColor; background: var(--vx-void); }
+.pl-soe .vx-log__row.is-warn::before { width: 7px; height: 7px; margin-top: -4px; left: -16px; background: var(--vx-alert); border-color: var(--vx-alert); }

@@ -13,7 +13,7 @@ import { VxAnnunciator, VxAlarmList } from "./alarms";
 
 export * from "./core";
 export * from "./hub";
-export type { Pen } from "./trend";
+export type { Pen, Mark } from "./trend";
 export type { Point } from "./alarms";
 export { VxTrend, VxAnnunciator, VxAlarmList, VxLinks };
 export { installTips };

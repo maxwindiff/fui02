@@ -400,6 +400,11 @@ export function mountPlant(stage: HTMLElement, ctx: HTMLElement, foot: HTMLEleme
     if (acc >= 1) {
       acc -= 1;
       sample(p);
+      trend.marks = p.events.filter((e) => e.state !== "OK" && e.state !== "NOM").map((e) => ({
+        back: p.t - e.t,
+        label: e.text.split(/\s+/).slice(1, 2).join(" "),
+        tone: e.state === "TRIP" ? "alert" : "ink3",
+      }));
       trend.push();
     }
     for (const q of POINTS) {

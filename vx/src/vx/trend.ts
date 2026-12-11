@@ -1,5 +1,12 @@
 import { VxCanvas, toneColor, pad, type Theme } from "./core";
 
+export interface Mark {
+  /** How long before the newest sample the event happened, in seconds. */
+  back: number;
+  label: string;
+  tone?: string;
+}
+
 export interface Pen {
   label: string;
   tone?: string;
@@ -25,6 +32,8 @@ export class VxTrend extends VxCanvas {
   span = 300;
   /** Seconds between samples, for the time axis. */
   step = 1;
+  /** Events flagged on the time axis. */
+  marks: Mark[] = [];
 
   set pens(p: Pen[]) {
     this._pens = p;
@@ -79,6 +88,25 @@ export class VxTrend extends VxCanvas {
       if (pens[0]?.unit) this.text(lg, pens[0].unit, x0 - 5, y0 - 10, ink, 8, "right", 0.45);
     });
     const reveal = Math.min(1, k * 1.3);
+    for (const m of this.marks) {
+      const x = Math.round(x1 - (m.back / this.step / (this.span - 1)) * (x1 - x0)) + 0.5;
+      if (x < x0 || x > x1) continue;
+      const c = toneColor(m.tone ?? "ink3", th);
+      g.strokeStyle = c;
+      g.globalAlpha = 0.5;
+      g.setLineDash([1, 3]);
+      g.beginPath();
+      g.moveTo(x, y0 + 6);
+      g.lineTo(x, y1);
+      g.stroke();
+      g.setLineDash([]);
+      g.globalAlpha = 1;
+      const d = new Path2D();
+      d.moveTo(x, y0 - 2), d.lineTo(x + 4, y0 + 2), d.lineTo(x, y0 + 6), d.lineTo(x - 4, y0 + 2), d.closePath();
+      g.fillStyle = c;
+      g.fill(d);
+      this.text(g, m.label, x + 6, y0 + 2, c, 7.5, "left", 0.85);
+    }
     const tags: { y: number; s: string; c: string }[] = [];
     pens.forEach((p, pi) => {
       const n = p.data.length;

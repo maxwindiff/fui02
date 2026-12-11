@@ -250,7 +250,9 @@ export class PlantMimic extends VxCanvas {
     this.layer(g, "floor", key, (lg) => this.floor(lg, th));
     this.layer(g, "plant", `${key}:${lit}:${sevs}:${runs}:${reveal.toFixed(2)}`, (lg) => this.plantLayer(lg, th, p, lit, reveal));
     this.flow += dt;
+    this.heat(g, th, p);
     this.flows(g, th, p, reveal);
+    this.sweep(g, th);
     this.motion(b, th, p);
     if (reveal >= 1) this.labels(g, th, p, lit);
   }
@@ -330,8 +332,15 @@ export class PlantMimic extends VxCanvas {
       const on = e.running(p);
       const color = sev >= 2 ? th.alert : sev === 1 ? th.ink3 : th.ink;
       const hl = lit === e.id;
+      // equipment in a normal state recedes, so the selection and anything abnormal read first
+      const k = hl || sev ? 1 : lit ? 0.5 : 0.62;
       for (const s of this.solids.get(e.id)!) {
         g.fillStyle = rgba(th.void, 0.88);
+        g.fill(s.fill);
+        const sh = g.createLinearGradient(0, s.box[1], 0, s.box[3]);
+        sh.addColorStop(0, rgba(color, 0.14 * k));
+        sh.addColorStop(1, rgba(color, 0.01));
+        g.fillStyle = sh;
         g.fill(s.fill);
         if (hl || sev) {
           g.fillStyle = this.hatch(color, "diag", 5);
@@ -346,7 +355,7 @@ export class PlantMimic extends VxCanvas {
         g.stroke(s.back);
         g.setLineDash([]);
         g.globalAlpha = 1;
-        this.stroke(g, s.front, color, hl ? 1.3 : 1, on ? 0.95 : 0.4, "trace");
+        this.stroke(g, s.front, color, hl ? 1.3 : 1, (on ? 0.95 : 0.4) * k, "trace");
       }
     });
   }
@@ -375,6 +384,39 @@ export class PlantMimic extends VxCanvas {
     }
     g.setLineDash([]);
     g.lineDashOffset = 0;
+  }
+
+  /** A glow on the floor under each stack that grows with its temperature and load. */
+  private heat(g: CanvasRenderingContext2D, th: Theme, p: Plant) {
+    const c = this.cam;
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    p.stacks.forEach((s, i) => {
+      const k = Math.max(0, (s.T - 50) / 40) * Math.min(1, s.P / 4);
+      if (k < 0.02) return;
+      const [x, y] = c.p(20, 0, STACK_Z[i]);
+      const r = 5 * c.scale;
+      g.setTransform(this.dpr, 0, 0, this.dpr * Math.sin(c.pitch), x * this.dpr, y * this.dpr);
+      const gr = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      gr.addColorStop(0, rgba(s.tripped ? th.alert : th.ink, 0.22 * k * th.glow));
+      gr.addColorStop(1, rgba(th.ink, 0));
+      g.fillStyle = gr;
+      g.fillRect(-r, -r, 2 * r, 2 * r);
+    });
+    g.restore();
+  }
+
+  /** A faint scan band that crosses the mimic every ten seconds. */
+  private sweep(g: CanvasRenderingContext2D, th: Theme) {
+    const ph = (this.flow / 10) % 1;
+    const x = -120 + ph * (this.w + 240);
+    const gr = g.createLinearGradient(x - 120, 0, x, 0);
+    gr.addColorStop(0, rgba(th.ink2, 0));
+    gr.addColorStop(1, rgba(th.ink2, 0.05 * th.glow));
+    g.fillStyle = gr;
+    g.fillRect(x - 120, 0, 120, this.h);
+    g.fillStyle = rgba(th.ink2, 0.25);
+    g.fillRect(Math.round(x), 0, 1, this.h);
   }
 
   /** Rotating machinery, liquid levels and alarm rings, drawn on the beam layer so they leave short trails. */
