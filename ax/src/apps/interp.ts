@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Orbit, type Slot } from "../ax";
+import { AxCanvas, DIALECTS, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Orbit, type Slot } from "../ax";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];
@@ -12,7 +12,7 @@ interface InterpData { model: string; layers: number; heads: number; d_model: nu
  * Shared view state. `query` is the pattern row under the pointer and `pin` the row clicked to draw its attention
  * arcs. `layer` is the logit-lens cursor, and `mode` picks what the lens grid shows.
  */
-export const ip = { d: null as InterpData | null, p: 0, head: [9, 6] as [number, number], query: -1, pin: -1, layer: 11, mode: "lens" as "lens" | "mlp" };
+export const ip = { d: null as InterpData | null, p: 0, head: [9, 6] as [number, number], query: -1, pin: -1, layer: 11 };
 const P = () => ip.d!.prompts[ip.p];
 const show = (s: string) => s.replace(/\n/g, "↵").replace(/ /g, "·");
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
@@ -44,7 +44,7 @@ function drawTok(g: CanvasRenderingContext2D, s: string, x: number, y: number, c
 }
 
 function changed() {
-  for (const n of document.querySelectorAll("ip-lens, ip-thumbs, ip-pattern, ip-grid, ip-scatter, ip-stack")) (n as AxCanvas).invalidate();
+  for (const n of document.querySelectorAll("ip-thumbs, ip-pattern, ip-grid, ip-scatter, ip-stack")) (n as AxCanvas).invalidate();
 }
 
 /* motion ------------------------------------------------------------------------------------------------------- */
@@ -54,7 +54,6 @@ const clamp = (u: number, lo = 0, hi = 1) => (u < lo ? lo : u > hi ? hi : u);
 /** Progress `u` in five steps under the stepped dialect. */
 const steps = (u: number) => (store.s.dialect === "stepped" ? Math.ceil(u * 5) / 5 : u);
 const out2 = (u: number) => 1 - (1 - u) ** 2;
-const out3 = (u: number) => 1 - (1 - u) ** 3;
 
 /**
  * Eased progress at `now` of a motion that starts at `t0` and lasts `ms` times the dialect's duration. With reduced
@@ -148,7 +147,7 @@ function startSeq(toks: HTMLElement, at?: number) {
     },
   };
   for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, endSeq, { capture: true, signal: ac.signal });
-  for (const v of document.querySelectorAll<AxCanvas>("ip-lens, ip-pattern")) redrawFor(v, wait + end * k + 32);
+  for (const v of document.querySelectorAll<AxCanvas>("ip-stack, ip-pattern")) redrawFor(v, wait + end * k + 32);
 }
 
 function endSeq() {
@@ -196,9 +195,9 @@ function tokCard(t: number, l: number, x: number, y: number, follow = false, y0 
     host.append(tip.lead);
   }
   // the leader runs 18px out at 45 degrees, then flat into the card's header band, on whichever side has room
-  // inside the logit lens panel, so the card stays clear of the panels beside it
+  // inside the model panel, so the card stays clear of the panels beside it
   const hr = host.getBoundingClientRect();
-  const br = document.querySelector("ip-lens")?.closest("ax-panel")?.getBoundingClientRect();
+  const br = document.querySelector("ip-stack")?.closest("ax-panel")?.getBoundingClientRect();
   const w = box.offsetWidth, h = box.offsetHeight;
   const sx = x + 42 + w > Math.min(innerWidth, br?.right ?? innerWidth) - 4 ? -1 : 1;
   const sy = y + 20 + h > innerHeight - 4 ? -1 : 1;
@@ -234,386 +233,6 @@ function tokCardOff(now = false) {
   };
   if (now) off();
   else tip.hide = window.setTimeout(off, 90);
-}
-
-/* logit lens ------------------------------------------------------------------------------------------------- */
-
-/**
- * The logit lens: the top token read from the residual stream after each layer, at each position. A layer cursor
- * splits the grid. Layers down to the cursor show their top token, and the layers after it stay dim, so stepping the
- * cursor down shows the answer forming. Under the grid a strip shows the residual norm at the same positions, from
- * the embeddings down to the last layer. In MLP mode the grid shows each layer's most active MLP neurons at the last
- * position.
- */
-export class LensGrid extends AxCanvas {
-  /** The prompt sequence reveals the grid when the tab assembles. */
-  protected arrive = "own" as const;
-  private cell: [number, number] | null = null;
-  /** The cursor glides from `from` to `ip.layer` over `ms`, starting at `t0`. */
-  private cur = { from: 11, t0: -Infinity, ms: 100 };
-  private mlpAt = -Infinity;
-
-  private geom() {
-    const p = P();
-    const L = ip.d!.layers, T = p.tokens.length;
-    const left = 30, right = 64;
-    const cw = (this.w - left - right) / T;
-    // column heads tilt 45 degrees when the widest token no longer fits its column
-    this.font(7.5);
-    const widths = p.tokens.map((t) => this.g.measureText(show(t)).width);
-    const slant = Math.max(...widths) > cw - 3;
-    const top = slant ? Math.round(10 + Math.min(40, Math.max(...widths) * 0.71)) : 18;
-    const R = p.resid.length;
-    const rh = Math.max(3, Math.min(5, Math.round(this.h / 80))), rTop = this.h - 4 - R * rh;
-    return { L, T, left, top, cw, ch: (rTop - 10 - top) / L, right, slant, widths, R, rh, rTop };
-  }
-
-  /** The cursor's layer at `now`, fractional while it glides. */
-  private cursorAt(now: number) {
-    return this.cur.from + (ip.layer - this.cur.from) * prog(now, this.cur.t0, this.cur.ms);
-  }
-
-  setLayer(l: number) {
-    l = Math.max(0, Math.min(ip.d!.layers - 1, l));
-    if (l === ip.layer) return;
-    const now = performance.now();
-    const from = this.cursorAt(now);
-    const ms = Math.min(200, 80 + 15 * Math.abs(l - from));
-    this.cur = { from, t0: now, ms };
-    ip.layer = l;
-    redrawFor(this, ms * dur() + 32);
-    this.invalidate();
-    this.dispatchEvent(new Event("layer", { bubbles: true }));
-  }
-
-  /** Grows the MLP bars in, for a switch to MLP mode. */
-  grow() {
-    this.mlpAt = performance.now();
-    redrawFor(this, (160 + 10 * 12) * dur() + 32);
-    this.invalidate();
-  }
-
-  protected setup() {
-    this.cur.from = ip.layer;
-    this.listen(hub, "change", () => this.invalidate());
-    hub.anchor((id) => {
-      if (!ip.d || !this.isConnected) return null;
-      const { left, top, cw, ch, T, slant, widths } = this.geom();
-      const rc = this.cv.getBoundingClientRect();
-      let p: Spot | null = null;
-      if (id.startsWith("layer:")) p = { x: rc.left + left / 2 - 1, y: rc.top + top + ch * (Number(id.slice(6)) + 0.5), w: left - 6, h: ch - 2, kind: "row" };
-      else if (id.startsWith("tok:")) {
-        if (ip.mode === "mlp") return null;
-        const t = Number(id.slice(4));
-        // a slanted head's lock holds the box the tilted label spans
-        if (slant) {
-          const d = Math.min(widths[t] ?? 0, (top - 10) / 0.71) * 0.71;
-          p = { x: rc.left + left + cw * (t + 0.5) - 2 + d / 2, y: rc.top + top - 5 - d / 2, w: d, h: d, kind: "text" };
-        } else {
-          const w = Math.min(cw - 3, widths[t] ?? 0);
-          p = { x: rc.left + left + cw * t + 2 + w / 2, y: rc.top + 8, w, h: 9, kind: "text" };
-        }
-      }
-      else if (id.startsWith("lens:")) {
-        const [l, t] = id.slice(5).split(":").map(Number);
-        p = { x: rc.left + left + cw * ((t < 0 ? T + t : t) + 0.5), y: rc.top + top + ch * (l + 0.5), w: cw - 1, h: ch - 1, kind: "cell" };
-      }
-      return p && within(this, p) ? p : null;
-    });
-    keys(this, {
-      ArrowUp: () => this.setLayer(ip.layer - 1),
-      ArrowDown: () => this.setLayer(ip.layer + 1),
-      Home: () => this.setLayer(0),
-      End: () => this.setLayer(ip.d!.layers - 1),
-    });
-    let drag = false;
-    const layerAt = () => {
-      const { top, ch } = this.geom();
-      return Math.floor((this.hover!.y - top) / ch);
-    };
-    this.cv.addEventListener("pointerdown", (e) => {
-      if (!this.hover || this.hover.x >= this.geom().left) return;
-      const l = layerAt();
-      if (l < 0 || l >= ip.d!.layers) return;
-      drag = true;
-      this.cv.setPointerCapture(e.pointerId);
-      this.setLayer(l);
-    });
-    this.cv.addEventListener("pointerup", () => (drag = false));
-    this.cv.addEventListener("pointermove", () => {
-      if (!this.hover) return;
-      if (drag) return this.setLayer(layerAt());
-      const { left, top, cw, ch, L, T, R, rh, rTop } = this.geom();
-      const { x, y } = this.hover;
-      const rc = this.cv.getBoundingClientRect();
-      const t = Math.floor((x - left) / cw);
-      const inCols = x >= left && t >= 0 && t < T;
-      const hit = ip.mode === "lens" ? cellAt({ x: left, y: top, cw, ch, cols: T, rows: L }, this.hover) : null;
-      const l = Math.floor((y - top) / ch);
-      const gutter = x < left && l >= 0 && l < L;
-      this.cv.style.cursor = gutter ? "ns-resize" : "";
-      this.cell = hit ? [hit.row, hit.col] : null;
-      if (hit) {
-        hub.setHover(`tok:${hit.col}`);
-        const cy = rc.top + top + ch * hit.row;
-        tokCard(hit.col, hit.row, rc.left + left + cw * (hit.col + 0.5), cy + ch - 0.5, false, cy + 0.5);
-      } else if (inCols && y >= rTop - 3 && y < rTop + R * rh + 3) {
-        hub.setHover(`tok:${t}`);
-        tokCard(t, ip.layer, rc.left + left + cw * (t + 0.5), rc.top + rTop + R * rh, true);
-      } else {
-        hub.setHover(gutter ? `layer:${l}` : null);
-        tokCardOff();
-      }
-    });
-    this.cv.addEventListener("pointerleave", () => {
-      this.cell = null;
-      hub.setHover(null);
-      tokCardOff();
-    });
-  }
-
-  protected draw(th: Theme) {
-    if (!ip.d) return;
-    const g = this.g;
-    const p = P();
-    const now = performance.now();
-    const ms = seqMs(now);
-    const { L, T, left, top, cw, ch, slant, rh, rTop } = this.geom();
-    const cy = this.cursorAt(now);
-    /** How far layer `l` is lit by the cursor, 1 down to the cursor and 0 after it. */
-    const lit = (l: number) => clamp(cy - l + 1);
-    const mlp = ip.mode === "mlp";
-    const step = tokStep(T);
-    const ans = p.answer;
-
-    if (mlp) this.label(`TOP MLP NEURONS · POS ${T - 1} ${show(p.tokens[T - 1])}`, left, 8, alpha(th.text, 0.45), 7);
-    else
-      for (let t = 0; t < T; t++) {
-        if (ms < t * step) continue;
-        const hot = hub.isLit(`tok:${t}`);
-        const ink = hot ? th.accent : alpha(th.text, t === T - 1 ? 0.95 : 0.6);
-        this.font(7.5);
-        g.save();
-        if (slant) {
-          g.translate(left + (t + 0.5) * cw - 2, top - 5);
-          g.rotate(-Math.PI / 4);
-          drawTok(g, p.tokens[t], 0, 0, ink, alpha(th.text, 0.2));
-        } else {
-          g.beginPath();
-          g.rect(left + t * cw, 0, cw - 1, top);
-          g.clip();
-          drawTok(g, p.tokens[t], left + t * cw + 2, 8, ink, alpha(th.text, 0.2));
-        }
-        g.restore();
-      }
-
-    for (let l = 0; l < L; l++) {
-      const y = top + l * ch;
-      if (hub.isLit(`layer:${l}`)) {
-        g.fillStyle = alpha(th.text, 0.08);
-        g.fillRect(0, y + 0.5, left - 2, ch - 1);
-      }
-      if (l === ip.layer) {
-        g.fillStyle = th.text;
-        g.fillRect(2, y + ch / 2 - 6, left - 5, 12);
-        this.label(`L${l}`, left - 5, y + ch / 2, th.void, 7.5, "right", 1, true, 700);
-      } else this.label(`L${l}`, left - 5, y + ch / 2, hub.isLit(`layer:${l}`) ? th.accent : alpha(th.text, 0.25 + 0.3 * lit(l)), 7.5, "right");
-      const on = lit(l);
-      // token text switches at the cursor's edge rather than fading, so no small text passes through half strength
-      const text = l <= cy + 1e-6;
-      if (mlp) {
-        this.mlpRow(th, l, y, left, T * cw, ch, on, text, ms);
-        continue;
-      }
-      for (let t = 0; t < T; t++) {
-        const at = colStart(t, T) + l * ROW;
-        if (ms < at) continue;
-        const [tok, pr] = p.lens[l][t][0];
-        const x = left + t * cw;
-        const isAns = t === T - 1 && tok === ans;
-        const isNext = t < T - 1 && tok === p.tokens[t + 1];
-        const tone = isAns && pr > 0.3 ? th.ok : isNext ? th.s1 : th.s2;
-        g.fillStyle = alpha(tone, (0.03 + Math.sqrt(pr) * (isAns || isNext ? 0.75 : 0.28)) * (0.3 + 0.7 * on) * (text ? 1 : 0.5));
-        g.fillRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
-        if (this.cell?.[0] === l && this.cell[1] === t) {
-          g.strokeStyle = th.text;
-          g.strokeRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
-        } else if (hub.isLit(`lens:${l}:${t}`) || hub.isLit(`lens:${l}:${t - T}`)) {
-          g.strokeStyle = th.warn;
-          g.strokeRect(x + 0.5, y + 0.5, cw - 1, ch - 1);
-        }
-        if (cw > 22 && ch > 9 && text) {
-          g.save();
-          g.beginPath();
-          g.rect(x + 1, y, cw - 2, ch);
-          g.clip();
-          this.font(7);
-          drawTok(g, tok, x + 2, y + ch / 2, pr > 0.3 ? th.text : alpha(th.text, 0.55), alpha(th.text, pr > 0.3 ? 0.3 : 0.18));
-          g.restore();
-        }
-      }
-    }
-    // the leading edge of each column still inking
-    if (ms < Infinity)
-      for (let t = mlp ? T - 1 : 0; t < T; t++) {
-        const n = Math.floor((ms - colStart(t, T)) / ROW) + 1;
-        const x0 = mlp ? left : left + t * cw;
-        if (n > 0 && n < L) this.hair(x0 + 0.5, top + n * ch, left + (t + 1) * cw - 0.5, top + n * ch, th.text, 0.9);
-      }
-
-    this.resid(th, left, cw, T, rh, rTop, ms, cy);
-
-    // the cursor: a rule under its layer, gliding between layers
-    const yc = top + (cy + 1) * ch;
-    this.hair(4, yc, left + T * cw, yc, th.text, ip.layer < L - 1 ? 0.55 : 0.3);
-
-    // in MLP mode the rail draws as it does past the cursor, dim and without numbers
-    this.rankRail(th, top, ch, L, T, mlp ? -1 : cy, ms);
-
-    const f1 = first1();
-    if (seq && f1 >= 0 && !mlp) {
-      const tl = rankAt(f1, T);
-      if (ms >= tl && ms < tl + LOCK) {
-        const s = 4 + 6 * (1 - out3(clamp((ms - tl) / 100)));
-        g.globalAlpha = ms < tl + 140 ? 1 : 1 - (ms - tl - 140) / (LOCK - 140);
-        g.strokeStyle = th.ok;
-        g.lineWidth = 1.5;
-        brackets(g, left + (T - 0.5) * cw, top + (f1 + 0.5) * ch, cw + 2 * s, ch + 2 * s, 7);
-        g.globalAlpha = 1;
-        g.lineWidth = 1;
-      }
-    }
-  }
-
-  /**
-   * Layer `l`'s six most active MLP neurons at the last position, each a number over a segmented bar on a scale
-   * shared by all layers. The most active neuron of the layer draws in white.
-   */
-  private mlpRow(th: Theme, l: number, y: number, x0: number, w: number, ch: number, on: number, text: boolean, ms: number) {
-    const p = P();
-    const T = p.tokens.length;
-    if (ms < colStart(T - 1, T) + l * ROW) return;
-    const g = this.g;
-    const max = Math.max(...p.mlp.flat().map((n) => n[1]));
-    const grow = prog(performance.now(), this.mlpAt + l * 10 * dur(), 160);
-    const sw = w / 6;
-    const k = 0.3 + 0.7 * on;
-    p.mlp[l].forEach(([n, a], j) => {
-      const x = x0 + j * sw;
-      if (ch > 14 && text) {
-        this.label(`N${n}`, x + 4, y + ch * 0.32, alpha(th.text, 0.5), 7);
-        this.label(a.toFixed(2), x + sw - 5, y + ch * 0.32, alpha(th.text, j ? 0.45 : 0.95), 7, "right");
-      }
-      const cells = Math.max(1, Math.floor((sw - 8) / 4));
-      const n1 = Math.round((a / max) * cells * grow);
-      const by = y + (ch > 14 ? ch * 0.62 : ch / 2 - 2);
-      for (let i = 0; i < cells; i++) {
-        g.fillStyle = i < n1 ? (j ? alpha(th.s2, 0.75 * k) : alpha(th.s1, 0.95 * k)) : alpha(th.text, 0.1);
-        g.fillRect(x + 4 + i * 4, by, 3, 4);
-      }
-    });
-  }
-
-  /**
-   * The residual norm strip: one column per position, one row from the embeddings down to each layer. Each cell shows
-   * the norm against the median of its row on a log scale, so the positions that stand out at each depth read at once,
-   * and a profile in the right gutter shows the median of each row. Rows past the cursor dim with the grid.
-   */
-  private resid(th: Theme, left: number, cw: number, T: number, rh: number, rTop: number, ms: number, cy: number) {
-    const g = this.g;
-    const R = P().resid;
-    // the first position carries a norm many times the rest, so it stays out of the medians and the scale
-    const med = R.map((row) => {
-      const s = row.slice(1).sort((a, b) => a - b);
-      return s.length ? s[s.length >> 1] : row[0];
-    });
-    const rel = R.map((row, r) => row.map((v) => Math.log(v / med[r])));
-    // the scale spans three deviations either side of the median, and a cell more than three spans out draws hatched
-    const devs = rel.flatMap((row) => row.slice(1));
-    const span = Math.max(0.02, 3 * Math.sqrt(devs.reduce((a, v) => a + v * v, 0) / (devs.length || 1)));
-    const hatch = hatchPattern(g, th.s2, this.dpr);
-    for (let r = 0; r < R.length; r++) {
-      const k = 0.3 + 0.7 * clamp(cy - r + 2);
-      const y = rTop + r * rh;
-      for (let t = 0; t < T; t++) {
-        if (ms < colStart(t, T) + r * ROW) continue;
-        const u = rel[r][t] / span;
-        const x = left + t * cw + 0.5;
-        const off = Math.abs(u) > 3;
-        g.fillStyle = alpha(th.s2, (off ? 0.3 : 0.06 + 0.84 * ((clamp(u, -1, 1) + 1) / 2) ** 1.6) * k);
-        g.fillRect(x, y, cw - 1, rh);
-        if (off) {
-          g.fillStyle = hatch;
-          g.fillRect(x, y, cw - 1, rh);
-        }
-      }
-    }
-    for (let t = 0; t < T; t++)
-      if (hub.isLit(`tok:${t}`)) {
-        g.strokeStyle = th.accent;
-        g.strokeRect(left + t * cw + 0.5, rTop - 1.5, cw - 1, R.length * rh + 2);
-      }
-    this.label("EMB", left - 5, rTop + 2, alpha(th.text, 0.45), 6.5, "right");
-    this.label(`L${R.length - 2}`, left - 5, rTop + R.length * rh - 2, alpha(th.text, 0.45), 6.5, "right");
-
-    // the profile: each row's median norm as a bar on a log scale, with the first and last values
-    const hx = this.w - 58, bw = 30;
-    const lo = Math.log(Math.min(...med)), hi = Math.log(Math.max(...med));
-    this.label("RESID ‖x‖", hx, rTop - 5, alpha(th.text, 0.45), 6.5);
-    for (let r = 0; r < R.length; r++) {
-      if (ms < colStart(T - 1, T) + r * ROW) continue;
-      const u = (Math.log(med[r]) - lo) / (hi - lo || 1);
-      g.fillStyle = alpha(th.s2, 0.75 * (0.3 + 0.7 * clamp(cy - r + 2)));
-      g.fillRect(hx, rTop + r * rh, Math.max(1, 2 + u * (bw - 2)), rh - 1);
-    }
-    const num = (v: number) => (v < 10 ? v.toFixed(1) : fmt(Math.round(v)));
-    this.label(num(med[0]), this.w - 4, rTop + 2, alpha(th.text, 0.45), 6.5, "right");
-    this.label(num(med[R.length - 1]), this.w - 4, rTop + R.length * rh - 2, alpha(th.text, 0.7), 6.5, "right");
-  }
-
-  /** The answer's rank after each layer, on a log scale. Layers past the cursor draw dim and without numbers. */
-  private rankRail(th: Theme, top: number, ch: number, L: number, T: number, cy: number, ms: number) {
-    const g = this.g;
-    const p = P();
-    const hx = this.w - 58;
-    this.label("ANSWER RANK", hx, 8, alpha(th.text, 0.45), 7);
-    const tr = Math.min(L - 1, ms === Infinity ? L - 1 : (ms - rankAt(0, T)) / ROW);
-    if (tr < 0) return;
-    const pts = p.answer_rank.map((r, l) => ({ x: hx + (1 - Math.log10(r + 1) / 4) * 52, y: top + l * ch + ch / 2 }));
-    const at = (u: number) => {
-      const i = Math.min(L - 2, Math.floor(u)), f = u - i;
-      return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * f, y: pts[i].y + (pts[i + 1].y - pts[i].y) * f };
-    };
-    const span = (a: number, b: number) => {
-      const path = new Path2D();
-      const s = at(a);
-      path.moveTo(s.x, s.y);
-      for (let l = Math.floor(a) + 1; l < b; l++) path.lineTo(pts[l].x, pts[l].y);
-      const e = at(b);
-      path.lineTo(e.x, e.y);
-      return path;
-    };
-    const lim = Math.min(tr, cy);
-    if (lim > 0) this.line(span(0, lim), th.s1, 1.2, 0.9);
-    if (tr > lim) this.line(span(Math.max(0, lim), tr), th.s1, 1.2, 0.25);
-    p.answer_rank.forEach((r, l) => {
-      if (l > tr) return;
-      const { x, y } = pts[l];
-      const past = l > cy + 1e-6;
-      g.globalAlpha = past ? 0.3 : 1;
-      g.fillStyle = r === 0 ? th.ok : th.void;
-      g.strokeStyle = th.ok;
-      g.fillRect(x - 2, y - 2, 4, 4);
-      g.strokeRect(x - 2, y - 2, 4, 4);
-      g.globalAlpha = 1;
-      if (!past) this.label(r === 0 ? "1" : fmt(r + 1), hx + 54, y, r === 0 ? th.ok : alpha(th.text, l === ip.layer && ip.layer < L - 1 ? 1 : 0.5), 7, "right");
-    });
-    if (tr < L - 1) {
-      const e = at(tr);
-      g.fillStyle = th.text;
-      g.fillRect(e.x - 2, e.y - 2, 4, 4);
-    }
-  }
 }
 
 /* attention thumbnails for all heads ------------------------------------------------------------------------- */
@@ -1198,7 +817,7 @@ export async function loadInterp() {
 }
 
 export function defineInterp() {
-  for (const [n, c] of [["ip-lens", LensGrid], ["ip-thumbs", HeadThumbs], ["ip-pattern", PatternView], ["ip-grid", HeadGrid], ["ip-scatter", HeadScatter], ["ip-stack", LayerStack]] as [string, CustomElementConstructor][])
+  for (const [n, c] of [["ip-thumbs", HeadThumbs], ["ip-pattern", PatternView], ["ip-grid", HeadGrid], ["ip-scatter", HeadScatter], ["ip-stack", LayerStack]] as [string, CustomElementConstructor][])
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
@@ -1214,28 +833,60 @@ const STACK_CAMS: Record<StackView, { yaw: number; pitch: number }> = {
 /** The box's size across (tokens), up (layers) and in depth (heads), and the height of each layer's slab. */
 const SX = 2.4, SY = 0.95, SZ = 0.9;
 const slabY = (l: number) => 0.07 + l * 0.078;
+/** Where the query's top five lens entries stand, ranked outward, on the sheet beside the box's front face. */
+const slot = (r: number) => 1.13 + 0.085 * r;
 
 /**
- * GPT-2 as a volume: tokens across, layers up, heads in depth. Each layer is a slab of dots, one per head and key
- * token, lit by how much that head attends from the query token to the key. The heads that move the answer most arc
- * from the query to the tokens they read, white when they push toward the answer and orange when they push toward
- * the foil. The slab's front edge carries the logit lens at each position, so the front camera reads as the lens
- * grid. Its right edge carries each head's direct logit attribution as a bar, so the side camera reads as the
- * attribution map. The query is the last token, unless a row of the selected head's pattern is hovered or pinned.
+ * GPT-2 as a volume: tokens across, layers up, heads in depth.
+ *   - Each layer is a slab of dots, one per head and key token, sized by the attention from the query token.
+ *   - The heads that move the answer most arc from the query to the tokens they read, white when they push toward
+ *     the answer and orange when they push toward the foil. Each head's direct logit attribution stands as a bar on
+ *     the slab's right edge.
+ *   - The logit lens runs along each slab's front edge as a chip per position, green where its top token is the one
+ *     that comes next. The front camera reads it as the lens grid.
+ *   - On a sheet beside the front face, the query's top five lens entries after each layer stand ranked outward.
+ *     A token that stays in the top five runs up the sheet as a stream, so the answer shows climbing to first.
+ *   - The residual stream of each token rises through the slabs, wider where its norm is larger.
+ *   - Each layer's most active MLP neurons at the last position rise from the back edge behind the query.
+ *   - Under the front face, each token stands over its top lens entry at the layer cursor. The layers above the
+ *     cursor stay dim, so stepping the cursor up shows the prediction forming.
+ * The query is the last token, unless a row of the selected head's pattern is hovered or pinned.
  */
 export class LayerStack extends AxCanvas {
+  /** The prompt sequence builds the slabs up when the tab assembles. */
+  protected arrive = "own" as const;
   private yaw = 0;
   private pitch = 0;
   private from = { yaw: 0, pitch: 0 };
   private shown: StackView = "front";
   private dragged = false;
   private P: ((x: number, y: number, z: number) => [number, number]) | null = null;
+  /** The cursor glides from `from` to `ip.layer` over `ms`, starting at `t0`. */
+  private cur = { from: 11, t0: -Infinity, ms: 100 };
+  private chip: [number, number] | null = null;
 
   setView(v: StackView) {
     this.from = { yaw: this.yaw, pitch: this.pitch };
     this.shown = v;
     this.dragged = false;
     this.tween("cam", 550);
+  }
+
+  setLayer(l: number) {
+    l = Math.max(0, Math.min(ip.d!.layers - 1, l));
+    if (l === ip.layer) return;
+    const now = performance.now();
+    const from = this.cursorAt(now);
+    const ms = Math.min(200, 80 + 15 * Math.abs(l - from));
+    this.cur = { from, t0: now, ms };
+    ip.layer = l;
+    redrawFor(this, ms * dur() + 32);
+    this.invalidate();
+    this.dispatchEvent(new Event("layer", { bubbles: true }));
+  }
+
+  private cursorAt(now: number) {
+    return this.cur.from + (ip.layer - this.cur.from) * prog(now, this.cur.t0, this.cur.ms);
   }
 
   private q() {
@@ -1262,22 +913,45 @@ export class LayerStack extends AxCanvas {
     return [...set].map((k) => k.split(":").map(Number) as [number, number]);
   }
 
-  private pick(x: number, y: number): [number, number] | null {
+  /** The lens chip within 9px of (`x`, `y`), as layer and position. */
+  private chipAt(x: number, y: number): [number, number] | null {
+    if (!this.P || !ip.d) return null;
+    const T = P().tokens.length;
+    let best: [number, number] | null = null, bd = 81;
+    for (let l = 0; l < ip.d.layers; l++)
+      for (let i = 0; i < T; i++) {
+        const [px, py] = this.P(this.tx(i), slabY(l), 0), dd = (px - x) ** 2 + (py - y) ** 2;
+        if (dd < bd) (bd = dd), (best = [l, i]);
+      }
+    return best;
+  }
+
+  private headAt(x: number, y: number): [number, number] | null {
     if (!this.P || !ip.d) return null;
     const d = ip.d, q = this.q();
     let best: [number, number] | null = null, bd = 64;
     for (let l = 0; l < d.layers; l++)
       for (let h = 0; h < d.heads; h++)
         for (let i = 0; i <= q; i++) {
-          const [px, py] = this.P(this.tx(i), slabY(l), this.hz(h));
-          const dd = (px - x) ** 2 + (py - y) ** 2;
+          const [px, py] = this.P(this.tx(i), slabY(l), this.hz(h)), dd = (px - x) ** 2 + (py - y) ** 2;
           if (dd < bd) (bd = dd), (best = [l, h]);
         }
     return best;
   }
 
   protected setup() {
+    this.cur.from = ip.layer;
     this.listen(hub, "change", () => this.invalidate());
+    keys(this, {
+      ArrowUp: () => this.setLayer(ip.layer + 1),
+      ArrowDown: () => this.setLayer(ip.layer - 1),
+      Home: () => this.setLayer(0),
+      End: () => this.setLayer(ip.d!.layers - 1),
+    });
+    this.cv.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (Math.abs(e.deltaY) > 2) this.setLayer(ip.layer + (e.deltaY < 0 ? 1 : -1));
+    }, { passive: false });
     let drag: { x: number; y: number; yaw: number; pitch: number; moved: boolean } | null = null;
     this.cv.addEventListener("pointerdown", (e) => {
       drag = { x: e.clientX, y: e.clientY, yaw: this.yaw, pitch: this.pitch, moved: false };
@@ -1290,6 +964,7 @@ export class LayerStack extends AxCanvas {
         if (!drag.moved) {
           drag.moved = true;
           this.dragged = true;
+          tokCardOff(true);
           this.dispatchEvent(new Event("orbit"));
         }
         this.yaw = drag.yaw + dx * 0.008;
@@ -1297,21 +972,36 @@ export class LayerStack extends AxCanvas {
         this.invalidate();
         return;
       }
-      const hd = this.pick(e.offsetX, e.offsetY);
+      const c = this.chipAt(e.offsetX, e.offsetY);
+      this.chip = c;
+      if (c) {
+        const rc = this.cv.getBoundingClientRect(), [cx, cy] = this.P!(this.tx(c[1]), slabY(c[0]), 0);
+        hub.setHover(`tok:${c[1]}`);
+        tokCard(c[1], c[0], rc.left + cx, rc.top + cy + 6, false, rc.top + cy - 6);
+        return;
+      }
+      tokCardOff();
+      const hd = this.headAt(e.offsetX, e.offsetY);
       hub.setHover(hd ? `head:${hd[0]}:${hd[1]}` : null);
     });
     this.cv.addEventListener("pointerup", (e) => {
       const was = drag;
       drag = null;
       if (!was || was.moved) return;
-      const hd = this.pick(e.offsetX, e.offsetY);
+      const c = this.chipAt(e.offsetX, e.offsetY);
+      if (c) return this.setLayer(c[0]);
+      const hd = this.headAt(e.offsetX, e.offsetY);
       if (!hd) return;
       ip.head = hd;
       hub.select([`head:${hd[0]}:${hd[1]}`]);
       changed();
       this.dispatchEvent(new Event("head", { bubbles: true }));
     });
-    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
+    this.cv.addEventListener("pointerleave", () => {
+      this.chip = null;
+      hub.setHover(null);
+      tokCardOff();
+    });
     hub.anchor((id) => {
       if (!ip.d || !this.isConnected || !this.P) return null;
       const rc = this.cv.getBoundingClientRect(), T = P().tokens.length;
@@ -1329,7 +1019,7 @@ export class LayerStack extends AxCanvas {
         return at(this.tx(t < 0 ? T - 1 : t), slabY(l), 0);
       }
       if (id.startsWith("layer:")) return at(0, slabY(Number(id.slice(6))), 0);
-      if (id.startsWith("tok:")) return at(this.tx(Number(id.slice(4))), 0, 0, "text");
+      if (id.startsWith("tok:")) return at(this.tx(Number(id.slice(4))), 0, -0.03, "text");
       return null;
     });
   }
@@ -1337,19 +1027,22 @@ export class LayerStack extends AxCanvas {
   protected draw(th: Theme) {
     const d = ip.d;
     if (!d) return;
-    const g = this.g, p = P(), T = p.tokens.length, L = d.layers, H = d.heads, q = this.q();
+    const g = this.g, p = P(), T = p.tokens.length, L = d.layers, H = d.heads, q = this.q(), now = performance.now();
     if (!this.dragged) {
       const k = this.eased("cam"), to = STACK_CAMS[this.shown];
       this.yaw = this.from.yaw + (to.yaw - this.from.yaw) * k;
       this.pitch = this.from.pitch + (to.pitch - this.from.pitch) * k;
     }
+    // during the prompt sequence the slabs build up from L0, each fading in over 80 ms
+    const ms = seqMs(now), rise = (l: number) => (ms === Infinity ? 1 : clamp((ms - 30 - 22 * l) / 80));
+    const cur = this.cursorAt(now), dim = (l: number) => 0.3 + 0.7 * clamp(cur - l + 1);
     const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
     const raw = (x: number, y: number, z: number): [number, number] => {
       const X = (x - 0.5) * SX, U = y * SY, D = (z - 0.5) * SZ;
       return [X * cy - D * sy, -((X * sy + D * cy) * sp + U * cp)];
     };
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const x of [0, 1.06]) for (const y of [0, 1.02]) for (const z of [0, 1]) {
+    for (const x of [0, slot(4) + 0.06]) for (const y of [0, 1.02]) for (const z of [0, 1.06]) {
       const [a, b] = raw(x, y, z);
       (x0 = Math.min(x0, a)), (x1 = Math.max(x1, a)), (y0 = Math.min(y0, b)), (y1 = Math.max(y1, b));
     }
@@ -1372,27 +1065,34 @@ export class LayerStack extends AxCanvas {
     const xq = this.tx(q), sel = (l: number, h: number) => ip.head[0] === l && ip.head[1] === h;
     const dscale = Math.max(0.3, ...p.dla.flat().map(Math.abs));
     const nextOf = (i: number) => (i < T - 1 ? p.tokens[i + 1] : p.answer);
+    const goal = nextOf(q), foil = q === T - 1 ? p.foil : "";
+    const tokInk = (t: string, a: number) => alpha(t === goal ? th.ok : t === foil ? th.s4 : th.text, a);
+    const top = Math.max(0, Math.min(L - 1, Math.floor(ms === Infinity ? L - 1 : (ms - 30) / 22)));
 
-    // the residual stream of each token, rising through the slabs: brighter where its norm is larger
+    // the residual stream of each token, rising through the slabs, wider where its norm is larger
     let rmax = 1;
     for (const row of p.resid) for (const v of row) rmax = Math.max(rmax, v);
     for (let i = 0; i < T; i++)
-      for (let l = 0; l < L; l++) {
-        const a = i === q ? 0.75 : 0.05 + 0.25 * Math.sqrt(p.resid[l + 1][i] / rmax);
-        line([[this.tx(i), l ? slabY(l - 1) : 0, 0], [this.tx(i), slabY(l), 0]], alpha(i === q ? th.accent : th.text, a), i === q ? 1.2 : 1);
+      for (let l = 0; l <= top; l++) {
+        const n = Math.sqrt(p.resid[l + 1][i] / rmax);
+        line([[this.tx(i), l ? slabY(l - 1) : 0, 0], [this.tx(i), slabY(l), 0]], alpha(i === q ? th.accent : th.text, (i === q ? 0.75 : 0.08 + 0.2 * n) * dim(l)), 0.6 + 2 * n);
       }
-    line([[xq, slabY(L - 1), 0], [xq, 1.02, 0]], alpha(th.accent, 0.75), 1.2);
+    if (top === L - 1) line([[xq, slabY(L - 1), 0], [xq, 1.02, 0]], alpha(th.accent, 0.75), 1.2);
 
     const loud = this.loud();
+    let mmax = 1;
+    for (const row of p.mlp) for (const [, a] of row) mmax = Math.max(mmax, a);
     for (let l = 0; l < L; l++) {
-      const y = slabY(l);
-      // the slab as a faint plate, its outline, and the query's line through it in depth
+      const y = slabY(l), r = rise(l), on = l === ip.layer;
+      if (r <= 0) continue;
+      g.globalAlpha = r;
+      // the slab as a faint plate, its outline, and the query's line through it in depth; the cursor's slab is lit
       g.beginPath();
       for (const [x, z] of [[0, 0], [1, 0], [1, 1], [0, 1]]) g.lineTo(...Pj(x, y, z));
       g.closePath();
-      g.fillStyle = alpha(th.text, 0.025);
+      g.fillStyle = alpha(on ? th.accent : th.text, on ? 0.07 : 0.025);
       g.fill();
-      line([[0, y, 0], [1, y, 0], [1, y, 1], [0, y, 1], [0, y, 0]], alpha(th.text, front ? 0.1 : 0.16));
+      line([[0, y, 0], [1, y, 0], [1, y, 1], [0, y, 1], [0, y, 0]], on ? alpha(th.accent, 0.5) : alpha(th.text, front ? 0.1 : 0.16));
       line([[xq, y, 0], [xq, y, 1]], alpha(th.accent, 0.22));
       // one dot per head and key, its size and ink by the attention from the query to that key
       const bins = Array.from({ length: 6 }, () => new Path2D());
@@ -1400,32 +1100,35 @@ export class LayerStack extends AxCanvas {
         for (let i = 0; i <= q; i++) {
           const v = p.attn[l][h][q][i];
           if (v < 0.02 && !side) continue;
-          const [sx, sy2] = Pj(this.tx(i), y, this.hz(h)), r = 0.6 + 2.4 * Math.sqrt(v);
-          bins[Math.min(5, Math.floor(v * 6))].rect(sx - r / 2, sy2 - r / 2, r, r);
+          const [sx, sy2] = Pj(this.tx(i), y, this.hz(h)), rr = 0.6 + 2.4 * Math.sqrt(v);
+          bins[Math.min(5, Math.floor(v * 6))].rect(sx - rr / 2, sy2 - rr / 2, rr, rr);
         }
       bins.forEach((b, n) => {
-        g.fillStyle = alpha(th.text, 0.12 + 0.17 * n);
+        g.fillStyle = alpha(th.text, (0.12 + 0.17 * n) * dim(l));
         g.fill(b);
       });
-      // the lens along the front edge: each position's top token, lit by its probability, green where it is the
-      // token that comes next
+      // the lens along the front edge, a chip per position standing in the plane of the tokens and layers
       for (let i = 0; i < T; i++) {
-        const [tok, pr] = p.lens[l][i][0], hit = tok === nextOf(i);
-        const [sx, sy2] = Pj(this.tx(i), y, 0), w = Math.max(3, Math.min(cw - 3, 44)), hh = 11;
-        // a chip standing on the slab's front edge, in the plane of the tokens and layers
+        const [tok, pr] = p.lens[l][i][0], hit = tok === nextOf(i), hov = this.chip?.[0] === l && this.chip[1] === i;
+        const [sx, sy2] = Pj(this.tx(i), y, 0), w = Math.max(3, Math.min(cw - 3, 44));
         const xa = this.tx(i) - w / cw / T / 2, xb = 2 * this.tx(i) - xa, ya = y - 0.012, yb = y + 0.012;
         g.beginPath();
         for (const [x, yy] of [[xa, ya], [xb, ya], [xb, yb], [xa, yb]] as const) g.lineTo(...Pj(x, yy, 0));
         g.closePath();
-        g.fillStyle = alpha(hit ? th.ok : th.text, 0.06 + 0.55 * pr);
+        g.fillStyle = alpha(hit ? th.ok : th.text, (0.06 + 0.55 * pr) * dim(l));
         g.fill();
-        if (front && (cw > 30 || i === q)) {
+        if (hov) {
+          g.strokeStyle = th.accent;
+          g.lineWidth = 1;
+          g.stroke();
+        }
+        if (front && cw > 30) {
           this.font(7);
           g.save();
           g.beginPath();
-          g.rect(sx - w / 2, sy2 - hh / 2 - 4, w, hh + 8);
+          g.rect(sx - w / 2, sy2 - 9, w, 18);
           g.clip();
-          drawTok(g, tok, sx - w / 2 + 2, sy2, alpha(hit ? th.ok : th.text, 0.5 + 0.5 * Math.min(1, pr * 2)), alpha(th.text, 0.25));
+          drawTok(g, tok, sx - w / 2 + 2, sy2, alpha(hit ? th.ok : th.text, (0.5 + 0.5 * Math.min(1, pr * 2)) * dim(l)), alpha(th.text, 0.25));
           g.restore();
         }
       }
@@ -1436,14 +1139,62 @@ export class LayerStack extends AxCanvas {
         line([[1.03, y, z], [1.03, y + v * 0.07, z]], alpha(v > 0 ? th.s1 : th.s4, 0.35 + 0.6 * Math.min(1, Math.abs(v))), 2);
       }
       line([[1.03, y, 0], [1.03, y, 1]], alpha(th.text, 0.12));
-      this.label(`L${l}`, Pj(0, y, 0)[0] - 8, Pj(0, y, 0)[1], alpha(th.text, l === q ? 1 : 0.5), 7, "right");
+      // the layer's most active MLP neurons at the last position, rising from the back edge behind the query
+      p.mlp[l].forEach(([n, a], j) => {
+        const x = this.tx(T - 1) - 0.012 * (j + 1);
+        line([[x, y, 1.04], [x, y + (a / mmax) * 0.06, 1.04]], alpha(th.s2, 0.35 + 0.55 * (a / mmax)), 1.5);
+        if (on && !front && j < 3) {
+          const [nx, ny] = Pj(x, y + (a / mmax) * 0.06, 1.04);
+          this.label(`N${n}`, nx, ny - 5, alpha(th.s2, 0.8), 6, "center");
+        }
+      });
+      const [lx, ly] = Pj(0, y, 0);
+      this.label(`L${l}`, lx - 8, ly, on ? th.accent : alpha(th.text, 0.5), 7, "right");
       const rk = p.answer_rank[l];
-      this.label(rk === 0 ? "TOP" : `#${rk + 1}`, Pj(0, y, 0)[0] - 26, Pj(0, y, 0)[1], rk === 0 ? th.ok : alpha(th.text, 0.3), 6.5, "right");
+      this.label(rk === 0 ? "TOP" : `#${rk + 1}`, lx - 26, ly, rk === 0 ? th.ok : alpha(th.text, 0.3), 6.5, "right");
+      g.globalAlpha = 1;
+    }
+
+    // the query's top five lens entries after each layer, ranked outward on a sheet beside the front face. Each
+    // token that stays in the top five runs up the sheet as a stream, as wide as its probability.
+    {
+      const at = (l: number, t: string) => p.lens[l][q].findIndex(([s]) => s === t);
+      line([[slot(0) - 0.04, 0.02, 0], [slot(4) + 0.04, 0.02, 0]], alpha(th.text, 0.2));
+      for (let r = 0; r < 5; r++) {
+        const [sx, sy2] = Pj(slot(r), 0.02, 0);
+        this.label(`#${r + 1}`, sx, sy2 + 8, alpha(th.text, 0.4), 6, "center");
+      }
+      for (let l = 0; l <= top; l++) {
+        const y = slabY(l);
+        g.globalAlpha = rise(l);
+        p.lens[l][q].forEach(([t, pr], r) => {
+          const key = t === goal || t === foil, ink = tokInk(t, key ? 0.9 : 0.4);
+          const r0 = l ? at(l - 1, t) : -1;
+          if (r0 >= 0) line([[slot(r0), slabY(l - 1), 0], [slot(r), y, 0]], ink, 0.6 + 5 * pr);
+          const [nx, ny] = Pj(slot(r), y, 0);
+          g.fillStyle = ink;
+          g.fillRect(nx - 1.5, ny - 1.5, 3, 3);
+          if (l === L - 1) {
+            this.font(r ? 6.5 : 7.5, true, r ? 500 : 600);
+            g.save();
+            g.translate(nx, ny - 6);
+            g.rotate(-Math.PI / 4);
+            drawTok(g, t, 0, 0, tokInk(t, key ? 1 : 0.6), alpha(th.text, 0.25));
+            this.label(pct(pr), -4, 0, alpha(th.text, 0.4), 6, "right");
+            g.restore();
+          } else if (r0 < 0 && (key || r < 2)) {
+            this.font(6.5);
+            drawTok(g, t, nx + 4, ny + 5, ink, alpha(th.text, 0.25));
+          }
+        });
+        g.globalAlpha = 1;
+      }
     }
 
     // the loudest heads: a node on the query's line at the head's depth, and an arc to each key it reads. A lit or
     // selected head's row runs across its slab.
     for (const [l, h] of loud) {
+      if (rise(l) < 1) continue;
       if (hub.isLit(`head:${l}:${h}`) || sel(l, h)) line([[0, slabY(l), this.hz(h)], [1, slabY(l), this.hz(h)]], alpha(sel(l, h) ? th.accent : th.text, 0.35));
       const y = slabY(l), z = this.hz(h), v = p.dla[l][h], lit = hub.isLit(`head:${l}:${h}`) || sel(l, h);
       const ink = sel(l, h) ? th.accent : v >= 0 ? th.s1 : th.s4;
@@ -1487,24 +1238,24 @@ export class LayerStack extends AxCanvas {
       if (mk && lit) noteTag(g, th, mk.notes.join(" "), nx + 6, ny + 8, mk.sev);
     }
 
-    // the tokens on the floor, and the prediction above the query's line
-    for (let i = 0; i < T && !side; i++) {
-      const [sx, sy2] = Pj(this.tx(i), 0, 0);
-      this.font(i === q ? 7.5 : 7, true, i === q ? 600 : 500);
-      g.save();
-      g.translate(sx, sy2 + 6);
-      if (cw < 34) g.rotate(-Math.PI / 4);
-      drawTok(g, p.tokens[i], 0, 0, i === q ? th.accent : hub.isLit(`tok:${i}`) ? th.text : alpha(th.text, 0.6), alpha(th.text, 0.25), cw < 34 ? "right" : "left");
-      g.restore();
-    }
-    if (q === T - 1) {
-      const [tx, ty] = Pj(xq, 1.02, 0);
-      p.top.slice(0, 4).forEach(([t, v], n) => {
-        const y = ty - 10 - (3 - n) * 11, ink = t === p.answer ? th.ok : t === p.foil ? th.s4 : alpha(th.text, 0.55);
-        this.font(n ? 7 : 8, true, n ? 500 : 600);
-        drawTok(g, t, tx + 6, y, ink, alpha(th.text, 0.25));
-        this.label(pct(v), tx - 6, y, alpha(th.text, 0.45), 6.5, "right");
-      });
+    // under the front face: each token over its top lens entry at the cursor's layer, the text laid along the face
+    const cl = Math.round(cur);
+    if (!side) {
+      const [ax, ay] = Pj(0, 0, 0), [bx, by] = Pj(1, 0, 0), [dx, dy] = Pj(0, -1, 0);
+      const ux = Math.hypot(bx - ax, by - ay), uy = Math.hypot(dx - ax, dy - ay);
+      for (let i = 0; i < T; i++) {
+        const [tok, pr] = p.lens[cl][i][0], hit = tok === nextOf(i);
+        const [fx, fy] = Pj(this.tx(i) - 0.42 / T, 0, 0);
+        g.save();
+        g.transform((bx - ax) / ux, (by - ay) / ux, (dx - ax) / uy, (dy - ay) / uy, fx, fy);
+        this.font(i === q ? 7.5 : 7, true, i === q ? 600 : 500);
+        drawTok(g, p.tokens[i], 0, 9, i === q ? th.accent : hub.isLit(`tok:${i}`) ? th.text : alpha(th.text, 0.6), alpha(th.text, 0.25));
+        this.font(6.5);
+        drawTok(g, tok, 0, 20, alpha(hit ? th.ok : th.text, 0.35 + 0.6 * Math.min(1, pr * 2)), alpha(th.text, 0.2));
+        g.restore();
+      }
+      const [lx, ly] = Pj(0, 0, 0);
+      this.label(`L${cl}`, lx - 8, ly + 20, alpha(th.accent, 0.8), 6.5, "right");
     }
     if (!front)
       for (let h = 0; h < H; h += side ? 1 : H - 1) {
@@ -1517,17 +1268,16 @@ export class LayerStack extends AxCanvas {
 const ORBIT: Record<string, Slot> = {
   I1: [0.345, 0, 0.655, 0.19],
   I9: [0, 0, 0.32, 0.64],
-  I2: [0.345, 0.235, 0.18, 0.33],
+  I3: [0.345, 0.235, 0.18, 0.33],
   I5: [0.545, 0.235, 0.25, 0.43, "bare"],
   I4: [0.815, 0.235, 0.185, 0.43],
-  I3: [0, 0.72, 0.2, 0.28],
   I6: [0.4, 0.72, 0.2, 0.28],
 };
 
 export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = ip.d!;
   stage.innerHTML = `
-    <ax-split id="ip-left2" dir="col" sizes="10,56,34">
+    <ax-split id="ip-left3" dir="col" sizes="10,60,30">
       <ax-panel code="I1" title="Prompt" sub="Tokens" class="ip-prompt">
         <ax-segment slot="head" id="ip-prompt"></ax-segment>
         <div class="ip-toks" id="ip-toks"></div>
@@ -1539,11 +1289,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
         </ax-panel>
         <ax-panel code="I4" id="ip-side"></ax-panel>
       </ax-split>
-      <ax-split id="ip-bot2" dir="row" sizes="34,22,22,22">
-        <ax-panel code="I2" title="Logit" sub="Lens" foldable>
-        <ax-segment slot="head" id="ip-mode" options="lens=LENS,mlp=MLP"></ax-segment>
-          <ip-lens class="fill"></ip-lens>
-        </ax-panel>
+      <ax-split id="ip-bot3" dir="row" sizes="36,32,32">
         <ax-panel code="I3" title="Attention" sub="All heads" foldable stacked>
           <ip-thumbs class="fill"></ip-thumbs>
         </ax-panel>
@@ -1575,7 +1321,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   view.setAttribute("value", "front");
   view.addEventListener("change", () => view.value && stack.setView(view.value as StackView));
   stack.addEventListener("orbit", () => (view.value = ""));
-  new Orbit(stage.querySelector<HTMLElement>("#ip-left2")!, "interp", ORBIT);
+  new Orbit(stage.querySelector<HTMLElement>("#ip-left3")!, "interp", ORBIT);
   ctx.innerHTML = "";
   for (const [k, v] of [["MODEL", "GPT-2 small"], ["PARAMS", `${fmt(d.params / 1e6, 1)}M`], ["SHAPE", `${d.layers}L · ${d.heads}H · d${d.d_model}`], ["VOCAB", fmt(d.vocab)]]) {
     const w = el("span");
@@ -1587,15 +1333,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   seg.setAttribute("options", d.prompts.map((p) => `${p.id}=${p.id.toUpperCase()}`).join(","));
   seg.setAttribute("value", d.prompts[ip.p].id);
   const toks = stage.querySelector<HTMLElement>("#ip-toks")!;
-  const lens = stage.querySelector<LensGrid>("ip-lens")!;
   const pattern = stage.querySelector<PatternView>("ip-pattern")!;
-  const mode = stage.querySelector("#ip-mode") as HTMLElement & { value: string };
-  mode.setAttribute("value", ip.mode);
-  mode.addEventListener("change", () => {
-    ip.mode = mode.value === "mlp" ? "mlp" : "lens";
-    tokCardOff(true);
-    lens.grow();
-  });
 
   const paintToks = () => {
     const p = P();
@@ -1656,14 +1394,14 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     run();
     startSeq(toks);
   });
-  lens.addEventListener("layer", () => {
+  stack.addEventListener("layer", () => {
     const f = tip.follow;
     if (f && tip.on) tokCard(f.t, ip.layer, f.x, f.y, true);
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && ip.pin >= 0) pattern.pin(-1);
   }, { signal: hub.signal });
-  // the prompt sequence is I1's and I2's part of the tab-entry assembly
+  // the prompt sequence is I1's and I9's part of the tab-entry assembly
   toks.dataset.arrive = "";
   stage.addEventListener("assemble", (e) => startSeq(toks, (e as CustomEvent<{ at: (n: Element) => number }>).detail.at(toks)), { signal: hub.signal });
   paintToks();
