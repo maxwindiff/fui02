@@ -13,7 +13,7 @@ export interface Card {
 }
 
 let box: HTMLElement | null = null;
-let lead: HTMLElement | null = null;
+let leadIn: HTMLElement | null = null;
 let owner: object | null = null;
 let shown = "";
 let timer = 0;
@@ -25,16 +25,17 @@ let timer = 0;
  *
  * A card plays the hover chain: a leader extends from the point toward the card's nearest corner after 80 ms, then
  * the card appears and its values decode. While it shows, a call with the same card only moves it, and a new card
- * writes its values plainly, so a sweep does not flash scrambled digits.
+ * writes its values plainly, so a sweep does not flash scrambled digits. A view that places the card itself and draws
+ * its own leader passes `lead` false.
  */
-export function showCard(who: object, c: Card, x: number, y: number) {
+export function showCard(who: object, c: Card, x: number, y: number, lead = true) {
   if (!box) {
     box = el("div", "ax-card");
     box.setAttribute("role", "tooltip");
-    lead = el("i", "ax-card__lead-in");
+    leadIn = el("i", "ax-card__lead-in");
   }
   const host = document.querySelector("ax-screen") ?? document.body;
-  if (box.parentElement !== host) host.append(box, lead!);
+  if (box.parentElement !== host) host.append(box, leadIn!);
   owner = who;
   const key = JSON.stringify(c);
   const fresh = !box.classList.contains("is-on");
@@ -60,7 +61,8 @@ export function showCard(who: object, c: Card, x: number, y: number) {
   box.style.left = `${bx - hr.left}px`;
   box.style.top = `${by - hr.top}px`;
   const cx = bx > x ? bx : bx + w, cy = by > y ? by : by + h;
-  const ln = lead!;
+  const ln = leadIn!;
+  if (!lead) return void ln.classList.remove("is-on");
   ln.style.left = `${x - hr.left}px`;
   ln.style.top = `${y - hr.top}px`;
   ln.style.width = `${Math.hypot(cx - x, cy - y)}px`;
@@ -100,7 +102,7 @@ function fill(box: HTMLElement, c: Card) {
 /** Takes the card down whoever shows it, for when the views behind it are replaced. */
 export function dropCard() {
   box?.classList.remove("is-on");
-  lead?.classList.remove("is-on");
+  leadIn?.classList.remove("is-on");
   owner = null;
 }
 

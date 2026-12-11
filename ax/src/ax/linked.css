@@ -86,7 +86,8 @@ ax-links { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 /* persistent leaders (links.ts persist) fade in at about 12% once a select's own leaders have faded */
 .links__path.is-faint { opacity: 0.12; animation: links-in calc(0.15s * var(--ax-mdur)) linear var(--at, 0ms) both; }
 .links__pulse { fill: none; stroke: var(--ax-text); stroke-width: 1.5; stroke-dasharray: 0.05 2; animation: links-pulse calc(0.09s * var(--ax-mdur)) var(--ax-mease) calc(var(--at, 0ms) - 0.09s * var(--ax-mdur)) both; }
-.links__lock { fill: none; stroke: var(--ax-accent); stroke-width: 1.25; transform-box: fill-box; transform-origin: center; animation: links-lock calc(0.12s * var(--ax-mdur)) var(--ax-mease) var(--at, 0ms) both; --lo: min(1, calc(var(--lk, 1) * 1.6)); opacity: var(--lo); }
+/* links.ts sets each lock's transform-origin to its target's centre, so the lock closes on the target */
+.links__lock { fill: none; stroke: var(--ax-accent); stroke-width: 1.25; transform-box: view-box; animation: links-lock calc(0.12s * var(--ax-mdur)) var(--ax-mease) var(--at, 0ms) both; --lo: min(1, calc(var(--lk, 1) * 1.6)); opacity: var(--lo); }
 .links__dot { animation: links-in 0.05s linear calc(var(--at, 0ms) + 60ms * var(--ax-mdur)) both; }
 .links__svg > g.is-out { animation: links-out 0.15s linear both; }
 @keyframes links-trace { from { stroke-dashoffset: 1; opacity: calc(0.9 * var(--lk, 1)); } 70% { opacity: calc(0.9 * var(--lk, 1)); } to { stroke-dashoffset: 0; opacity: calc(0.45 * var(--lk, 1)); } }
@@ -94,9 +95,12 @@ ax-links { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
 @keyframes links-pulse { 0% { stroke-dashoffset: 0; opacity: 0; } 6% { opacity: 1; } 88% { opacity: 1; } 100% { stroke-dashoffset: -0.95; opacity: 0; } }
 @keyframes links-in { from { opacity: 0; } }
 @keyframes links-out { to { opacity: 0; } }
-/* a row's corners close from just outside it, since a wide box scaled like a mark would fly across the screen */
+/* a row's bracket rises from below it, since a wide box scaled like a mark would fly across the screen, and the
+   chevrons around a label close in from the sides */
 .links__lock.is-row { animation-name: links-lock-row; }
+.links__lock.is-text { animation-name: links-lock-text; }
 @keyframes links-lock-row { from { transform: scale(1.06, 1.8); opacity: 0; } }
+@keyframes links-lock-text { from { transform: scale(1.5, 1); opacity: 0; } }
 @keyframes links-lock { from { transform: scale(1.8); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .links__path, .links__lock, .links__dot, .links__svg > g, .ax-issues__row.is-new { animation: none !important; }

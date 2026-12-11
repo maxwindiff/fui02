@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, el, fmt, type Theme, type AxTable, type Column, type Row, hub, within, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job, rangeDrag, log10 } from "../ax";
+import { AxCanvas, alpha, el, fmt, type Theme, type AxTable, type Column, type Row, hub, within, type Spot, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job, rangeDrag, log10 } from "../ax";
 
 /* data ------------------------------------------------------------------------------------------------------- */
 
@@ -343,7 +343,7 @@ export class TraceView extends AxCanvas {
   private anchorOf(id: string) {
     if (!perf.t || !this.isConnected) return null;
     const rc = this.cv.getBoundingClientRect();
-    let p: { x: number; y: number } | null = null;
+    let p: Spot | null = null;
     if (id.startsWith("slice:")) {
       const [r, t, i] = id.slice(6).split(":").map(Number);
       const s = slice(r, t, i);
@@ -351,10 +351,10 @@ export class TraceView extends AxCanvas {
       if (!row) return null;
       const x0 = Math.max(LEFT, this.x(s[0])), x1 = Math.min(this.w, this.x(s[0] + s[1]));
       if (x1 < LEFT || x0 > this.w) return null;
-      p = { x: rc.left + (x0 + x1) / 2, y: rc.top + row.y - this.scrollY0 + row.h / 2 };
+      p = { x: rc.left + (x0 + x1) / 2, y: rc.top + row.y - this.scrollY0 + row.h / 2, w: Math.max(4, x1 - x0), h: row.h - 1, kind: "row" };
     } else if (id.startsWith("rank:")) {
       const row = this.rows.find((x) => x.label && x.rank === Number(id.slice(5)));
-      if (row) p = { x: rc.left + LEFT - 4, y: rc.top + row.y - this.scrollY0 + row.h / 2 };
+      if (row) p = { x: rc.left + LEFT / 2, y: rc.top + row.y - this.scrollY0 + row.h / 2, w: LEFT - 4, h: row.h - 1, kind: "row" };
     }
     return p && within(this, p) ? p : null;
   }
@@ -731,7 +731,7 @@ export class Roofline extends AxCanvas {
       const p = this.pts.find((x) => `roof:${x.name}:${x.shape}` === id);
       if (!p) return null;
       const rc = this.cv.getBoundingClientRect();
-      const q = { x: rc.left + this.X(p.ai), y: rc.top + this.Y(p.gf) };
+      const q: Spot = { x: rc.left + this.X(p.ai), y: rc.top + this.Y(p.gf), r: 1.6 + Math.min(4, Math.log10(p.n + 1) * 1.4) + 1, kind: "point" };
       return within(this, q) ? q : null;
     });
     this.cv.addEventListener("click", () => {
@@ -1108,7 +1108,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
     const tr = table.querySelectorAll("tbody tr")[idx] as HTMLElement | undefined;
     if (!tr) return null;
     const rc = tr.getBoundingClientRect();
-    const p = { x: rc.left + rc.width / 2, y: rc.top + rc.height / 2, w: rc.width, h: rc.height };
+    const p: Spot = { x: rc.left + rc.width / 2, y: rc.top + rc.height / 2, w: rc.width, h: rc.height, kind: "row" };
     return within(table, p) ? p : null;
   });
   table.decorate = (r, tr) => {

@@ -80,7 +80,7 @@ A custom canvas view extends `AxCanvas` and implements `draw(th)`. The base clas
 - `cellAt()` finds the grid cell under the pointer.
 - `rangeDrag()` handles the press, edge grab, move and release of a window on an overview strip.
 
-`showCard()` from `src/ax/card.ts` shows a hover card at the pointer, and `heatColor()`, `hatchPattern()` and `solid()` cover the shared fills.
+`showCard()` from `src/ax/card.ts` shows a hover card at the pointer, with a leader from the pointer unless the view passes `lead` false to place the card and draw its own leader, and `heatColor()`, `hatchPattern()` and `solid()` cover the shared fills.
 
 ## Visual design
 
@@ -102,6 +102,9 @@ P2 imitates spot-color print. Ultramarine is the main ink, and pink, teal and or
 - replaces the haze with paper grain
 - draws panel borders and header rules in solid ink
 - gives cards and tooltips an opaque paper background with a hard offset shadow
+- raises the muted text strengths, `t70` to 81% and `t45` to 71%, and keeps the system's stem darkening on text, since pale tints of thin type are hard to read on paper
+
+Canvas text under a print palette prints a weight heavier, and its alpha is raised to the power 0.6, which lifts muted labels the same way.
 
 ### Type
 
@@ -220,9 +223,19 @@ Views in an app share records by id, such as `rank:3`, `slice:1:0:812` or `head:
 1. Between panels, a leader leaves the source panel by the edge facing the target, runs along the gutter, and turns into the target. A target below or above takes the gutter under or over the source first, since layouts split into rows of panels. Within a panel, a leader leaves sideways and bends at 45 degrees.
 2. The stretches of a leader that cross a panel draw at 40% strength through an SVG mask, so lines over plots and small text stay quiet. Gutter stretches draw at full strength.
 3. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 90 ms, with a short white pulse at its head.
-4. Four corner brackets close on the target by scaling in over 120 ms, then hold still. They keep inside their panel and the viewport.
+4. A lock closes on the target by scaling in toward it over 120 ms, then holds still. It keeps inside its panel and the viewport.
 
-An anchor can also give the radius `r` of the mark at its point, and the brackets then clear the mark by 3px. An anchor for a table row gives the row's width `w` and height `h` instead. The brackets then sit in the row's corners, and leaders meet the row's edge on the side facing the other end.
+An anchor gives the `kind` of element at its point, and the lock takes a shape for that kind. Each shape stands clear of the element, so a small point or the text in a cell stays legible:
+
+| `kind` | Element | Lock |
+|---|---|---|
+| `point` | a point on a line or a scatter, an event on a track | a ring with four ticks |
+| `cell` | a cell in a matrix, a heat map or a hex dump, a block in a graph | four corners just outside the cell |
+| `row` | a row in a table or a list, a span on a timeline, a row's label | an open bracket under the row, rising from below |
+| `text` | a token or a label | two chevrons pointing in from the sides, closing in sideways |
+| `object` | an object in a 3D scene | a diamond with a dot on the point |
+
+A point or an object can give the radius `r` of the mark drawn there, and the lock then clears it. The other kinds give the width `w` and height `h` of the box centred on the point. Without a `kind`, an anchor with a width counts as a row and any other as a point. Leaders stop at the outside of the lock, on the side facing the other end.
 
 The hub plays each gesture as a ripple, so a selection reaches the views one after another instead of all at once. On a select, an opened finding or a hover, it stamps the time and the point of the gesture and asks every anchor where the records are. Then it times a lock for each point:
 
@@ -314,12 +327,12 @@ Contrast ratios of each ink on the panel ground, against the WCAG thresholds of 
 | Palette | text | t70 | t45 | s1 | s2 | s3 | s4 | ok | warn | alert |
 |---|---|---|---|---|---|---|---|---|---|---|
 | P1 | 15.2 | 7.9 | 5.4 | 16.6 | 6.5 | 9.4 | 7.8 | 11.2 | 11.1 | 5.6 |
-| P2 | 8.8 | 4.7 | 3.3 | 8.8 | 3.0 | 2.8 | 2.1 | 3.0 | 2.1 | 3.3 |
-| P3 | 13.8 | 7.4 | 5.2 | 13.4 | 8.9 | 10.0 | 8.1 | 7.7 | 11.1 | 5.3 |
-| P4 | 11.2 | 4.6 | 3.2 | 7.1 | 3.8 | 2.7 | 3.0 | 2.9 | 2.7 | 3.6 |
+| P2 | 8.8 | 6.1 | 4.8 | 8.8 | 3.0 | 2.8 | 2.1 | 3.0 | 2.1 | 3.3 |
+| P3 | 15.2 | 8.0 | 5.6 | 13.4 | 8.9 | 10.0 | 8.1 | 7.7 | 11.1 | 5.3 |
+| P4 | 14.8 | 5.7 | 3.7 | 7.1 | 3.8 | 2.7 | 3.0 | 2.9 | 2.7 | 3.6 |
 | P5 | 14.7 | 7.6 | 5.3 | 10.8 | 14.6 | 17.1 | 8.8 | 12.5 | 10.6 | 5.7 |
 
-The dark palettes pass for every ink. On the light palettes P2 and P4, the `t45` strength falls under 4.5, so small muted labels there read below the body-text threshold, and the orange, teal and warn inks fall under 3. The `t22` and `t08` strengths are for rules and empty cells, not text, and their ratios are under 3 on every palette.
+The dark palettes pass for every ink. On P4, the `t45` strength falls under 4.5, so small muted labels there read below the body-text threshold. On both light palettes, the orange, teal and warn inks fall under 3. The `t22` and `t08` strengths are for rules and empty cells, not text, and their ratios are under 3 on every palette.
 
 ## Components
 

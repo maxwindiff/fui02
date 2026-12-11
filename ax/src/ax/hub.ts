@@ -45,10 +45,22 @@ export interface Mark {
 }
 
 /**
- * A view's point for a record. The radius of a small mark there, or the width and height of a row centred on the
- * point, set the size of the lock brackets.
+ * The kind of element an anchor points at, which picks the shape of its lock:
+ * - `point`: a point on a line or a scatter, ringed with four ticks;
+ * - `cell`: a cell in a matrix, a heat map or a hex dump, or a block in a graph, framed by four corners;
+ * - `row`: a row in a table or a list, or a span on a timeline, held in an open bracket under it;
+ * - `text`: a token or a label, between two inward chevrons;
+ * - `object`: an object in a 3D scene, in a diamond with a dot on the point.
  */
-export type Anchor = (id: string) => { x: number; y: number; r?: number; w?: number; h?: number } | null;
+export type Target = "point" | "cell" | "row" | "text" | "object";
+
+/**
+ * A view's point for a record. The radius `r` of a small mark there, or the width and height of a box centred on the
+ * point, set the size of the lock. Without a `kind`, a point with a width is a row and any other is a point.
+ */
+export type Spot = { x: number; y: number; r?: number; w?: number; h?: number; kind?: Target };
+
+export type Anchor = (id: string) => Spot | null;
 
 type P = { x: number; y: number };
 
@@ -62,6 +74,7 @@ export interface Hit {
   r?: number;
   w?: number;
   h?: number;
+  kind?: Target;
   /** When the lock lands, in ms on the `performance.now()` clock. */
   at: number;
   /** Whether the hit sits in the panel the gesture came from, so no leader runs to it. */
@@ -80,7 +93,7 @@ export interface Ripple {
   kind: "select" | "open" | "hover";
   t0: number;
   /** Where leaders start: the nearest hit in the source panel, or the point of the gesture. */
-  from: (P & { w?: number; h?: number }) | null;
+  from: Spot | null;
   /** The panel the gesture came from. */
   panel: Element | null;
   hits: Hit[];
@@ -224,7 +237,7 @@ class Hub extends EventTarget {
   }
 
   locate(id: string) {
-    const out: { x: number; y: number; r?: number; w?: number; h?: number }[] = [];
+    const out: Spot[] = [];
     for (const a of this.anchors) {
       const p = a(id);
       if (p) out.push(p);
@@ -277,7 +290,7 @@ class Hub extends EventTarget {
     for (const id of ids)
       this.locate(id).forEach((p, n) => {
         const pan = panelAt(p);
-        hits.push({ id, n, x: p.x, y: p.y, r: p.r, w: p.w, h: p.h, at: t0, src: !!panel && pan === panel, panel: pan });
+        hits.push({ id, n, x: p.x, y: p.y, r: p.r, w: p.w, h: p.h, kind: p.kind, at: t0, src: !!panel && pan === panel, panel: pan });
       });
     if (hits.length > 48) hits.length = 48;
     const dist = (h: Hit) => (from ? Math.hypot(h.x - from.x, h.y - from.y) : 0);
@@ -292,7 +305,7 @@ class Hub extends EventTarget {
     }
     const src = hits.filter((h) => h.src).sort((a, b) => dist(a) - dist(b))[0];
     const end = hits.reduce((m, h) => Math.max(m, h.at), t0);
-    return { kind, t0, from: src ? { x: src.x, y: src.y, w: src.w, h: src.h } : from, panel, hits, end };
+    return { kind, t0, from: src ? { x: src.x, y: src.y, r: src.r, w: src.w, h: src.h, kind: src.kind } : from, panel, hits, end };
   }
 }
 

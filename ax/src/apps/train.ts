@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
+import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
 import type { AxStat } from "../ax/type";
 
 interface RankCols {
@@ -159,7 +159,7 @@ export class TrainLoss extends AxCanvas {
   private anchorOf(id: string) {
     if (!run.d || !this.isConnected) return null;
     const r = this.cv.getBoundingClientRect();
-    let p: { x: number; y: number } | null = null;
+    let p: Spot | null = null;
     if (id.startsWith("step:")) {
       const s = Number(id.slice(5));
       if (s > run.cursor) return null;
@@ -178,6 +178,7 @@ export class TrainLoss extends AxCanvas {
       if (!e || s > run.cursor) return null;
       p = { x: r.left + this.x(s), y: r.top + this.yLoss(e.val!) };
     }
+    if (p) p.kind = "point";
     return p && within(this, p) ? p : null;
   }
 
@@ -495,14 +496,15 @@ export class RankHeat extends AxCanvas {
     if (!run.d || !this.isConnected) return null;
     const rc = this.cv.getBoundingClientRect();
     const rh = this.rowH();
-    let p: { x: number; y: number } | null = null;
+    let p: Spot | null = null;
+    // a rank's lock holds its label, since the view outlines the rank's row itself
     if (id.startsWith("rank:")) {
       const r = Number(id.slice(5));
-      p = { x: rc.left + this.pad.l - 2, y: rc.top + this.pad.t + rh * (r + 0.5) };
+      p = { x: rc.left + this.pad.l / 2, y: rc.top + this.pad.t + rh * (r + 0.5), w: this.pad.l - 6, h: rh - 2, kind: "row" };
     } else if (id.startsWith("rs:")) {
       const [r, s] = id.slice(3).split(":").map(Number);
       if (s > run.cursor) return null;
-      p = { x: rc.left + this.x(s), y: rc.top + this.pad.t + rh * (r + 0.5) };
+      p = { x: rc.left + this.x(s), y: rc.top + this.pad.t + rh * (r + 0.3), w: 6, h: rh * 0.6 - 1, kind: "cell" };
     }
     return p && within(this, p) ? p : null;
   }
@@ -682,7 +684,7 @@ export class PhaseBars extends AxCanvas {
       const w = (m[p] / total) * W;
       if (p === k) {
         const rc = this.cv.getBoundingClientRect();
-        const pt = { x: rc.left + x + w / 2, y: rc.top + top + rh * Number(r) + rh * 0.45 };
+        const pt: Spot = { x: rc.left + x + w / 2, y: rc.top + top + rh * Number(r) + 2 + rh * 0.31, w: Math.max(4, w - 1), h: rh * 0.62, kind: "row" };
         return within(this, pt) ? pt : null;
       }
       x += w;
@@ -787,7 +789,7 @@ export class LayerHeat extends AxCanvas {
     if (r < 0) return null;
     const rh = (this.h - this.pad.t - this.pad.b) / this.rows().length;
     const rc = this.cv.getBoundingClientRect();
-    const p = { x: rc.left + this.pad.l - 3, y: rc.top + this.pad.t + rh * (r + 0.5) };
+    const p: Spot = { x: rc.left + this.pad.l / 2, y: rc.top + this.pad.t + rh * (r + 0.5), w: this.pad.l - 6, h: rh - 1, kind: "row" };
     return within(this, p) ? p : null;
   }
 
@@ -859,7 +861,7 @@ export class HeadEntropy extends AxCanvas {
       const [l, h] = id.slice(5).split(":").map(Number);
       const { x0, y0, c } = this.geom();
       const rc = this.cv.getBoundingClientRect();
-      const p = { x: rc.left + x0 + h * c + c / 2, y: rc.top + y0 + l * c + c / 2 };
+      const p: Spot = { x: rc.left + x0 + h * c + c / 2, y: rc.top + y0 + l * c + c / 2, w: c - 2, h: c - 2, kind: "cell" };
       return within(this, p) ? p : null;
     });
   }
@@ -1319,8 +1321,8 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     const row = samples.querySelector<HTMLElement>(`[data-id="${id}"]`);
     if (!row) return null;
     const r = row.getBoundingClientRect();
-    const p = { x: r.left, y: r.top + 8 };
-    return within(samples, p) ? p : null;
+    const p: Spot = { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, kind: "row" };
+    return within(samples, { x: r.left, y: r.top + 8 }) ? p : null;
   });
   hub.addEventListener("change", () => {
     for (const row of samples.querySelectorAll<HTMLElement>(".sample")) row.classList.toggle("is-lit", hub.isLit(row.dataset.id!));
