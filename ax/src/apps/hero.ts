@@ -315,6 +315,7 @@ export class TrainTerrain extends AxCanvas {
   private series: { slow: Float32Array; step: Float32Array; cause: Uint8Array; worst: Float32Array } | null = null;
   private span: { of: ArrayLike<number>; lo: number; hi: number } | null = null;
   private gsm: { of: ArrayLike<number>; v: Float32Array } | null = null;
+  private rl: { of: unknown; v: Float32Array[] } | null = null;
   /** The step of the open finding's emblem, so that a leader to that step ends on the emblem. */
   private emblem: number | null = null;
   private cache: { key: string; grid: Grid } | null = null;
@@ -523,6 +524,19 @@ export class TrainTerrain extends AxCanvas {
     }
     const { lo, hi } = this.span;
     return 0.7 + 1.2 * ((v - lo) / Math.max(1e-6, hi - lo));
+  }
+
+  /** Each rank's own loss, smoothed as the run's loss is, for the strip behind the loss curve. */
+  private rankLoss() {
+    const d = run.d!;
+    if (this.rl?.of !== d) {
+      const v = d.ranks.map((rk) => {
+        let e = rk.loss[0];
+        return Float32Array.from(rk.loss, (x) => (e = e * 0.96 + x * 0.04));
+      });
+      this.rl = { of: d, v };
+    }
+    return this.rl.v;
   }
 
   /** Rank 0's grad norm, smoothed so the back wall shows its trend; the anchors point at the same curve. */
@@ -959,6 +973,29 @@ export class TrainTerrain extends AxCanvas {
     const lossWall = () => {
       const gp = new Path2D(), lp = new Path2D();
       const gsm = this.gnorm();
+      // Behind the loss, a strip runs back in depth with each rank's own loss at its own depth, so the curve reads as
+      // a line from a flat camera and as a ribbon from a raised one, twisting where one rank's loss leaves the rest.
+      {
+        const rl = this.rankLoss(), dep = (r: number) => 1 + 0.045 * (r + 1);
+        const edge = (r: number, back = false) => {
+          const pts: [number, number][] = [];
+          for (let s = 0; s <= run.cursor; s += 4) pts.push(P(SX(s), r < 0 ? 1 : dep(r), this.lossZ(r < 0 ? run.ewma[s] : rl[r][s])));
+          return back ? pts.reverse() : pts;
+        };
+        for (let r = 0; r < rl.length; r++) {
+          const band = new Path2D(), ln = new Path2D();
+          [...edge(r - 1), ...edge(r, true)].forEach((q, i) => (i ? band.lineTo(...q) : band.moveTo(...q)));
+          band.closePath();
+          g.fillStyle = alpha(th.s1, 0.07 - 0.012 * r);
+          g.fill(band);
+          edge(r).forEach((q, i) => (i ? ln.lineTo(...q) : ln.moveTo(...q)));
+          g.lineWidth = 1;
+          g.strokeStyle = alpha(th.s1, 0.28 - 0.05 * r);
+          g.stroke(ln);
+        }
+        const [ax, ay] = P(SX(run.cursor), 1, this.lossZ(run.ewma[run.cursor])), [bx, by] = P(SX(run.cursor), dep(rl.length - 1), this.lossZ(rl[rl.length - 1][run.cursor]));
+        this.hair(ax, ay, bx, by, alpha(th.s1, 0.5), 1);
+      }
       for (let s = 0; s <= run.cursor; s += 4) {
         const [lx, ly] = P(SX(s), 1, this.lossZ(run.ewma[s]));
         s ? lp.lineTo(lx, ly) : lp.moveTo(lx, ly);
@@ -1314,7 +1351,9 @@ export class TrainTerrain extends AxCanvas {
     }
     {
       const [lx, ly] = P(SX(steps - 1), ry0, 0);
-      let x = Math.min(this.w - 8, lx), y = Math.min(this.h - 8 - 22, ly + 20);
+      // near the canvas's foot the legend moves up beside the step labels instead of under them
+      const low = ly + 20 > this.h - 30;
+      let x = Math.min(this.w - 8, low ? lx - 24 : lx), y = low ? this.h - 8 - 22 : ly + 20;
       CAUSE.forEach((s, i) => {
         g.fillStyle = tones[i];
         g.fillRect(x - 6, y - 3, 5, 5);
