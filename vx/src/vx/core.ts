@@ -277,6 +277,36 @@ export function ambientLoop(period: number, fn: (phase: number) => void, hz = 60
   });
 }
 
+const DATA_HZ = 10;
+const dataFns = new Set<(dt: number) => void>();
+let dataAcc = 0;
+let dataOn = false;
+
+/**
+ * Runs `fn` on a shared 10 Hz data clock. Every feed on a page updates on the same tick, so the browser produces one
+ * frame per tick, where separate timers would each force their own.
+ */
+export function onData(fn: (dt: number) => void) {
+  dataFns.add(fn);
+  if (!dataOn) {
+    dataOn = true;
+    ticker.add((dt) => {
+      dataAcc += dt;
+      if (dataAcc < 1 / DATA_HZ) return;
+      const d = dataAcc;
+      dataAcc = 0;
+      for (const f of dataFns) f(d);
+    });
+  }
+  return () => dataFns.delete(fn);
+}
+
+/** Snap-dialect easing for script-driven transitions. */
+export function ease(t: number) {
+  const k = Math.min(1, Math.max(0, t));
+  return 1 - (1 - k) ** 3;
+}
+
 const GLYPHS = "0123456789ABCDEFX#/:-+=<>";
 
 export function scramble(el: HTMLElement, text: string, ms = 360, delay = 0): void {
@@ -340,6 +370,17 @@ export function el<K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+/** Creates any element, custom ones included, with optional attributes and text. */
+export function make(tag: string, attrs: Record<string, string | number | boolean> = {}, text?: string): HTMLElement {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === false) continue;
+    e.setAttribute(k, v === true ? "" : String(v));
+  }
   if (text != null) e.textContent = text;
   return e;
 }
@@ -441,6 +482,19 @@ export abstract class VxCanvas extends VxElement {
   private visible = false;
   private fade = -1;
   private stopTick: (() => void) | null = null;
+  /**
+   * With `still` set, the canvas redraws only after `invalidate()`, while it boots, while a tween runs and for a
+   * short while after, so the beam trails can fade out. Without it the canvas redraws on every frame.
+   */
+  protected still = false;
+  private dirty = true;
+  private trail = 0;
+  private tweens = new Map<string, { t0: number; ms: number }>();
+  private layers = new Map<string, { cv: HTMLCanvasElement; g: CanvasRenderingContext2D; key: string; pal: string }>();
+  /** The pointer in CSS px over the canvas, or null. */
+  protected hover: { x: number; y: number } | null = null;
+  /** The time of the frame being drawn, on the `performance.now()` clock. */
+  protected now = 0;
 
   protected init() {
     this.classList.add("vx-canvas");
@@ -458,7 +512,67 @@ export abstract class VxCanvas extends VxElement {
     io.observe(this);
     VxCanvas.all.add(this);
     window.addEventListener("vx-quality", () => this.resize());
+    this.addEventListener("pointermove", (e) => {
+      const r = this.getBoundingClientRect();
+      this.hover = { x: e.clientX - r.left, y: e.clientY - r.top };
+      this.invalidate();
+    });
+    this.addEventListener("pointerleave", () => {
+      this.hover = null;
+      this.invalidate();
+    });
     this.setup();
+  }
+
+  invalidate() {
+    this.dirty = true;
+  }
+
+  protected onTheme() {
+    this.invalidate();
+  }
+
+  /** Starts the transition `key`, `ms` long, and redraws until it ends. A restart begins a new clock. */
+  protected tween(key: string, ms: number) {
+    this.invalidate();
+    if (reducedMotion.matches || !this.visible) this.tweens.delete(key);
+    else this.tweens.set(key, { t0: performance.now(), ms });
+  }
+
+  /** Linear progress of the transition `key` from 0 to 1, or 1 when it is not running. */
+  protected progress(key: string): number {
+    const t = this.tweens.get(key);
+    return t ? Math.min(1, Math.max(0, (this.now - t.t0) / t.ms)) : 1;
+  }
+
+  protected eased(key: string): number {
+    return ease(this.progress(key));
+  }
+
+  /**
+   * Copies an offscreen layer named `name` onto `ctx`, repainting it with `paint(lg)` first when `key`, the size or the
+   * palette has changed. A view keeps its static parts in a layer and draws only what moves on top.
+   */
+  protected layer(ctx: CanvasRenderingContext2D, name: string, key: string, paint: (lg: CanvasRenderingContext2D) => void) {
+    let L = this.layers.get(name);
+    if (!L) {
+      const cv = el("canvas");
+      this.layers.set(name, (L = { cv, g: cv.getContext("2d")!, key: "", pal: "" }));
+    }
+    const { width, height } = this.stat;
+    const pal = JSON.stringify(theme());
+    if (L.key !== key || L.pal !== pal || L.cv.width !== width || L.cv.height !== height) {
+      if (L.cv.width !== width || L.cv.height !== height) (L.cv.width = width), (L.cv.height = height);
+      else L.g.clearRect(0, 0, width, height);
+      L.g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      paint(L.g);
+      L.key = key;
+      L.pal = pal;
+    }
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(L.cv, 0, 0);
+    ctx.restore();
   }
 
   static all = new Set<VxCanvas>();
@@ -500,6 +614,7 @@ export abstract class VxCanvas extends VxElement {
       c.width = Math.round(this.w * this.dpr);
       c.height = Math.round(this.h * this.dpr);
     }
+    this.dirty = true;
     this.layout();
   }
 
@@ -593,6 +708,7 @@ export abstract class VxCanvas extends VxElement {
   protected layout(): void {}
 
   boot(delay: number) {
+    this.dirty = true;
     this.bootK = -delay / 1000 / this.bootDur;
     this.b.setTransform(1, 0, 0, 1, 0, 0);
     this.b.clearRect(0, 0, this.beamCv.width, this.beamCv.height);
@@ -600,6 +716,13 @@ export abstract class VxCanvas extends VxElement {
 
   private frame = (dt: number) => {
     if (!this.visible || this.w < 2) return;
+    this.now = performance.now();
+    if (this.still) {
+      if (this.dirty || this.bootK < 1 || this.tweens.size) this.trail = 0.4;
+      else if ((this.trail -= dt) <= 0) return;
+      this.dirty = false;
+    }
+    for (const [key, t] of this.tweens) if (this.now - t.t0 >= t.ms) this.tweens.delete(key);
     const th = theme();
     const live = th.ambient ? dt : 0;
     this.t += live;

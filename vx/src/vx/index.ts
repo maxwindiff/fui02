@@ -7,10 +7,17 @@ import { VxBar, VxArc, VxPips } from "./meters";
 import { VxScope, VxSpectrum, VxRibbon } from "./signals";
 import { VxWire, VxRadar, VxHexnet } from "./instruments";
 import { installTips } from "./tip";
+import { VxLinks } from "./links";
+import { VxTrend } from "./trend";
+import { VxAnnunciator, VxAlarmList } from "./alarms";
 
 export * from "./core";
+export * from "./hub";
+export type { Pen } from "./trend";
+export type { Point } from "./alarms";
+export { VxTrend, VxAnnunciator, VxAlarmList, VxLinks };
 export { installTips };
-export { VxSlider, VxToggle, VxSegment, VxButton, VxReadout, VxKv, VxWire, VxRadar };
+export { VxSlider, VxToggle, VxSegment, VxButton, VxReadout, VxKv, VxWire, VxRadar, VxArc, VxBar, VxLog, VxPlate, VxStamp };
 
 const REGISTRY: Record<string, CustomElementConstructor> = {
   "vx-screen": VxScreen,
@@ -39,6 +46,10 @@ const REGISTRY: Record<string, CustomElementConstructor> = {
   "vx-wire": VxWire,
   "vx-radar": VxRadar,
   "vx-hexnet": VxHexnet,
+  "vx-links": VxLinks,
+  "vx-trend": VxTrend,
+  "vx-annunciator": VxAnnunciator,
+  "vx-alarm-list": VxAlarmList,
 };
 
 export function defineAll() {

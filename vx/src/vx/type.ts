@@ -198,6 +198,7 @@ export class VxLog extends VxElement {
   private seq = 0;
 
   protected init() {
+    if (this.hasAttribute("empty")) return;
     for (let i = 0; i < 40; i++) this.push(false);
     new ResizeObserver(() => {
       while (this.children.length < Math.ceil(this.clientHeight / 15.6) + 1 && this.children.length < 60) this.push(false);
@@ -215,9 +216,18 @@ export class VxLog extends VxElement {
     return { ts, text: `${verb.padEnd(7)} ${node.padEnd(5)} ${val}`, state };
   }
 
+  /** Appends a line, decoding its text in. A state other than OK or NOM marks the line as a warning. */
+  entry(ts: string, text: string, state = "OK") {
+    this.add(ts, text, state, true);
+  }
+
   private push(animate: boolean) {
     const { ts, text, state } = this.line();
     this.seq++;
+    this.add(ts, text, state, animate);
+  }
+
+  private add(ts: string, text: string, state: string, animate: boolean) {
     const row = el("div", "vx-log__row");
     const a = el("span", "vx-log__ts", ts);
     const b = el("span", "vx-log__tx", text);

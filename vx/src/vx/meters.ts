@@ -36,6 +36,10 @@ export class VxBar extends VxElement {
     this.set(this.num("value", 0));
   }
 
+  set value(v: number) {
+    this.set(v);
+  }
+
   private set(v: number) {
     this.v = Math.min(1, Math.max(0, v));
     const css = this.v.toFixed(3);
@@ -101,6 +105,11 @@ export class VxArc extends VxElement {
     if (!this.lblT) return;
     this.lblT.textContent = this.str("label");
     this.v = Math.min(1, Math.max(0, this.num("value", 0)));
+  }
+
+  /** Sets the fill from 0 to 1. The arc eases toward it. */
+  set value(v: number) {
+    this.v = Math.min(1, Math.max(0, v));
   }
 
   protected connected() {

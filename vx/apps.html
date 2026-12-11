@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#000000" />
+    <title>VX // Ops</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%23140e12'/%3E%3Cpath d='M5 8l11 18L27 8' fill='none' stroke='%23ff6a2b' stroke-width='3'/%3E%3C/svg%3E" />
+    <style>html,body{background:#000}vx-screen:not(:defined){visibility:hidden}</style>
+    <script type="module" src="/src/apps/main.ts"></script>
+  </head>
+  <body>
+    <vx-screen class="ap" id="app">
+      <header class="ap-top">
+        <a class="brand" href="./"><span class="brand__mark">VX</span><span class="brand__name">Ops</span></a>
+        <nav class="ap-tabs" id="tabs" role="tablist"></nav>
+        <vx-hazard class="ap-top__hz" dim></vx-hazard>
+        <div class="ap-ctx" id="ctx"></div>
+        <vx-segment class="ap-pal" id="pal"></vx-segment>
+        <vx-kv k="UTC" class="clock"></vx-kv>
+      </header>
+      <main class="ap-stage" id="stage"></main>
+      <footer class="ap-foot" id="foot"></footer>
+      <vx-links></vx-links>
+    </vx-screen>
+  </body>
+</html>
