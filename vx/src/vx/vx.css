@@ -142,7 +142,8 @@ vx-screen * {
 vx-plate.is-boot,
 vx-callout.is-boot { animation: none; }
 
-vx-plate.is-boot .vx-plate__edge {
+vx-plate.is-boot .vx-plate__edge,
+vx-plate.is-boot .vx-plate__halo {
   animation: vx-trace 0.75s cubic-bezier(0.6, 0, 0.2, 1) both;
   animation-delay: var(--vx-d, 0ms);
 }
@@ -199,8 +200,17 @@ vx-plate[fill="none"]::before { background: none; }
   z-index: 1;
   overflow: visible;
   pointer-events: none;
-  filter: drop-shadow(0 0 calc(var(--vx-glow) * 3px) color-mix(in srgb, var(--vx-tone) 70%, transparent)) var(--vx-vec-filter);
+  filter: var(--vx-vec-filter);
 }
+.vx-plate__halo {
+  fill: none;
+  stroke: currentColor;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  stroke-linejoin: round;
+}
+.vx-plate__halo--w { stroke-width: calc(var(--vx-beam) * 6px); opacity: calc(var(--vx-glow) * 0.09); }
+.vx-plate__halo--n { stroke-width: calc(var(--vx-beam) * 3px); opacity: calc(var(--vx-glow) * 0.2); }
 .vx-plate__edge {
   fill: none;
   stroke: currentColor;

@@ -95,7 +95,10 @@ export function log(o: Obs, text: string, state = "OK") {
 }
 
 /** Distance in km from a quake to a station, through the ground. */
-export const dist = (q: Quake, s: Sta) => Math.hypot(s.x - q.x, s.z - q.z, q.depth + s.y);
+export const dist = (q: Quake, s: Sta) => {
+  const dx = s.x - q.x, dz = s.z - q.z, dy = q.depth + s.y;
+  return Math.sqrt(dx * dx + dz * dz + dy * dy);
+};
 
 /** Advances the observatory by `dt` seconds, writing every station's samples for the interval. */
 export function step(o: Obs, dt: number) {
@@ -120,21 +123,30 @@ export function step(o: Obs, dt: number) {
   }
   const tremor = 0.04 + o.unrest * 0.12;
   let rs = 0;
+  const near: { t0: number; tp: number; ts: number; amp: number; decay: number }[] = [];
   for (const s of o.stas) {
+    // the arrivals that reach this station during the step, newest quake first, worked out once per step
+    near.length = 0;
+    for (let k = o.quakes.length - 1; k >= 0; k--) {
+      const q = o.quakes[k];
+      const d = dist(q, s);
+      const tp = o.t - q.t0 - d / VP;
+      if (tp + n / HZ < 0) continue;
+      if (tp > 25) break;
+      near.push({ t0: q.t0, tp: d / VP, ts: d / VS, amp: (s.gain * 10 ** (q.mag * 0.9)) / d, decay: 1.6 - Math.min(1, q.mag / 4) });
+    }
+    const site = Math.exp(-Math.sqrt(s.x * s.x + s.z * s.z) / 8);
     for (let i = 0; i < n; i++) {
       const t = o.t + i / HZ;
       let v = 0;
       if (!s.offline) {
-        v = gauss(r) * 0.03 + Math.sin(t * 1.3 + s.x) * 0.04 + gauss(r) * tremor * Math.exp(-Math.hypot(s.x, s.z) / 8) + Math.sin(t * 2 * Math.PI * 1.8 + s.z) * tremor * 0.6;
-        for (let k = o.quakes.length - 1; k >= 0; k--) {
-          const q = o.quakes[k];
-          const d = dist(q, s);
-          const tp = t - q.t0 - d / VP, ts = t - q.t0 - d / VS;
+        v = gauss(r) * 0.03 + Math.sin(t * 1.3 + s.x) * 0.04 + gauss(r) * tremor * site + Math.sin(t * 2 * Math.PI * 1.8 + s.z) * tremor * 0.6;
+        for (const a of near) {
+          const tp = t - a.t0 - a.tp, ts = t - a.t0 - a.ts;
           if (tp < 0) continue;
           if (tp > 25) break;
-          const amp = (s.gain * 10 ** (q.mag * 0.9)) / d;
-          v += amp * 0.35 * Math.exp(-tp * 3) * Math.sin(tp * 2 * Math.PI * 9) * Math.min(1, tp * 40);
-          if (ts > 0) v += amp * Math.exp(-ts * (1.6 - Math.min(1, q.mag / 4))) * Math.sin(ts * 2 * Math.PI * 4.5 + gauss(r) * 0.4) * Math.min(1, ts * 20);
+          v += a.amp * 0.35 * Math.exp(-tp * 3) * Math.sin(tp * 2 * Math.PI * 9) * Math.min(1, tp * 40);
+          if (ts > 0) v += a.amp * Math.exp(-ts * a.decay) * Math.sin(ts * 2 * Math.PI * 4.5 + gauss(r) * 0.4) * Math.min(1, ts * 20);
         }
       }
       s.buf[s.head] = v;

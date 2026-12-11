@@ -33,14 +33,27 @@ const RULES: Rule[] = [
   { id: "LEVEL", ref: () => "level", label: "ALERT", text: (o) => `ALERT LEVEL ${LEVELS[o.level]}`, sev: 3, on: (o) => o.level >= 3 },
 ];
 
-export function mountSeismic(stage: HTMLElement, ctx: HTMLElement, foot: HTMLElement) {
+let warmed: Obs | null = null;
+
+/**
+ * Runs a fresh observatory five minutes ahead, plus `?skip`, so the screen opens with history. The warm-up yields to
+ * the browser every few hundred steps, since it takes about a tenth of a second in one piece.
+ */
+export async function warmSeismic() {
   const o = makeObs();
   const skip = Number(new URLSearchParams(location.search).get("skip")) || 0;
   for (let i = 0; i < (300 + skip) * 10; i++) {
     step(o, 0.1);
     if (i % 10 === 9) sample(o);
+    if (i % 300 === 299) await new Promise((r) => setTimeout(r));
   }
   o.events = [];
+  warmed = o;
+}
+
+export function mountSeismic(stage: HTMLElement, ctx: HTMLElement, foot: HTMLElement) {
+  const o = warmed!;
+  warmed = null;
   stage.innerHTML = `
     <div class="ss">
       <vx-plate class="ss-tracep" label="Waveforms // HHZ 50 SPS" code="W1" corners="tl br" fill="none"><ss-traces></ss-traces></vx-plate>

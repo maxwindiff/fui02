@@ -24,6 +24,7 @@ export class VxPlate extends VxElement {
   private sv!: SVGSVGElement;
   private paths: SVGPathElement[] = [];
   private accent!: SVGPathElement;
+  private halos: SVGPathElement[] = [];
   private head: HTMLElement | null = null;
 
   protected init() {
@@ -61,7 +62,7 @@ export class VxPlate extends VxElement {
   private layout() {
     const w = this.offsetWidth, h = this.offsetHeight;
     if (!w || !h) return;
-    const c = this.num("cut", 12);
+    const c = this.num("cut", 7);
     const corners = new Set(this.str("corners", "tl br").split(/\s+/));
     const variant = this.str("variant", "line");
     this.sv.setAttribute("viewBox", `0 0 ${w} ${h}`);
@@ -75,6 +76,13 @@ export class VxPlate extends VxElement {
     }
     while (this.paths.length > outlines.length) this.paths.pop()!.remove();
     outlines.forEach((inset, i) => this.paths[i].setAttribute("d", toD(chamfer(w, h, c, corners, inset))));
+    // the glow is drawn as wide faint strokes, since a blurred drop-shadow filter on the outline is re-rendered on
+    // every frame of a boot and stalls the compositor
+    if (!this.halos.length) {
+      this.halos = ["w", "n"].map((k) => svg("path", { class: `vx-plate__halo vx-plate__halo--${k}`, pathLength: 1 }));
+      this.sv.prepend(...this.halos);
+    }
+    for (const p of this.halos) p.setAttribute("d", this.paths[0].getAttribute("d")!);
     if (!this.accent) {
       this.accent = svg("path", { class: "vx-plate__accent" });
       this.sv.append(this.accent);
