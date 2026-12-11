@@ -33,6 +33,8 @@ const CAMS: Record<View, { yaw: number; pitch: number }> = {
 /** Tones by index: the three causes, then a quiet ink for cells near the median, then warn. */
 const TONES: (keyof Theme)[] = [...CAUSE_TONE, "text", "warn"];
 const QUIET = 3, WARN = 4;
+/** The margin between the data and the walls, as a share of the floor across and back to front. */
+const MX = 0.035, MY = 0.07;
 const SCALE: Record<Height, number> = { slow: 0.15, data: 0.3, compute: 0.15, network: 0.25, blame: 1, ratio: 1 };
 /**
  * A slowdown as a height. The slowest of many GPUs is a few percent above the median by chance alone, so heights
@@ -464,20 +466,20 @@ export class TrainTerrain extends AxCanvas {
     };
     const steps = run.d.meta.steps;
     if (terrain.across === "step") {
-      if (id.startsWith("step:")) return at(Math.min(1, Number(id.slice(5)) / (steps - 1)), 0, 0, "point");
+      if (id.startsWith("step:")) return at(this.colX(Math.min(1, Number(id.slice(5)) / (steps - 1))), 0, 0, "point");
       if (id.startsWith("eval:")) {
         const s = Number(id.slice(5)), e = run.d.events.find((x) => x.kind === "eval" && x.step === s);
-        return e ? at(s / (steps - 1), 1, this.lossZ(e.val!) * 2, "point") : null;
+        return e ? at(this.colX(s / (steps - 1)), 1, this.lossZ(e.val!) * 2, "point") : null;
       }
-      if (id.startsWith("gnorm:")) return at(Number(id.slice(6)) / (steps - 1), 1, 0.05, "point");
-      if (id === "forecast") return at(1, 1, this.lossZ(run.fit ? run.fit.a + run.fit.b * Math.pow(steps - 1, -run.fit.c) : run.ewma[steps - 1]) * 2, "point");
+      if (id.startsWith("gnorm:")) return at(this.colX(Number(id.slice(6)) / (steps - 1)), 1, 0.05, "point");
+      if (id === "forecast") return at(this.colX(1), 1, this.lossZ(run.fit ? run.fit.a + run.fit.b * Math.pow(steps - 1, -run.fit.c) : run.ewma[steps - 1]) * 2, "point");
     }
     for (let r = 0; r < G.R; r++) {
       const rid = G.id(r);
       if (rid && (id === rid || (id.startsWith("rs:") && id.startsWith(`rs:${rid.slice(5)}:`)))) {
         if (id.startsWith("rs:")) {
           const c = Math.min(G.C - 1, Math.floor(Number(id.split(":")[2]) / EVERY));
-          return at((c + 0.5) / G.C, this.rowY(r, G.R), G.z[r * G.C + c], "point");
+          return at(this.colX((c + 0.5) / G.C), this.rowY(r, G.R), G.z[r * G.C + c], "point");
         }
         const [sx, sy] = this.P(0, this.rowY(r, G.R), 0);
         const p: Spot = { x: rc.left + sx - 30, y: rc.top + sy, w: 52, h: 12, kind: "text" };
@@ -487,8 +489,16 @@ export class TrainTerrain extends AxCanvas {
     return null;
   }
 
+  /**
+   * The floor spans 0 to 1 on both axes, and the data keeps a margin inside it, so the terrain stands clear of the
+   * walls. `colX` places a fraction of the columns across, and `rowY` places row `r` with the first row at the back.
+   */
+  private colX(f: number) {
+    return MX + f * (1 - 2 * MX);
+  }
+
   private rowY(r: number, R: number) {
-    return 1 - (r + 0.5) / R;
+    return MY + (1 - (r + 0.5) / R) * (1 - 2 * MY);
   }
 
   private lossRange() {
@@ -538,7 +548,7 @@ export class TrainTerrain extends AxCanvas {
       const [a, b] = raw(x, y, z);
       return [ox + a * k, oy + b * k];
     });
-    const R = G.R, C = G.C, xs = (c: number) => (c + 0.5) / C;
+    const R = G.R, C = G.C, xs = (c: number) => this.colX((c + 0.5) / C);
     const tones = TONES.map((t) => th[t] as string);
 
     // the value below the floor, as curtains hanging from each row, drawn first so the floor and terrain cover them
@@ -593,21 +603,42 @@ export class TrainTerrain extends AxCanvas {
       ig.putImageData(im, 0, 0);
       this.floor.key = fk;
     }
-    const o = P(0, 1, 0), ax = P(1, 1, 0), by = P(0, 0, 0);
+    const o = P(MX, 1 - MY, 0), ax = P(1 - MX, 1 - MY, 0), by = P(MX, MY, 0);
     g.save();
     g.globalAlpha = 0.25 + 0.6 * Math.max(0, (this.pitch - 0.3) / 1.2);
     g.transform((ax[0] - o[0]) / C, (ax[1] - o[1]) / C, (by[0] - o[0]) / R, (by[1] - o[1]) / R, o[0], o[1]);
     g.imageSmoothingEnabled = false;
     g.drawImage(this.floor.cv, 0, 0);
     g.restore();
-    g.strokeStyle = alpha(th.text, 0.25);
+    const rect = (x0: number, y0: number, x1: number, y1: number) => {
+      g.beginPath();
+      g.moveTo(...P(x0, y0, 0));
+      g.lineTo(...P(x1, y0, 0));
+      g.lineTo(...P(x1, y1, 0));
+      g.lineTo(...P(x0, y1, 0));
+      g.closePath();
+    };
     g.lineWidth = 1;
-    g.beginPath();
-    for (const [a, b] of [[[0, 0], [1, 0]], [[1, 0], [1, 1]], [[1, 1], [0, 1]], [[0, 1], [0, 0]]]) {
-      g.moveTo(...P(a[0], a[1], 0));
-      g.lineTo(...P(b[0], b[1], 0));
-    }
+    rect(0, 0, 1, 1);
+    g.strokeStyle = alpha(th.text, 0.28);
     g.stroke();
+    rect(MX, MY, 1 - MX, 1 - MY);
+    g.strokeStyle = alpha(th.text, 0.1);
+    g.stroke();
+
+    // the far walls: the back wall and a low rim on the left, drawn before the terrain so it stands in front of them
+    const wall = (pts: [number, number, number][], a: number) => {
+      g.beginPath();
+      pts.forEach((q, i) => (i ? g.lineTo(...P(...q)) : g.moveTo(...P(...q))));
+      g.closePath();
+      g.fillStyle = alpha(th.text, a);
+      g.fill();
+      g.strokeStyle = alpha(th.text, 0.22);
+      g.stroke();
+    };
+    const RIM = 0.12, BACK = stepX ? 2 : 1;
+    wall([[0, 1, 0], [1, 1, 0], [1, 1, BACK], [0, 1, BACK]], 0.018);
+    wall([[0, 0, 0], [0, 1, 0], [0, 1, RIM], [0, 0, RIM]], 0.04);
     // a lightly smoothed copy of the heights for the contours, so single cells do not draw rings
     const zs = new Float32Array(R * C);
     for (let r = 0; r < R; r++)
@@ -633,18 +664,25 @@ export class TrainTerrain extends AxCanvas {
     g.strokeStyle = alpha(th.text, 0.22);
     g.stroke();
 
+    // across stages, the back wall holds the terrain seen from the front: the highest cell of each column
+    if (!stepX) {
+      const prof = new Path2D();
+      prof.moveTo(...P(xs(0), 1, 0));
+      for (let c = 0; c < C; c++) {
+        let m = 0;
+        for (let r = 0; r < R; r++) m = Math.max(m, G.z[r * C + c]);
+        prof.lineTo(...P(xs(c), 1, m));
+      }
+      prof.lineTo(...P(xs(C - 1), 1, 0));
+      g.fillStyle = alpha(th.text, 0.06);
+      g.fill(prof);
+      g.strokeStyle = alpha(th.text, 0.55);
+      g.stroke(prof);
+    }
+
     // the back wall: loss, its forecast and validation points, and grad norm low on the wall
     if (stepX) {
-      const steps = d.meta.steps, X = (s: number) => s / (steps - 1);
-      g.strokeStyle = alpha(th.text, 0.12);
-      g.beginPath();
-      g.moveTo(...P(0, 1, 0));
-      g.lineTo(...P(0, 1, 2));
-      g.moveTo(...P(1, 1, 0));
-      g.lineTo(...P(1, 1, 2));
-      g.moveTo(...P(0, 1, 2));
-      g.lineTo(...P(1, 1, 2));
-      g.stroke();
+      const steps = d.meta.steps, X = (s: number) => this.colX(s / (steps - 1));
       const lz = (v: number) => this.lossZ(v) * 2;
       const gp = new Path2D(), lp = new Path2D();
       for (let s = 0; s <= run.cursor; s += 4) {
@@ -673,8 +711,8 @@ export class TrainTerrain extends AxCanvas {
         g.fillStyle = hub.isLit(`eval:${e.step}`) ? th.accent : th.s3;
         g.fillRect(vx - 2, vy - 2, 4, 4);
       }
-      const [tx, ty] = P(0, 1, 2);
-      this.label("LOSS", tx + 4, ty + 8, alpha(th.text, 0.55), 7);
+      const [tx, ty] = P(MX, 1, 2);
+      this.label("LOSS", tx, ty + 8, alpha(th.text, 0.55), 7);
       const [cx, cy] = P(X(run.cursor), 1, lz(run.ewma[run.cursor]));
       this.label(run.ewma[run.cursor].toFixed(3), cx + 5, cy - 6, th.s1, 8);
     }
@@ -778,33 +816,65 @@ export class TrainTerrain extends AxCanvas {
       }
     }
 
-    // the replay position as a slice through every row
+    // the replay position on the terrain, as a thin profile over the column and a dashed line across the floor
     if (stepX) {
-      const xc = xs(up), slice = new Path2D();
-      slice.moveTo(...P(xc, 1, 0));
-      for (let r = 0; r < R; r++) slice.lineTo(...P(xc, this.rowY(r, R), G.z[r * C + up]));
-      slice.lineTo(...P(xc, 0, 0));
-      slice.closePath();
-      g.fillStyle = alpha(th.accent, 0.08);
-      g.fill(slice);
-      const prof = new Path2D();
+      const xc = xs(up), prof = new Path2D();
       for (let r = 0; r < R; r++) {
         const [sx, sy] = P(xc, this.rowY(r, R), G.z[r * C + up]);
         r ? prof.lineTo(sx, sy) : prof.moveTo(sx, sy);
       }
-      g.strokeStyle = th.accent;
-      g.lineWidth = 1.2;
+      g.strokeStyle = alpha(th.accent, 0.6);
+      g.lineWidth = 1;
       g.stroke(prof);
-      const [lx, ly] = P(xc, 0, 0);
-      this.label(`S${run.cursor}`, lx, ly + 10, th.accent, 7.5, "center");
+      this.hair(...P(xc, 0, 0), ...P(xc, 1, 0), alpha(th.accent, 0.5), 1, [2, 3]);
     }
 
-    // axes: steps or stages along the front, rows down the left, heights up the back left edge
+    // the right wall holds the terrain seen from the side: the current step across every row, or across stages the
+    // highest cell of each row. Dotted rays carry the rows on the ledger from the terrain to the wall.
+    const side = Array.from({ length: R }, (_, r) => {
+      if (stepX) return { z: G.z[r * C + up], c: up };
+      let m = 0, mc = 0;
+      for (let c = 0; c < C; c++) if (G.z[r * C + c] > m) (m = G.z[r * C + c]), (mc = c);
+      return { z: m, c: mc };
+    });
+    const ink = stepX ? th.accent : th.text;
+    wall([[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]], 0.035);
+    const sp2 = new Path2D();
+    sp2.moveTo(...P(1, this.rowY(0, R), 0));
+    side.forEach((q, r) => sp2.lineTo(...P(1, this.rowY(r, R), q.z)));
+    sp2.lineTo(...P(1, this.rowY(R - 1, R), 0));
+    g.fillStyle = alpha(ink, 0.12);
+    g.fill(sp2);
+    const sl = new Path2D();
+    side.forEach((q, r) => (r ? sl.lineTo(...P(1, this.rowY(r, R), q.z)) : sl.moveTo(...P(1, this.rowY(r, R), q.z))));
+    g.strokeStyle = ink;
+    g.lineWidth = 1.2;
+    g.stroke(sl);
+    const top = Array.from({ length: R }, (_, r) => r).sort((a, b) => side[b].z - side[a].z).slice(0, 3);
+    for (const r of top) {
+      if (side[r].z < 0.1) continue;
+      const y = this.rowY(r, R);
+      this.hair(...P(xs(side[r].c), y, side[r].z), ...P(1, y, side[r].z), alpha(ink, 0.6), 1, [1, 3]);
+    }
+    const [wx, wy] = P(1, 1, 1);
+    this.label(stepX ? `S${run.cursor}` : "MAX OVER STAGES", wx + 6, wy, alpha(ink, 0.8), 7);
+    G.zl.forEach((s, i) => {
+      if (!s || this.pitch > 1.2) return;
+      const [lx, ly] = P(1, 0, i / 2);
+      this.hair(lx, ly, lx + 3, ly, alpha(th.text, 0.4), 1);
+      this.label(s, lx + 6, ly, alpha(th.text, 0.45), 6.5, "left");
+    });
+    // the front rim, low enough that the terrain shows over it
+    wall([[0, 0, 0], [1, 0, 0], [1, 0, RIM], [0, 0, RIM]], 0.05);
+
+    // axes: steps or stages along the front, rows down the left
     if (stepX) {
       for (let s = 0; s < d.meta.steps; s += 500) {
-        const [lx, ly] = P(s / (d.meta.steps - 1), 0, 0);
+        const [lx, ly] = P(this.colX(s / (d.meta.steps - 1)), 0, 0);
         if (Math.abs(s - run.cursor) > 150) this.label(String(s), lx, ly + 10, alpha(th.text, 0.45), 7, "center");
       }
+      const [cx, cy] = P(xs(up), 0, 0);
+      this.label(`S${run.cursor}`, cx, cy + 10, th.accent, 7.5, "center");
     } else {
       for (let c = 0; c < C; c += 4) {
         const [lx, ly] = P(xs(c), 0, 0);
@@ -818,21 +888,10 @@ export class TrainTerrain extends AxCanvas {
       this.label(s, lx - 8, ly, lit(r) ? th.accent : alpha(th.text, 0.55), 7, "right");
       const mk = G.id(r) ? hub.mark(G.id(r)!) : null;
       if (mk?.notes.length) {
-        const [nx, ny] = P(1, this.rowY(r, R), 0);
-        noteTag(g, th, mk.notes.join(" "), nx + 6, ny, mk.sev, "left", lit(r));
+        const [nx, ny] = P(0, this.rowY(r, R), 0);
+        noteTag(g, th, mk.notes.join(" "), nx - 50, ny, mk.sev, "right", lit(r));
       }
     }
-    G.zl.forEach((s, i) => {
-      if (!s || this.pitch > 1.2) return;
-      const [lx, ly] = P(0, 1, i / 2);
-      this.hair(lx - 3, ly, lx, ly, alpha(th.text, 0.4), 1);
-      this.label(s, lx - 5, ly, alpha(th.text, 0.4), 6.5, "right");
-    });
-    g.strokeStyle = alpha(th.text, 0.25);
-    g.beginPath();
-    g.moveTo(...P(0, 1, 0));
-    g.lineTo(...P(0, 1, 1));
-    g.stroke();
 
     // the ledger: the rows standing highest at the replay position, or across stages the highest cells
     const cells = stepX ? Array.from({ length: R }, (_, r) => r * C + up) : Array.from({ length: R * C }, (_, i) => i);
