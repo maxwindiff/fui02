@@ -860,43 +860,50 @@ export class TrainTerrain extends AxCanvas {
       g.strokeStyle = alpha(th.text, 0.18);
       g.stroke();
 
-      // behind the floor, a lattice instead of a wall: grid lines at the loss's plane run past its edges and fade
-      // with distance from the chart, and two fainter planes of crosses stand further back
+      // behind the floor, two planes of an open 3D grid: the loss's plane at the floor's back edge and a fainter one
+      // further back. Their lines run past the chart and fade with distance from it, and at each crossing of major
+      // lines a cross stands with a line in depth joining the two planes and fading on past the back one.
       {
-        // a line from a to b whose ink fades in from a over the first `fa` of its length and out toward b over the last `fb`
+        // a line from a to b whose ink fades in over the first `fa` of its length and out over the last `fb`
         const fade = (a: [number, number, number], b: [number, number, number], peak: number, fa: number, fb: number) => {
+          if (peak <= 0.002) return;
           const pa = P(...a), pb = P(...b), gr = g.createLinearGradient(pa[0], pa[1], pb[0], pb[1]);
-          gr.addColorStop(0, alpha(th.text, 0));
-          gr.addColorStop(fa, alpha(th.text, peak));
-          gr.addColorStop(1 - fb, alpha(th.text, peak));
-          gr.addColorStop(1, alpha(th.text, 0));
+          gr.addColorStop(0, alpha(th.text, fa ? 0 : peak));
+          gr.addColorStop(Math.max(0.001, fa), alpha(th.text, peak));
+          gr.addColorStop(Math.min(0.999, 1 - fb), alpha(th.text, peak));
+          gr.addColorStop(1, alpha(th.text, fb ? 0 : peak));
           g.strokeStyle = gr;
           g.beginPath();
           g.moveTo(...pa);
           g.lineTo(...pb);
           g.stroke();
         };
-        const H = TOP + 0.9, W0 = -0.35, W1 = 1.35;
+        const H = TOP + 0.9, W0 = -0.35, W1 = 1.35, BACK = 1.4;
+        // how much a crossing at step st and height z fades, away from the chart's span
+        const near = (st: number, z: number) => (st < 0 || st > steps ? 0.45 : 1) * (z > TOP ? 1 - (z - TOP) / (H - TOP) : 1);
         g.lineWidth = 1;
-        for (let st = -500; st <= steps + 500; st += 250) {
-          const x = SX(st), out = x < 0 || x > 1 ? 0.45 : 1;
-          fade([x, 1, 0], [x, 1, H], (st % 500 ? 0.05 : 0.11) * out, 0.02, 0.45);
+        for (const [y, k] of [[1, 1], [BACK, 0.5]] as const) {
+          for (let st = -500; st <= steps + 500; st += 250) {
+            if (k < 1 && st % 500) continue;
+            fade([SX(st), y, 0], [SX(st), y, H], (st % 500 ? 0.05 : 0.11) * k * near(st, 0), 0.02, 0.45);
+          }
+          for (let z = 0.25; z < H; z += 0.25) {
+            if (k < 1 && z % 0.5) continue;
+            fade([W0, y, z], [W1, y, z], (z % 0.5 ? 0.05 : 0.11) * k * near(steps / 2, z), 0.25, 0.25);
+          }
         }
-        for (let z = 0.25; z < H; z += 0.25) {
-          const up = z > TOP ? 1 - (z - TOP) / (H - TOP) : 1;
-          fade([W0, 1, z], [W1, 1, z], (z % 0.5 ? 0.05 : 0.11) * up, 0.25, 0.25);
-        }
-        // the floor's grid carries on behind the chart, fading away from it
-        for (let st = 0; st <= steps; st += 500) fade([SX(st), 1, 0], [SX(st), 1.6, 0], 0.08, 0.001, 0.8);
-        for (const [y, a] of [[1.15, 0.22], [1.35, 0.12]] as const) {
-          g.fillStyle = alpha(th.text, a);
-          for (let st = 0; st <= steps; st += 500)
-            for (let z = 0.5; z <= TOP; z += 0.5) {
+        for (let st = -500; st <= steps + 500; st += 500)
+          for (let z = 0; z < H; z += 0.5) {
+            const a = near(st, z);
+            fade([SX(st), 1, z], [SX(st), BACK + 0.35, z], 0.09 * a, 0, 0.3);
+            for (const [y, k] of [[1, 0.5], [BACK, 0.28]] as const) {
+              if (!z) continue;
               const [cx, cy] = P(SX(st), y, z);
-              g.fillRect(cx - 2, cy - 0.5, 4, 1);
-              g.fillRect(cx - 0.5, cy - 2, 1, 4);
+              g.fillStyle = alpha(th.text, k * a);
+              g.fillRect(cx - 2.5, cy - 0.5, 5, 1);
+              g.fillRect(cx - 0.5, cy - 2.5, 1, 5);
             }
-        }
+          }
       }
       band(true, 0.04);
 
