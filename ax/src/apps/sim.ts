@@ -1504,6 +1504,8 @@ export class SimFold extends AxCanvas {
   private folds: { ep: number; k: number; i0: number; i1: number; hard: boolean }[] = [];
   private span = 1;
   private rng: { mn: number; mx: number; max: number }[] = [];
+  private last: SimFold["folds"][number] | null = null;
+  private sweep: SimFold["folds"][number] | null = null;
 
   protected setup() {
     this.listen(hub, "change", () => this.invalidate());
@@ -1580,7 +1582,31 @@ export class SimFold extends AxCanvas {
         });
       }
     });
-    const fr = F(), cur = this.folds.find((fo) => fo.ep === sim.ep && fo.k === fr.pass);
+    const fr = F(), cur = this.folds.find((fo) => fo.ep === sim.ep && fo.k === fr.pass) ?? null;
+    // when the pass changes, the cursor sweeps back to the start over the pass it drew, and the bright curve behind
+    // it gives way to the same pass in the history ink underneath
+    if (this.last && cur !== this.last) {
+      this.sweep = this.last;
+      this.tween("sweep", 240);
+    }
+    this.last = cur;
+    const k = this.eased("sweep");
+    if (this.sweep && k < 1) {
+      const x0 = this.paths(this.sweep, 0).x, xc = x0 + (L - x0) * k, g = this.g;
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, xc, B);
+      g.clip();
+      for (let j = 0; j < 4; j++) {
+        const { q, p } = this.paths(this.sweep, j);
+        this.line(q, th.s1, 1.25);
+        this.line(p, th.s4, 1);
+      }
+      g.restore();
+      this.hair(xc, 0, xc, B, th.accent, 1);
+      return;
+    }
+    this.sweep = null;
     if (!cur) return;
     for (let j = 0; j < 4; j++) {
       const { q, p, x } = this.paths(cur, j, sim.f);

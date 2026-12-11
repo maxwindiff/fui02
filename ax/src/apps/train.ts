@@ -763,12 +763,18 @@ function toneColor(th: Theme, p: string) {
  * The update ratio at the replay step as a column of tilted rings beside the history, one ring on each row of it. Each
  * ring's arc covers a log scale from 1e-5 once around to 1e-1.5, in the warn ink above 1e-2, where a layer updates too
  * fast. A tick on every ring marks 1e-3, so the ticks line up into a rule and a layer that has stopped learning falls
- * short of it. The rings overlap like stacked discs and add up where they cross. A drag turns them.
+ * short of it.
+ *
+ * Every sample up to the replay step also leaves a short dash along the ring at its own ratio. The ticks add up, so
+ * the ring brightens where the layer spent most of the run, and the spread of ticks is the layer's range. Recent
+ * samples draw brighter, so the last few form a tail behind the arc's end that shows which way the ratio is moving.
+ * The rings overlap like stacked discs and add up where they cross. A drag turns them.
  */
 const TOWER = (ratio: number) => Math.max(0, Math.min(1, (Math.log10(ratio + 1e-12) + 5) / 3.5));
 
 export class LayerTower extends AxCanvas {
-  private yaw = -Math.PI / 2;
+  /** The arcs run counterclockwise from the back right, so the ratios most layers take lie along the near side. */
+  private yaw = -0.31;
   /** The same top and bottom margins as the history, so each ring sits on its row. */
   private pad = { t: 4, b: 14 };
 
@@ -822,7 +828,7 @@ export class LayerTower extends AxCanvas {
         g.beginPath();
         let on = false;
         for (let k = 0; k <= steps; k++) {
-          const t = a0 + ((a1 - a0) * k) / steps + this.yaw;
+          const t = this.yaw - (a0 + ((a1 - a0) * k) / steps);
           const x = cx + Math.cos(t) * R, yy = y + Math.sin(t) * ry;
           if (Math.sin(t) >= 0 !== near) {
             on = false;
@@ -844,11 +850,21 @@ export class LayerTower extends AxCanvas {
       for (let r = 0; r < n; r++) {
         const ratio = m.u[c][r] / (m.w[c][r] + 1e-9);
         const v = TOWER(ratio);
-        if (v > 0.005) ell(this.yOf(r), 0, v * Math.PI * 2, ratio > 1e-2 ? th.warn : th.s1, hub.isLit(`layer:${groups[r]}`) ? 1 : 0.75);
+        if (v > 0.005) ell(this.yOf(r), 0, v * Math.PI * 2, ratio > 1e-2 ? th.warn : th.s1, hub.isLit(`layer:${groups[r]}`) ? 0.85 : 0.5);
+      }
+      // older samples share a fixed budget of ink, so a ring's history reads the same early and late in the replay
+      const base = Math.min(0.3, 6 / (c + 1));
+      g.lineWidth = 4;
+      for (let r = 0; r < n; r++) {
+        const y = this.yOf(r);
+        for (let k = 0; k <= c; k++) {
+          const ratio = m.u[k][r] / (m.w[k][r] + 1e-9), age = c - k, v = TOWER(ratio) * Math.PI * 2;
+          ell(y, v - 0.025, v + 0.025, ratio > 1e-2 ? th.warn : th.text, Math.min(1, base + 0.75 * Math.pow(0.6, age)));
+        }
       }
     });
     // the 1e-3 mark on every ring, joined into a rule down the column
-    const ta = TOWER(1e-3) * Math.PI * 2 + this.yaw, tx = cx + Math.cos(ta) * R, tz = Math.sin(ta) * ry, front = Math.sin(ta) >= 0;
+    const ta = this.yaw - TOWER(1e-3) * Math.PI * 2, tx = cx + Math.cos(ta) * R, tz = Math.sin(ta) * ry, front = Math.sin(ta) >= 0;
     this.hair(tx, this.yOf(0) + tz, tx, this.yOf(n - 1) + tz, alpha(th.text, front ? 0.6 : 0.3), 1, [2, 2]);
     for (let r = 0; r < n; r++) this.hair(tx - 2.5, this.yOf(r) + tz, tx + 2.5, this.yOf(r) + tz, th.text, front ? 0.9 : 0.45);
     this.label("1e-3", tx, this.h - 5, alpha(th.text, 0.5), 7, "center");
