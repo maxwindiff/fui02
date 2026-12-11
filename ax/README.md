@@ -122,7 +122,7 @@ Five tiers cover every screen:
 
 The text-size setting (`size`, 1 by default) sets the scale. Most of the screen draws at 1.1 times the size, the `TEXT` constant in `core.ts`. Two kinds of view read a step larger:
 - The findings list draws at 1.2 times the size. `ax-issues` derives the five tiers again from `--ax-size`, and its glyphs grow with their slots.
-- The Perf trace's slices draw at 1.2 and the Binary disassembly at 1.3. A canvas sets `textZoom` to its scale over `TEXT`, and `fs()`, `font()` and the theme passed to `draw()` follow it. The trace sizes its lanes to the slice labels, and the listing spreads its rows and columns.
+- The Perf trace's slices draw at 1.2, and the Binary disassembly and control-flow graph at 1.3. A canvas sets `textZoom` to its scale over `TEXT`, and `fs()`, `font()` and the theme passed to `draw()` follow it. The trace sizes its lanes to the slice labels, and the listing spreads its rows and columns. The graph measures its text when it lays out a function: rows stand a little taller than the type, the operands start after the widest mnemonic, and each block takes the width of its longest row, within limits.
 
 Units are set a tier down from their values and dimmer. Text never glows.
 

@@ -429,6 +429,12 @@ function fitText(g: CanvasRenderingContext2D, text: string, w: number) {
 export class CfgView extends AxCanvas {
   /** The ignition wave is the graph's part of the tab-entry assembly. */
   protected arrive = "own" as const;
+  protected textZoom = 1.3 / TEXT;
+  /** Block metrics in graph units, measured from the type at layout: header band, row height and operand column. */
+  private hh = 10;
+  private rh = 9.5;
+  private ox = 32;
+  private laidAt = 0;
   private nodes: Node[] = [];
   private edges: Edge[] = [];
   private laid = "";
@@ -489,7 +495,7 @@ export class CfgView extends AxCanvas {
       if (!n || fnOf(a)?.name !== this.laid) return null;
       const rc = this.cv.getBoundingClientRect();
       const p: Spot = { x: rc.left + this.tx(n.x), y: rc.top + this.ty(n.y + n.h / 2), w: n.w * this.pan.k, h: n.h * this.pan.k, kind: "cell" };
-      return within(this, { x: p.x, y: rc.top + this.ty(n.y + 6) }) ? p : null;
+      return within(this, { x: p.x, y: rc.top + this.ty(n.y + this.hh / 2 + 1) }) ? p : null;
     });
     this.cv.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -521,7 +527,7 @@ export class CfgView extends AxCanvas {
         const n = this.nodeAt(e.offsetX, e.offsetY);
         const c = n ? null : this.calloutAt(e.offsetX, e.offsetY);
         if (n) {
-          const row = Math.floor(((e.offsetY - this.pan.y) / this.pan.k - n.y - 12) / 9.5);
+          const row = Math.floor(((e.offsetY - this.pan.y) / this.pan.k - n.y - this.hh - 3) / this.rh);
           select(n.ins[Math.max(0, Math.min(n.ins.length - 1, row))]?.a ?? n.b.start, this);
         } else if (c) select(c.a, this);
       }
@@ -573,15 +579,30 @@ export class CfgView extends AxCanvas {
         };
         byLayer[L]?.sort((a, b) => bc(a) - bc(b)).forEach((id, k) => order.set(id, k));
       }
-    const W = 170, GX = 24, GY = 30;
-    const bh = (b: Block) => 14 + Math.min(b.n, 8) * 9.5 + (b.n > 8 ? 9 : 0);
+    // blocks take the size of their text: rows a little taller than the type, the operand column after the widest
+    // mnemonic in the function, and each block as wide as its longest row, within limits
+    const g = this.g;
+    this.font(7);
+    this.hh = Math.ceil(this.fs(7) + 4);
+    this.font(7.5);
+    this.rh = Math.round(this.fs(7.5) * 1.3 * 2) / 2;
+    const insOf = (b: Block) => f.insns.filter((i) => i.a >= b.start && i.a < b.end);
+    this.ox = 4 + Math.max(...f.insns.map((i) => g.measureText(i.m).width)) + 0.75 * this.rh;
+    const rowW = (i: Ins) => g.measureText(i.ref && !i.ref.startsWith("_") ? `"${i.ref.slice(0, 18)}"` : i.ref ?? i.o).width;
+    const bw = (b: Block) => Math.min(24 * this.rh, Math.max(16 * this.rh, Math.ceil(this.ox + Math.max(0, ...insOf(b).slice(0, 8).map(rowW)) + 8)));
+    const bh = (b: Block) => this.hh + 4 + (Math.min(b.n, 8) + (b.n > 8 ? 1 : 0)) * this.rh + 2;
+    const GX = 2.5 * this.rh, GY = 3 * this.rh;
+    this.laidAt = this.fs(7.5);
     this.nodes = [];
     let y = 0;
     byLayer.forEach((ids) => {
-      const tot = ids.length * W + (ids.length - 1) * GX;
+      const ws = ids.map((id) => bw(B[id]));
+      const tot = ws.reduce((a, w) => a + w, 0) + (ids.length - 1) * GX;
+      let x = -tot / 2;
       ids.forEach((id, k) => {
-        const b = B[id];
-        this.nodes.push({ b, x: -tot / 2 + k * (W + GX) + W / 2, y, w: W, h: bh(b), layer: layer[id], ins: f.insns.filter((i) => i.a >= b.start && i.a < b.end), t: 0, blink: -1 });
+        const b = B[id], w = ws[k];
+        this.nodes.push({ b, x: x + w / 2, y, w, h: bh(b), layer: layer[id], ins: insOf(b), t: 0, blink: -1 });
+        x += w + GX;
       });
       y += Math.max(...ids.map((id) => bh(B[id]))) + GY;
     });
@@ -635,6 +656,11 @@ export class CfgView extends AxCanvas {
     this.selId = this.hovId = -1;
     this.laid = f.name;
     this.centerOn(true);
+  }
+
+  /** The middle of row `r` of block `n`, in graph units. */
+  private rowY(n: Node, r: number) {
+    return n.y + this.hh + 4 + (r + 0.5) * this.rh;
   }
 
   /** An input that ends the assembly also ends the ignition, so the graph lands lit. */
@@ -716,7 +742,7 @@ export class CfgView extends AxCanvas {
     if (!bin.d) return;
     const f = bin.d.functions.find((x) => x.name === bin.fn);
     if (!f) return;
-    if (this.laid !== f.name) this.layoutFn(f);
+    if (this.laid !== f.name || this.laidAt !== this.fs(7.5)) this.layoutFn(f);
     const now = performance.now();
     const tau = (now - this.lit0) / dur();
     const sel = this.nodes.find((n) => inBlock(n, bin.ins)) ?? null;
@@ -755,7 +781,7 @@ export class CfgView extends AxCanvas {
     const group = new Map<string, Callout>();
     const g = this.g;
     for (const c of this.calls) {
-      const ty = this.ty(c.r < 8 ? c.n.y + 17 + c.r * 9.5 : c.n.y + c.n.h - 5);
+      const ty = this.ty(c.r < 8 ? this.rowY(c.n, c.r) : c.n.y + c.n.h - this.rh / 2);
       if (!seen(ty)) continue;
       const k = `c|${c.name}`;
       if (!group.has(k)) {
@@ -766,7 +792,7 @@ export class CfgView extends AxCanvas {
     }
     g.font = `600 ${7 * th.scale}px ${th.mono}`;
     for (const n of this.nodes) {
-      const ty = this.ty(n.y + 6);
+      const ty = this.ty(n.y + this.hh / 2 + 1);
       if (!seen(ty)) continue;
       for (const i of n.ins) {
         const m = hub.mark(`ins:${i.a}`);
@@ -962,36 +988,37 @@ export class CfgView extends AxCanvas {
       g.lineWidth = (sel || ev ? 1.5 : 1) + (blink ? 1 : fl);
       g.strokeRect(x0 + 0.5, n.y + 0.5, n.w - 1, n.h - 1);
       g.fillStyle = alpha(sel ? th.accent : th.band, sel ? 0.25 : 0.8);
-      g.fillRect(x0 + 1, n.y + 1, n.w - 2, 10);
+      const hy = n.y + this.hh / 2 + 1;
+      g.fillRect(x0 + 1, n.y + 1, n.w - 2, this.hh);
       if (fl > 0) {
         g.fillStyle = alpha(th.accent, 0.5 * fl);
-        g.fillRect(x0 + 1, n.y + 1, n.w - 2, 10);
+        g.fillRect(x0 + 1, n.y + 1, n.w - 2, this.hh);
       }
-      this.label(`BLK ${n.b.id}  ${hx(n.b.start, 4).slice(-4)}`, x0 + 4, n.y + 6, alpha(th.text, 0.7), 7);
+      this.label(`BLK ${n.b.id}  ${hx(n.b.start, 4).slice(-4)}`, x0 + 4, hy, alpha(th.text, 0.7), 7);
       // in an orbit the notes move out to the callouts beside the graph
       const tags = this.inOrbit ? [] : [...new Set(marks.flatMap((m) => m.notes))];
-      if (!(top && tags.length)) this.label(`${n.b.n}`, n.x + n.w / 2 - 4, n.y + 6, alpha(th.text, 0.45), 7, "right");
+      if (!(top && tags.length)) this.label(`${n.b.n}`, n.x + n.w / 2 - 4, hy, alpha(th.text, 0.45), 7, "right");
       // rows wipe in from the left in six steps, one row after another
       n.ins.slice(0, 8).forEach((i, r) => {
         const rv = Math.ceil(clamp((v - 40 - r * ROW_GAP) / WIPE) * 6) / 6;
         if (rv <= 0) return;
-        const y = n.y + 17 + r * 9.5;
+        const y = this.rowY(n, r), rh = this.rh;
         g.save();
         g.beginPath();
-        g.rect(x0, y - 5, (n.w - 3) * rv, 10);
+        g.rect(x0, y - rh / 2, (n.w - 3) * rv, rh);
         g.clip();
         if (i.a === bin.ins) {
           g.fillStyle = alpha(th.accent, 0.2);
-          g.fillRect(x0 + 1, y - 4.5, n.w - 2, 9.5);
+          g.fillRect(x0 + 1, y - rh / 2, n.w - 2, rh);
         }
         this.label(i.m, x0 + 4, y, /^(b|cb|tb|ret)/.test(i.m) ? th.s4 : th.s1, 7.5);
-        this.label(i.ref && !i.ref.startsWith("_") ? `"${i.ref.slice(0, 18)}"` : i.ref ?? i.o, x0 + 32, y, i.ref ? th.s2 : alpha(th.text, 0.75), 7.5);
+        this.label(i.ref && !i.ref.startsWith("_") ? `"${i.ref.slice(0, 18)}"` : i.ref ?? i.o, x0 + this.ox, y, i.ref ? th.s2 : alpha(th.text, 0.75), 7.5);
         g.restore();
       });
-      if (n.b.n > 8 && v > SETTLE) this.label(`+${n.b.n - 8}`, x0 + 4, n.y + n.h - 5, alpha(th.text, 0.4), 7);
+      if (n.b.n > 8 && v > SETTLE) this.label(`+${n.b.n - 8}`, x0 + 4, this.rowY(n, 8), alpha(th.text, 0.4), 7);
       if (top && tags.length) {
         g.font = `600 ${7 * th.scale}px ${th.mono}`;
-        stampTag(g, th, fitText(g, tags.join(" "), n.w - 72), x0 + n.w - 1, n.y + 6, top.sev, "right", ev, k);
+        stampTag(g, th, fitText(g, tags.join(" "), n.w - 72), x0 + n.w - 1, hy, top.sev, "right", ev, k);
       }
     }
     g.restore();
