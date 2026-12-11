@@ -7,7 +7,7 @@ import { AxTable } from "./table";
 import { AxLine, AxTrack, AxBars, AxHeat, AxScatter, AxStrip, AxField } from "./plots";
 import { AxButton, AxToggle, AxSegment, AxSlider, AxRange, AxSearch } from "./controls";
 import { AxLog } from "./log";
-import { AxTiles, AxRing, AxDump, AxTimeline } from "./dense";
+import { AxTiles, AxRing, AxRings, AxDump, AxTimeline } from "./dense";
 import { AxTerrain, AxGlobe, AxSchematic, AxNetwork } from "./space";
 import { installTips } from "./tip";
 import { AxIssues } from "./issues";
@@ -66,6 +66,7 @@ const TAGS: [string, CustomElementConstructor][] = [
   ["ax-log", AxLog],
   ["ax-tiles", AxTiles],
   ["ax-ring", AxRing],
+  ["ax-rings", AxRings],
   ["ax-dump", AxDump],
   ["ax-timeline", AxTimeline],
   ["ax-terrain", AxTerrain],
@@ -122,6 +123,7 @@ declare global {
     "ax-log": AxLog;
     "ax-tiles": AxTiles;
     "ax-ring": AxRing;
+    "ax-rings": AxRings;
     "ax-dump": AxDump;
     "ax-timeline": AxTimeline;
     "ax-terrain": AxTerrain;

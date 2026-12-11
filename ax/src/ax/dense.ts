@@ -70,6 +70,96 @@ export class AxTiles extends AxElement {
   }
 }
 
+export interface RingSpec {
+  /** 0-1 of the full circle. */
+  value: number;
+  label: string;
+  /** The reading beside the label, such as the ratio the ring shows. */
+  text?: string;
+  /** A tone name, such as `s4`, for a ring whose quantity already has a colour on the screen. */
+  tone?: string;
+}
+
+/**
+ * Concentric arcs around a centre readout, outermost first, with a key of labels and readings beside them. Each arc
+ * starts at the top and runs clockwise, ends on a short tick, and sweeps to a new value with the `updates` setting.
+ * Rings without a tone step down from the text ink, so the outermost reads first. Set `rings`, and `value` and `sub`
+ * for the centre.
+ */
+export class AxRings extends AxElement {
+  static observedAttributes = ["value", "sub"];
+  private svgEl!: SVGSVGElement;
+  private arcs: { arc: SVGCircleElement; end: SVGCircleElement; key: HTMLElement; txt: HTMLElement }[] = [];
+  private v!: SVGTextElement;
+  private sv!: SVGTextElement;
+  private keyEl!: HTMLElement;
+  private specs: RingSpec[] = [];
+
+  protected init() {
+    this.svgEl = svg("svg", { viewBox: "-30 -30 60 60", class: "ax-rings__svg" }) as SVGSVGElement;
+    let ticks = "";
+    for (let i = 0; i < 60; i++) {
+      const a = (i / 60) * Math.PI * 2, r0 = i % 5 ? 27.6 : 26.4;
+      ticks += `M${(Math.cos(a) * r0).toFixed(2)} ${(Math.sin(a) * r0).toFixed(2)}L${(Math.cos(a) * 29).toFixed(2)} ${(Math.sin(a) * 29).toFixed(2)}`;
+    }
+    this.svgEl.append(svg("path", { d: ticks, class: "ax-rings__ticks" }));
+    this.v = svg("text", { y: 1.5, "text-anchor": "middle", class: "ax-rings__v" }) as SVGTextElement;
+    this.sv = svg("text", { y: 8.5, "text-anchor": "middle", class: "ax-rings__sub" }) as SVGTextElement;
+    this.svgEl.append(this.v, this.sv);
+    this.svgEl.setAttribute("aria-hidden", "true");
+    this.keyEl = el("div", "ax-rings__key");
+    this.append(this.svgEl, this.keyEl);
+    this.attributeChangedCallback();
+  }
+
+  attributeChangedCallback() {
+    if (!this.v) return;
+    setText(this.v, this.str("value"));
+    setText(this.sv, this.str("sub"));
+  }
+
+  get rings() {
+    return this.specs;
+  }
+
+  set rings(rs: RingSpec[]) {
+    this.specs = rs;
+    if (rs.length !== this.arcs.length) this.build(rs.length);
+    rs.forEach((r, i) => {
+      const a = this.arcs[i], v = Math.max(0, Math.min(1, r.value));
+      a.arc.style.strokeDasharray = `${(v * 100).toFixed(2)} 100`;
+      // the end tick is a short dash on a wider stroke of the same circle, so it sweeps along with the arc
+      a.end.style.strokeDasharray = `0 ${Math.max(0, v * 100 - 0.5).toFixed(2)} 0.8 100`;
+      for (const n of [a.arc, a.end, a.key]) n.style.color = r.tone ? `var(--ax-${r.tone})` : `var(${["--ax-text", "--ax-t70", "--ax-t45", "--ax-t45"][Math.min(3, i)]})`;
+      setText(a.key.firstElementChild as HTMLElement, r.label);
+      setText(a.txt, r.text ?? `${Math.round(v * 100)}%`);
+    });
+    this.setAttribute("role", "img");
+    this.setAttribute("aria-label", rs.map((r) => `${r.label} ${r.text ?? `${Math.round(r.value * 100)}%`}`).join(", "));
+  }
+
+  private build(n: number) {
+    for (const a of this.arcs) (a.arc.previousElementSibling?.remove(), a.arc.remove(), a.end.remove());
+    this.keyEl.replaceChildren();
+    this.arcs = [];
+    const step = Math.min(3.5, 12 / Math.max(1, n));
+    for (let i = 0; i < n; i++) {
+      const r = 23.5 - i * step;
+      const track = svg("circle", { r, class: "ax-rings__track" });
+      const arc = svg("circle", { r, class: "ax-rings__arc", pathLength: 100, transform: "rotate(-90)" }) as SVGCircleElement;
+      const end = svg("circle", { r, class: "ax-rings__end", pathLength: 100, transform: "rotate(-90)" }) as SVGCircleElement;
+      this.svgEl.insertBefore(track, this.v);
+      this.svgEl.insertBefore(arc, this.v);
+      this.svgEl.insertBefore(end, this.v);
+      const key = el("div", "ax-rings__row");
+      const txt = el("span", "ax-rings__t");
+      key.append(el("span", "ax-rings__l"), txt);
+      this.keyEl.append(key);
+      this.arcs.push({ arc, end, key, txt });
+    }
+  }
+}
+
 /**
  * A small ring gauge: tick ring, progress arc, center value and a caption. The `value` attribute or property sets
  * it on a 0-100 scale. With `sample` and `live`, it drifts around its start.

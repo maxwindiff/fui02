@@ -1,5 +1,6 @@
 import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
 import type { AxStat } from "../ax/type";
+import type { AxRings } from "../ax/dense";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -1235,11 +1236,11 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     kpis.append(s);
     return s;
   };
-  const kStep = stat("Step", `Replay position of ${fmt(d.meta.steps)} steps.`);
-  const prog = el("div", "tr-prog");
-  const progFill = el("i");
-  prog.append(progFill);
-  kStep.append(prog);
+  // the step and four ratios that say how the run is going, as one gauge ahead of the readings
+  const rings = document.createElement("ax-rings") as AxRings;
+  rings.setAttribute("sub", `/ ${fmt(d.meta.steps)}`);
+  kpis.append(rings);
+  let peakTok = 0;
   const kLoss = stat("Train loss", "EWMA 0.96 of rank 0 loss, nats per byte.", "s1");
   const kVal = stat("Val loss", "Loss on 64 x 128 B held out.", "s3");
   const kTok = stat("Throughput", "Tokens per second over all ranks, last 50 steps.");
@@ -1268,20 +1269,28 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
 
   const update = () => {
     const c = run.cursor;
-    kStep.setAttribute("text", fmt(c));
+    rings.setAttribute("value", fmt(c));
     kLoss.setAttribute("text", run.ewma[c].toFixed(3));
     const ev = d.events.filter((e) => e.kind === "eval" && e.step <= c);
     kVal.setAttribute("text", ev.length ? ev[ev.length - 1].val!.toFixed(3) : "–");
     const a = Math.max(0, c - 50);
     const dt = d.ranks[0].t1[c] - d.ranks[0].t0[a];
-    kTok.setAttribute("text", fmt(((c - a + 1) * d.meta.batch * d.meta.ctx * d.meta.world) / Math.max(dt, 1e-3), 0));
+    const tok = ((c - a + 1) * d.meta.batch * d.meta.ctx * d.meta.world) / Math.max(dt, 1e-3);
+    kTok.setAttribute("text", fmt(tok, 0));
+    peakTok = c < 2 ? tok : Math.max(peakTok, tok);
     const win = run.step.slice(a, c + 1).sort((x, y) => x - y);
+    const p50 = win[win.length >> 1], p95 = win[Math.floor(win.length * 0.95)], gn = d.ranks[0].gnorm[c];
+    rings.rings = [
+      { value: c / Math.max(1, d.meta.steps - 1), label: "Run", text: `${Math.round((c / Math.max(1, d.meta.steps - 1)) * 100)}%` },
+      { value: tok / Math.max(1, peakTok), label: "Tok/peak", text: (tok / Math.max(1, peakTok)).toFixed(2) },
+      { value: p50 / Math.max(1e-6, p95), label: "p50/p95", text: (p50 / Math.max(1e-6, p95)).toFixed(2) },
+      { value: gn, label: "Grad/clip", text: gn.toFixed(2), tone: gn >= 1 ? "warn" : "s4" },
+    ];
     kStepT.setAttribute("text", `${fmt(win[win.length >> 1] * 1000, 0)} / ${fmt(win[Math.floor(win.length * 0.95)] * 1000, 0)}`);
     const per = dt / Math.max(1, c - a);
     const left = (d.meta.steps - 1 - c) * per;
     kEta.setAttribute("text", c >= d.meta.steps - 1 ? "DONE" : `${Math.floor(left / 60)}:${String(Math.round(left % 60)).padStart(2, "0")}`);
     kG.setAttribute("text", d.ranks[0].gnorm[c].toFixed(2));
-    progFill.style.width = `${(c / Math.max(1, d.meta.steps - 1)) * 100}%`;
     kLoss.data = series(c, (s) => run.ewma[s]);
     kVal.data = ev.map((e) => e.val!);
     kTok.data = series(c, tokRate).slice(1);

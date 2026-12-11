@@ -720,6 +720,18 @@ ax-ring { display: inline-flex; flex-direction: column; align-items: center; gap
 .ax-ring__inner { fill: none; stroke: var(--ax-t22); stroke-width: 0.6; stroke-dasharray: 1 2; }
 .ax-ring__v { fill: var(--ax-text); font: 500 12px var(--ax-m); letter-spacing: -0.04em; }
 .ax-ring__l { font: 600 calc(7px * var(--ax-scale)) var(--ax-f); letter-spacing: 0.14em; color: var(--ax-t70); text-transform: uppercase; white-space: nowrap; }
+ax-rings { display: inline-flex; align-items: center; gap: calc(8px * var(--ax-scale)); }
+.ax-rings__svg { flex: none; width: calc(58px * var(--ax-scale)); height: calc(58px * var(--ax-scale)); overflow: visible; }
+.ax-rings__ticks { stroke: var(--ax-t22); stroke-width: 0.5; fill: none; }
+.ax-rings__track { fill: none; stroke: var(--ax-t08); stroke-width: 2.2; }
+.ax-rings__arc { fill: none; stroke: currentColor; stroke-width: 2.2; }
+.ax-rings__end { fill: none; stroke: var(--ax-text); stroke-width: 4; }
+.ax-rings__v { fill: var(--ax-text); font: 500 11px var(--ax-m); letter-spacing: -0.04em; }
+.ax-rings__sub { fill: var(--ax-t45); font: 500 5.5px var(--ax-m); }
+.ax-rings__key { display: grid; grid-template-columns: auto auto; column-gap: 8px; row-gap: 1px; }
+.ax-rings__row { display: contents; }
+.ax-rings__l { font: 600 var(--ax-t5) var(--ax-f); letter-spacing: 0.12em; text-transform: uppercase; color: currentColor; white-space: nowrap; }
+.ax-rings__t { font: 500 var(--ax-t5) var(--ax-m); color: var(--ax-t70); text-align: right; font-variant-numeric: tabular-nums; }
 
 ax-dump { display: block; font: 500 calc(7.5px * var(--ax-scale)) / 1.45 var(--ax-m); color: var(--ax-t45); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; }
 .ax-dump__row { display: flex; gap: 0.9em; }
@@ -759,6 +771,7 @@ ax-matrix[dots] .ax-matrix__cell[data-s="4"]::before { background: var(--ax-aler
 :is(html, ax-screen):is(.ax-updates-tail, .ax-updates-roll) .ax-cell-seg i.in { animation: ax-seg-in calc(0.3s * var(--ax-mdur)) linear backwards; }
 :is(html, ax-screen):is(.ax-updates-tail, .ax-updates-roll) .ax-seg__cell.is-out { animation: ax-seg-out calc(0.5s * var(--ax-mdur)) steps(3) backwards; }
 :is(html, ax-screen):is(.ax-updates-tail, .ax-updates-roll) .ax-ring__arc { transition: stroke-dasharray calc(0.45s * var(--ax-mdur)) var(--ax-mease); }
+:is(html, ax-screen):is(.ax-updates-tail, .ax-updates-roll) :is(.ax-rings__arc, .ax-rings__end) { transition: stroke-dasharray calc(0.35s * var(--ax-mdur)) var(--ax-mease); }
 :is(html, ax-screen):is(.ax-updates-tail, .ax-updates-roll) .ax-tile__bar { transition: width calc(0.45s * var(--ax-mdur)) var(--ax-mease); }
 .ax-matrix__cell[data-age] { outline-offset: 1px; }
 .ax-matrix__cell[data-age="5"] { outline: 1px solid var(--ax-text); }
@@ -826,7 +839,7 @@ html.ax-swap-asm::view-transition-new(ax-swap) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .ax-assemble *, .ax-assemble ax-panel::after, .ax-d, .ax-unfold > *, .ax-seg__cell, .ax-cell-seg i, .ax-log__row.is-new, ax-pip.is-flash, .ax-tbl tr.is-rail td::before { animation: none !important; }
   ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
-  .ax-tabs__bar.is-moving, .ax-ring__arc, .ax-tile__bar, .ax-tip, .ax-tip__lead, .ax-chip, .ax-chip__lead { transition: none !important; }
+  .ax-tabs__bar.is-moving, .ax-ring__arc, .ax-rings__arc, .ax-rings__end, .ax-tile__bar, .ax-tip, .ax-tip__lead, .ax-chip, .ax-chip__lead { transition: none !important; }
 }
 
 /* dev drawer --------------------------------------------------------- */
