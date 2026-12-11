@@ -2200,7 +2200,7 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
   const scene = stage.querySelector("sm-scene") as SimScene;
   // the scene centres its camera on the part of the stage the HUD leaves clear
   const hudEl = stage.querySelector<HTMLElement>("#sm-hud")!;
-  new ResizeObserver(() => scene.setInset(hudEl.offsetWidth + 16)).observe(hudEl);
+  new ResizeObserver(() => scene.setInset(hudEl.parentElement!.clientWidth - hudEl.offsetLeft + 16)).observe(hudEl);
   const d = D();
   const moved = sim.trucks.reduce((a, t) => a + t.payload, 0);
   ctx.innerHTML = "";
