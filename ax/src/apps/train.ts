@@ -1351,11 +1351,15 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     kpis.append(s);
     return s;
   };
-  // the step and four ratios that say how the run is going, as one gauge ahead of the readings
+  // four ratios that say how the run is going, as one gauge ahead of the readings
   const rings = document.createElement("ax-rings") as AxRings;
-  rings.setAttribute("sub", `/ ${fmt(d.meta.steps)}`);
+  rings.setAttribute("sub", "RUN");
   kpis.append(rings);
   let peakTok = 0;
+  const kStep = stat("Step", `Replay position of ${fmt(d.meta.steps)} steps.`);
+  const progFill = el("i");
+  kStep.append(el("div", "tr-prog"));
+  kStep.lastElementChild!.append(progFill);
   const kLoss = stat("Train loss", "EWMA 0.96 of rank 0 loss, nats per byte.", "s1");
   const kVal = stat("Val loss", "Loss on 64 x 128 B held out.", "s3");
   const kTok = stat("Throughput", "Tokens per second over all ranks, last 50 steps.");
@@ -1384,7 +1388,10 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
 
   const update = () => {
     const c = run.cursor;
-    rings.setAttribute("value", fmt(c));
+    const done = c / Math.max(1, d.meta.steps - 1);
+    rings.setAttribute("value", `${Math.round(done * 100)}%`);
+    kStep.setAttribute("text", fmt(c));
+    progFill.style.width = `${done * 100}%`;
     kLoss.setAttribute("text", run.ewma[c].toFixed(3));
     const ev = d.events.filter((e) => e.kind === "eval" && e.step <= c);
     kVal.setAttribute("text", ev.length ? ev[ev.length - 1].val!.toFixed(3) : "–");
@@ -1396,7 +1403,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     const win = run.step.slice(a, c + 1).sort((x, y) => x - y);
     const p50 = win[win.length >> 1], p95 = win[Math.floor(win.length * 0.95)], gn = d.ranks[0].gnorm[c];
     rings.rings = [
-      { value: c / Math.max(1, d.meta.steps - 1), label: "Run", text: `${Math.round((c / Math.max(1, d.meta.steps - 1)) * 100)}%` },
+      { value: 1 - done, label: "Left", text: fmt(d.meta.steps - 1 - c) },
       { value: tok / Math.max(1, peakTok), label: "Tok/peak", text: (tok / Math.max(1, peakTok)).toFixed(2) },
       { value: p50 / Math.max(1e-6, p95), label: "p50/p95", text: (p50 / Math.max(1e-6, p95)).toFixed(2) },
       { value: gn, label: "Grad/clip", text: gn.toFixed(2), tone: gn >= 1 ? "warn" : "s4" },
