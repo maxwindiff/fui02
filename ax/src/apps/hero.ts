@@ -10,7 +10,7 @@ import { CAUSE, CAUSE_TONE, EVERY, N, S, getFleet, gpuCard, pod } from "./fleet"
  *   - data, compute, network: the lateness in one cause
  *   - blame: the rack's share of the steps so far in which it held the critical path
  * A second value can hang below the floor. The loss stands on the back wall and the current step's cross-section
- * on the right wall. An alert plane cuts through the volume, and each region of the terrain standing above it gets
+ * on the right wall, under four more lanes of per-rack values at that step. An alert plane cuts through the volume, and each region of the terrain standing above it gets
  * a bracketed box with a pinned label.
  */
 
@@ -22,7 +22,7 @@ export const terrain = { height: "slow" as Height, down: "off" as Down, view: "i
 
 const CAMS: Record<View, { yaw: number; pitch: number }> = {
   front: { yaw: 0, pitch: 0.24 },
-  iso: { yaw: -0.5, pitch: 0.62 },
+  iso: { yaw: -0.68, pitch: 0.6 },
   top: { yaw: 0, pitch: 1.52 },
 };
 
@@ -36,6 +36,10 @@ const R = 128, PER = N / R;
 const MX = 0.035, MY = 0.06;
 /** Heights of the alert plane, the cell labels and the deepest value below the floor, in terrain units. */
 const PLANE = 0.56, PIN = 1.45, DZ = 0.8;
+/** The height of the right wall: the section up to 1, then four lanes of per-rack values. */
+const WALL = 2.45;
+/** The lanes' floors and tops on the right wall: temperature, power, all-reduce wait, slow GPUs, blame. */
+const LANE: [number, number][] = [[1.08, 1.22], [1.28, 1.56], [1.62, 1.86], [1.92, 2.14], [2.2, 2.4]];
 
 interface Grid {
   /** Height from 0 to 1, the raw value, the tone index and the GPU behind each cell, at [r * S + c]. */
@@ -244,6 +248,44 @@ function cells(z: Float32Array, tone: Uint8Array, from: number, upto: number, le
   return out;
 }
 
+/**
+ * Per-rack values at a sample, for the lanes on the right wall, each averaged over the rack's GPUs and the last 4
+ * samples:
+ *   - temp: a synthetic inlet-to-die temperature. Racks warm along each pod's row, and rack 37 heats up as it
+ *     throttles.
+ *   - power: board power, rising with the share of the step spent computing and falling as a GPU throttles
+ *   - wait: time spent in all-reduce, which is longest on the fastest GPUs
+ *   - slow: GPUs more than 3% slower than the median at this sample
+ *   - blame: the share of the samples so far in which one of the rack's GPUs held the critical path
+ */
+interface Lanes {
+  temp: Float32Array;
+  power: Float32Array;
+  wait: Float32Array;
+  slow: Float32Array;
+  blame: Float32Array;
+}
+
+function lanes(up: number): Lanes {
+  const f = getFleet(), temp = new Float32Array(R), power = new Float32Array(R), wait = new Float32Array(R);
+  const slow = new Float32Array(R), blame = new Float32Array(R);
+  const s0 = Math.max(0, up - 3), n = (up - s0 + 1) * PER;
+  for (let s = s0; s <= up; s++) {
+    const heat = s * EVERY >= 1200 ? Math.min(1, (s * EVERY - 1200) / 1000) : 0;
+    for (let g = 0; g < N; g++) {
+      const o = (s * N + g) * 5, r = Math.floor(g / PER);
+      const step = f.t[o] + f.t[o + 1] + f.t[o + 2] + f.t[o + 3] + f.t[o + 4], util = (f.t[o + 1] + f.t[o + 2]) / step;
+      const hot = r === 37 ? heat : 0;
+      power[r] += (180 + 640 * util * (1 - 0.25 * hot)) / n;
+      wait[r] += f.t[o + 3] / n;
+      temp[r] += (52 + 0.9 * (r % 16) + 14 * util + 3 * Math.sin(g * 12.9898 + s) + 22 * hot) / n;
+    }
+  }
+  for (let g = 0; g < N; g++) if (f.ex[up * N + g] > 0.03) slow[Math.floor(g / PER)]++;
+  for (let s = 0; s <= up; s++) blame[Math.floor(f.crit[s] / PER)] += 1 / (up + 1);
+  return { temp, power, wait, slow, blame };
+}
+
 export class TrainTerrain extends AxCanvas {
   private yaw = CAMS.iso.yaw;
   private pitch = CAMS.iso.pitch;
@@ -253,6 +295,7 @@ export class TrainTerrain extends AxCanvas {
   private cache: { key: string; grid: Grid } | null = null;
   private below: { key: string; u: Under | null } | null = null;
   private floor = { cv: document.createElement("canvas"), key: "" };
+  private lane: { at: number; l: Lanes } | null = null;
   private pts = new Float32Array(R * S * 2);
   private ledger: { x0: number; y0: number; x1: number; y1: number; r: number }[] = [];
   /** The pinned rack, drawn in the accent across the terrain. */
@@ -409,7 +452,7 @@ export class TrainTerrain extends AxCanvas {
       return [X * cy0 - Y * sy0, -((X * sy0 + Y * cy0) * sp + Z * cp)];
     };
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [U ? -DZ : 0, TOP]) {
+    for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [U ? -DZ : 0, Math.max(TOP, WALL)]) {
       const [a, b] = raw(x, y, z);
       (x0 = Math.min(x0, a)), (x1 = Math.max(x1, a)), (y0 = Math.min(y0, b)), (y1 = Math.max(y1, b));
     }
@@ -576,6 +619,147 @@ export class TrainTerrain extends AxCanvas {
       this.label(run.ewma[run.cursor].toFixed(3), cx + 5, cy - 6, th.s1, 8);
     }
 
+    // the right wall stands behind the terrain from every preset camera, so it is drawn first. Its lower part shows
+    // the terrain from the side at the replay step over a grid every pod and every eighth unit, with the profile
+    // glowing, a dashed line at the alert plane and dotted rays from the three highest racks.
+    quad([[1, 0, 0], [1, 1, 0], [1, 1, WALL], [1, 0, WALL]]);
+    g.fillStyle = alpha(th.text, 0.03);
+    g.fill();
+    g.strokeStyle = alpha(th.text, 0.25);
+    g.stroke();
+    for (let z = 0.125; z < 1; z += 0.125) line3([1, 0, z], [1, 1, z], alpha(th.text, z % 0.25 ? 0.04 : 0.1));
+    line3([1, 0, PLANE], [1, 1, PLANE], alpha(th.accent, 0.5), [3, 3]);
+    for (let r = 0; r <= R; r += 4) line3([1, ys(r - 0.5), 0], [1, ys(r - 0.5), r % 16 ? 1 : WALL], alpha(th.text, r % 16 ? 0.04 : 0.1));
+    {
+      // the profile averages each rack with its neighbours, and its fill fades toward the floor, so the section
+      // reads as one envelope over the fleet instead of a row of spikes
+      const env = Array.from({ length: R }, (_, r) => {
+        let s = 0, w = 0;
+        for (let j = -2; j <= 2; j++) {
+          const rr = r + j;
+          if (rr < 0 || rr >= R) continue;
+          const k = 3 - Math.abs(j);
+          (s += G.z[rr * C + up] * k), (w += k);
+        }
+        return Math.max(G.z[r * C + up] * 0.85, s / w);
+      });
+      const fillP = new Path2D(), prof = new Path2D();
+      fillP.moveTo(...P(1, ys(0), 0));
+      env.forEach((zz, r) => {
+        const [sx, sy] = P(1, ys(r), zz);
+        fillP.lineTo(sx, sy);
+        r ? prof.lineTo(sx, sy) : prof.moveTo(sx, sy);
+      });
+      fillP.lineTo(...P(1, ys(R - 1), 0));
+      fillP.closePath();
+      const [ga, gb] = [P(1, 0.5, 1), P(1, 0.5, 0)];
+      const grad = g.createLinearGradient(ga[0], ga[1], gb[0], gb[1]);
+      grad.addColorStop(0, alpha(th.accent, 0.3));
+      grad.addColorStop(1, alpha(th.accent, 0));
+      g.fillStyle = grad;
+      g.fill(fillP);
+      this.glow(prof, th.accent, 1.3);
+      const top = Array.from({ length: R }, (_, r) => r).sort((a, b) => G.z[b * C + up] - G.z[a * C + up]).slice(0, 3);
+      for (const r of top) {
+        const zz = G.z[r * C + up];
+        if (zz > 0.25) line3([xs(up), ys(r), zz], [1, ys(r), zz], alpha(th.accent, 0.6), [1, 3]);
+      }
+      G.zl.forEach((s, i) => {
+        if (!s || this.pitch > 1.2) return;
+        const [lx, ly] = P(1, 0, i / 2);
+        this.label(s, lx + 6, ly, alpha(th.text, 0.5), 6.5, "left");
+      });
+    }
+    // five lanes above the section, one value per rack, each drawn with its own gradation:
+    //   - TEMP: a heat strip, one cell per rack
+    //   - POWER: bars under one gradient for the lane, so a bar brightens as it rises
+    //   - ALL-RED WAIT: an area under a line, with a marker every pod
+    //   - SLOW GPUS: a segment per 4 of the rack's 32 GPUs
+    //   - BLAME: a comb of ticks under a stepped line
+    {
+      if (this.lane?.at !== up) this.lane = { at: up, l: lanes(up) };
+      const L = this.lane.l, hw = (1 - 2 * MY) / R / 2;
+      const span = (q: number, v: number) => LANE[q][0] + (LANE[q][1] - LANE[q][0]) * Math.max(0, Math.min(1, v));
+      const cell = (r: number, z0: number, z1: number, ink: string | CanvasGradient, inset = 0) => {
+        const y0 = ys(r) - hw + inset * hw, y1 = ys(r) + hw - inset * hw;
+        quad([[1, y0, z0], [1, y1, z0], [1, y1, z1], [1, y0, z1]]);
+        g.fillStyle = ink;
+        g.fill();
+      };
+      const lane = (q: number, name: string, vals: Float32Array, fmt: (v: number) => string, ink: string) => {
+        line3([1, MY, LANE[q][0]], [1, 1 - MY, LANE[q][0]], alpha(th.text, 0.18));
+        let best = 0;
+        for (let r = 1; r < R; r++) if (vals[r] > vals[best]) best = r;
+        if (this.pitch > 1.2) return;
+        const [lx, ly] = P(1, 1, (LANE[q][0] + LANE[q][1]) / 2);
+        this.label(name, lx + 6, ly - 4, alpha(ink, 0.9), 6.5, "left");
+        this.label(`R${best} ${fmt(vals[best])}`, lx + 6, ly + 5, alpha(th.text, 0.45), 6, "left");
+      };
+      for (const [z0, z1] of LANE) {
+        quad([[1, MY, z0], [1, 1 - MY, z0], [1, 1 - MY, z1], [1, MY, z1]]);
+        g.fillStyle = alpha(th.void, 0.35);
+        g.fill();
+      }
+      for (let r = 0; r < R; r++) cell(r, ...LANE[0], alpha(th.s4, Math.max(0.04, Math.min(1, (L.temp[r] - 58) / 24) ** 1.5)));
+      lane(0, "TEMP", L.temp, (v) => `${v.toFixed(0)}°C`, th.s4);
+      {
+        const [a, b] = [P(1, 0.5, LANE[1][1]), P(1, 0.5, LANE[1][0])];
+        const grad = g.createLinearGradient(a[0], a[1], b[0], b[1]);
+        grad.addColorStop(0, alpha(th.s1, 0.95));
+        grad.addColorStop(1, alpha(th.s1, 0.08));
+        for (let r = 0; r < R; r++) cell(r, LANE[1][0], span(1, (L.power[r] - 560) / 160), grad, 0.2);
+      }
+      lane(1, "POWER", L.power, (v) => `${v.toFixed(0)} W`, th.s1);
+      {
+        let lo = Infinity, hi = -Infinity;
+        for (const v of L.wait) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
+        const zw = (r: number) => span(2, 0.08 + (0.9 * (L.wait[r] - lo)) / Math.max(1e-6, hi - lo));
+        const area = new Path2D(), ln = new Path2D();
+        area.moveTo(...P(1, ys(0), LANE[2][0]));
+        for (let r = 0; r < R; r++) {
+          const pt = P(1, ys(r), zw(r));
+          area.lineTo(...pt);
+          r ? ln.lineTo(...pt) : ln.moveTo(...pt);
+        }
+        area.lineTo(...P(1, ys(R - 1), LANE[2][0]));
+        area.closePath();
+        g.fillStyle = alpha(th.s3, 0.14);
+        g.fill(area);
+        this.glow(ln, th.s3, 1, 0.85);
+        g.fillStyle = th.s3;
+        for (let r = 8; r < R; r += 16) {
+          const [mx, my] = P(1, ys(r), zw(r));
+          g.fillRect(mx - 1.5, my - 1.5, 3, 3);
+        }
+      }
+      lane(2, "ALL-RED WAIT", L.wait, (v) => `${v.toFixed(1)} ms`, th.s3);
+      for (let r = 0; r < R; r++) {
+        const lit = Math.round(L.slow[r] / 4), z0 = LANE[3][0], dz = (LANE[3][1] - z0) / 8;
+        for (let q = 0; q < 8; q++) cell(r, z0 + q * dz, z0 + q * dz + dz * 0.7, q < lit ? alpha(th.text, 0.85) : alpha(th.text, 0.07), 0.2);
+      }
+      lane(3, "SLOW GPUS", L.slow, (v) => `${v}/32`, th.text);
+      let bm = 1e-6;
+      for (let r = 0; r < R; r++) bm = Math.max(bm, L.blame[r]);
+      const step = new Path2D();
+      g.lineWidth = 1;
+      g.strokeStyle = alpha(th.accent, 0.35);
+      g.beginPath();
+      for (let r = 0; r < R; r++) {
+        const zz = span(4, L.blame[r] / bm);
+        if (L.blame[r] > 0) {
+          g.moveTo(...P(1, ys(r), LANE[4][0]));
+          g.lineTo(...P(1, ys(r), zz));
+        }
+        const a = P(1, ys(r) + hw, zz), b = P(1, ys(r) - hw, zz);
+        r ? step.lineTo(...a) : step.moveTo(...a);
+        step.lineTo(...b);
+      }
+      g.stroke();
+      this.glow(step, th.accent, 1, 0.8);
+      lane(4, "BLAME", L.blame, share, th.accent);
+      const [wx, wy] = P(1, 1, WALL);
+      this.label(`S${run.cursor}`, wx + 6, wy, th.accent, 7);
+    }
     // the terrain, back row first. Each ridge is filled part way so the ridges behind show through, its cause bands
     // stack inside it, and the high stretches glow.
     const hov = this.hover ? this.pick(this.hover.x, this.hover.y) : null;
@@ -749,58 +933,6 @@ export class TrainTerrain extends AxCanvas {
       line3([xc, 0, 0], [xc, 1, 0], alpha(th.accent, 0.45), [2, 3]);
     }
 
-    // the right wall: the terrain seen from the side at the replay step, over a grid every pod and every quarter
-    // unit, with the profile glowing, a dashed line at the alert plane, and dotted rays from the three highest racks
-    quad([[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]]);
-    g.fillStyle = alpha(th.text, 0.03);
-    g.fill();
-    g.strokeStyle = alpha(th.text, 0.25);
-    g.stroke();
-    for (let z = 0.125; z < 1; z += 0.125) line3([1, 0, z], [1, 1, z], alpha(th.text, z % 0.25 ? 0.04 : 0.1));
-    line3([1, 0, PLANE], [1, 1, PLANE], alpha(th.accent, 0.5), [3, 3]);
-    for (let r = 0; r <= R; r += 4) line3([1, ys(r - 0.5), 0], [1, ys(r - 0.5), 1], alpha(th.text, r % 16 ? 0.04 : 0.1));
-    {
-      // the profile averages each rack with its neighbours, and its fill fades toward the floor, so the section
-      // reads as one envelope over the fleet instead of a row of spikes
-      const env = Array.from({ length: R }, (_, r) => {
-        let s = 0, w = 0;
-        for (let j = -2; j <= 2; j++) {
-          const rr = r + j;
-          if (rr < 0 || rr >= R) continue;
-          const k = 3 - Math.abs(j);
-          (s += G.z[rr * C + up] * k), (w += k);
-        }
-        return Math.max(G.z[r * C + up] * 0.85, s / w);
-      });
-      const fillP = new Path2D(), prof = new Path2D();
-      fillP.moveTo(...P(1, ys(0), 0));
-      env.forEach((zz, r) => {
-        const [sx, sy] = P(1, ys(r), zz);
-        fillP.lineTo(sx, sy);
-        r ? prof.lineTo(sx, sy) : prof.moveTo(sx, sy);
-      });
-      fillP.lineTo(...P(1, ys(R - 1), 0));
-      fillP.closePath();
-      const [ga, gb] = [P(1, 0.5, 1), P(1, 0.5, 0)];
-      const grad = g.createLinearGradient(ga[0], ga[1], gb[0], gb[1]);
-      grad.addColorStop(0, alpha(th.accent, 0.3));
-      grad.addColorStop(1, alpha(th.accent, 0));
-      g.fillStyle = grad;
-      g.fill(fillP);
-      this.glow(prof, th.accent, 1.3);
-      const top = Array.from({ length: R }, (_, r) => r).sort((a, b) => G.z[b * C + up] - G.z[a * C + up]).slice(0, 3);
-      for (const r of top) {
-        const zz = G.z[r * C + up];
-        if (zz > 0.25) line3([xs(up), ys(r), zz], [1, ys(r), zz], alpha(th.accent, 0.6), [1, 3]);
-      }
-      const [wx, wy] = P(1, 1, 1);
-      this.label(`S${run.cursor}`, wx + 6, wy, th.accent, 7);
-      G.zl.forEach((s, i) => {
-        if (!s || this.pitch > 1.2) return;
-        const [lx, ly] = P(1, 0, i / 2);
-        this.label(s, lx + 6, ly, alpha(th.text, 0.5), 6.5, "left");
-      });
-    }
     quad([[0, 0, 0], [1, 0, 0], [1, 0, 0.12], [0, 0, 0.12]]);
     g.fillStyle = alpha(th.text, 0.05);
     g.fill();
