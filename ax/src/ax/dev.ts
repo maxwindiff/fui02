@@ -7,15 +7,15 @@ const BODY = `
   <div class="dev__body">
     <ax-rule>Palette</ax-rule>
     <ax-segment class="dev__pal" data-key="palette" tip="Color preset: void, panel, band, hairline, text, accent, four series inks and three status inks." tip-code="--ax-*"></ax-segment>
-    <ax-rule data-fold>Type · Density</ax-rule>
+    <ax-rule>Type · Density</ax-rule>
     <ax-slider label="Text size" data-key="size" min="0.75" max="1.45" step="0.01" unit="x" tip="Multiplier on every type tier, row height and plot label. Findings and assembly listings read a step larger than the rest." tip-code="--ax-size"></ax-slider>
     <ax-segment label="Row density" data-key="density" options="dense=Dense,compact=Compact,cozy=Cozy" tip="Height of table rows, key/value rows and log lines: 15, 18 or 22 px at scale 1." tip-code="--ax-row"></ax-segment>
     <ax-toggle label="Zebra rows" data-key="zebra" tip="Alternate row tint in tables. Off leaves only the header rule, as in the references." tip-code=".ax-zebra"></ax-toggle>
-    <ax-rule data-fold>Surface</ax-rule>
+    <ax-rule>Surface</ax-rule>
     <ax-slider label="Glow" data-key="glow" min="0" max="1" step="0.01" tip="Soft halo on plotted lines and status pips. Text never glows." tip-code="--ax-glow"></ax-slider>
     <ax-slider label="Panel glass" data-key="glass" min="0" max="1" step="0.01" tip="Opacity of panel fills over the background." tip-code="--ax-glass"></ax-slider>
     <ax-slider label="Rules" data-key="rules" min="0" max="1" step="0.01" tip="Strength of hairlines, panel edges and plot gridlines." tip-code="--ax-rules"></ax-slider>
-    <ax-rule data-fold>Frame · Fill</ax-rule>
+    <ax-rule>Frame · Fill</ax-rule>
     <ax-segment label="Fill" data-key="fill" options="full=Full white,graded=Graded" tip="Meter, matrix and bar fills at full tone, or graded down so only peaks reach white." tip-code=".ax-seg__cell"></ax-segment>
     <ax-slider label="Fill dim" data-key="filldim" min="0.25" max="1" step="0.01" tip="Strength of graded fills. Lower keeps more of the screen below full white." tip-code="--ax-filldim"></ax-slider>
     <ax-segment label="Panel depth" data-key="depth" options="flat=Flat,lifted=Lifted" tip="Tonal depth: lifted panels get a top specular edge and plot wells recess one step darker. No background grid, no extra glow." tip-code="--ax-lift"></ax-segment>
@@ -36,7 +36,7 @@ const BODY = `
   </div>
 </ax-panel>`;
 
-const FOLDS_KEY = "ax.dev.folds";
+const FOLDS_KEY = "ax.dev.folds.v2";
 
 /**
  * Groups the controls under each rule into a section that folds when the rule is clicked. Rules marked `data-fold`
