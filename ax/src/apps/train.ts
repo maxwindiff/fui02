@@ -1,7 +1,7 @@
 import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, panelTabs, type Analyzer, type Job, cellAt } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
-import { TrainTerrain, terrain, type Rows, type Height, type View, type Across, type Down } from "./hero";
+import { TrainTerrain, terrain, type Height, type View, type Down } from "./hero";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -588,10 +588,8 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
         <span slot="meta" id="tr-transport"></span>
         <span slot="fold" class="t5" id="tr-fold-loss"></span>
         <div class="terrain-ctl">
-          <ax-segment id="tt-across" label="Across" options="step=Step,stage=Stage"></ax-segment>
-          <ax-segment id="tt-rows" label="Rows" options="gpu=GPU,stage=Stage,replica=Replica,rank=Rank,layer=Layer"></ax-segment>
-          <ax-segment id="tt-height" label="Up" options="slow=Slow,blame=Blame,data=Data,compute=Compute,network=Network,ratio=Update"></ax-segment>
-          <ax-segment id="tt-down" label="Down" options="off=Off,blame=Blame,spread=Spread,grad=Grad"></ax-segment>
+          <ax-segment id="tt-height" label="Up" options="slow=Slow,blame=Blame,data=Data,compute=Compute,network=Network"></ax-segment>
+          <ax-segment id="tt-down" label="Down" options="off=Off,blame=Blame,spread=Spread"></ax-segment>
           <ax-segment id="tt-view" label="View" options="front=Front,iso=Iso,top=Top"></ax-segment>
         </div>
         <tr-terrain class="fill"></tr-terrain>
@@ -626,49 +624,12 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   stage.querySelector("#tr-transport")!.append(tr.root);
 
   const hero = stage.querySelector("tr-terrain") as TrainTerrain;
-  const keys = ["across", "rows", "height", "down", "view"] as const;
+  const keys = ["height", "down", "view"] as const;
   const segs = Object.fromEntries(keys.map((k) => [k, stage.querySelector<HTMLElement & { value: string }>(`#tt-${k}`)!]));
-  const syncSegs = () => {
-    for (const k of keys) segs[k].value = terrain[k];
-  };
-  /**
-   * Applies a choice and moves the other axes to the nearest combination with data behind it. Update ratio and
-   * gradient norm exist only for layers, spread only for groups of fleet GPUs, and blame for everything but layers.
-   */
-  const choose = (k: "across" | "rows" | "height" | "down", v: string) => {
-    const t = terrain;
-    if (k === "across") t.across = v as Across;
-    if (k === "rows") (t.rows = v as Rows), (t.across = "step");
-    if (k === "height") t.height = v as Height;
-    if (k === "down") t.down = v as Down;
-    if (k === "height" && v === "ratio") t.rows = "layer";
-    if (k === "height" && v !== "ratio" && t.rows === "layer") t.rows = "gpu";
-    if (k === "down" && v === "grad") t.rows = "layer";
-    if (k === "down" && (v === "blame" || v === "spread") && t.rows === "layer") t.rows = "gpu";
-    if (k === "down" && v === "spread" && t.rows === "rank") t.rows = "gpu";
-    if (k !== "across" && (t.rows === "layer" || t.rows === "rank")) t.across = "step";
-    if (t.across === "stage") t.rows = "replica";
-    if (t.rows === "layer") t.height = "ratio";
-    else if (t.height === "ratio") t.height = "slow";
-    if (t.down === "grad" && t.rows !== "layer") t.down = "off";
-    if (t.down === "blame" && t.rows === "layer") t.down = "off";
-    if (t.down === "spread" && (t.rows === "layer" || t.rows === "rank")) t.down = "off";
-    hero.refresh();
-    syncSegs();
-  };
-  for (const k of ["across", "rows", "height", "down"] as const) segs[k].addEventListener("change", () => choose(k, segs[k].value));
+  for (const k of keys) segs[k].value = terrain[k];
+  segs.height.addEventListener("change", () => ((terrain.height = segs.height.value as Height), hero.refresh()));
+  segs.down.addEventListener("change", () => ((terrain.down = segs.down.value as Down), hero.refresh()));
   segs.view.addEventListener("change", () => hero.setView(segs.view.value as View));
-  syncSegs();
-  // opening a finding about layers or ranks turns the terrain to show those rows
-  let opened: string | null = null;
-  hub.addEventListener("change", () => {
-    const f = hub.inspect;
-    if ((f?.id ?? null) === opened) return;
-    opened = f?.id ?? null;
-    if (!f) return;
-    if (f.evidence.some((e) => e.startsWith("layer:")) && terrain.rows !== "layer") choose("rows", "layer");
-    else if (f.evidence.some((e) => e.startsWith("rank:") || e.startsWith("rs:")) && terrain.rows !== "rank") choose("rows", "rank");
-  }, { signal: hub.signal });
   const kpis = stage.querySelector("#tr-kpis")!;
   const stat = (label: string, tip: string, tone?: string) => {
     const s = document.createElement("ax-stat") as AxStat;

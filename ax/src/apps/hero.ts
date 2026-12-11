@@ -1,28 +1,24 @@
-import { AxCanvas, alpha, hideCard, showCard, hub, noteTag, within, type Card, type Spot, type Theme } from "../ax";
-import { run, type TrainData } from "./train";
-import { CAUSE, CAUSE_TONE, EVERY, N, S, dp, getFleet, gpuCard, pod, pp, rack } from "./fleet";
+import { AxCanvas, alpha, hideCard, showCard, hub, within, type Spot, type Theme } from "../ax";
+import { run } from "./train";
+import { CAUSE, CAUSE_TONE, EVERY, N, S, getFleet, gpuCard, pod } from "./fleet";
 
 /*
- * The run as a terrain. A grid of rows by columns becomes a surface in a box: the columns run across, the rows run
- * back to front, and a value sets the height. Each row is drawn as a ridge line in the ink of its cause, the grid lies
- * on the floor as a raster, and contour lines trace the surface at three heights so a hot region reads as a storm
- * cell. The axes are configurable:
- *   - across: training steps, or pipeline stages at the replay position
- *   - rows: GPUs of the synthetic fleet in hardware order, its pipeline stages or replicas, the run's own ranks, or
- *     the model's layer groups
- *   - height: how much slower than the median, blame for the critical path, the slowdown in one cause, or the update
- *     ratio
- * Across steps, the loss curve stands on the back wall with the forecast, and a slice at the replay position shows
- * the current step across all rows.
+ * The synthetic fleet's run as a terrain: one ridge per rack of 32 GPUs, back to front, and one column per sample
+ * of 10 steps, left to right. A value sets the height of each cell:
+ *   - slow: how much later than the median the rack's latest GPU finished, standing as bands for data, compute and
+ *     network that sum to it
+ *   - data, compute, network: the lateness in one cause
+ *   - blame: the rack's share of the steps so far in which it held the critical path
+ * A second value can hang below the floor. The loss stands on the back wall and the current step's cross-section
+ * on the right wall. An alert plane cuts through the volume, and each region of the terrain standing above it gets
+ * a bracketed box with a pinned label.
  */
 
-export type Across = "step" | "stage";
-export type Rows = "gpu" | "stage" | "replica" | "rank" | "layer";
-export type Height = "slow" | "blame" | "data" | "compute" | "network" | "ratio";
-export type Down = "off" | "blame" | "spread" | "grad";
+export type Height = "slow" | "blame" | "data" | "compute" | "network";
+export type Down = "off" | "blame" | "spread";
 export type View = "front" | "iso" | "top";
 
-export const terrain = { across: "step" as Across, rows: "gpu" as Rows, height: "slow" as Height, down: "off" as Down, view: "iso" as View };
+export const terrain = { height: "slow" as Height, down: "off" as Down, view: "iso" as View };
 
 const CAMS: Record<View, { yaw: number; pitch: number }> = {
   front: { yaw: 0, pitch: 0.24 },
@@ -30,38 +26,29 @@ const CAMS: Record<View, { yaw: number; pitch: number }> = {
   top: { yaw: 0, pitch: 1.52 },
 };
 
-/** Tones by index: the three causes, then a quiet ink for cells near the median, then warn. */
-const TONES: (keyof Theme)[] = [...CAUSE_TONE, "text", "warn"];
-const QUIET = 3, WARN = 4;
+/** Tones by index: the three causes, then a quiet ink for cells near the median. */
+const TONES: (keyof Theme)[] = [...CAUSE_TONE, "text"];
+const QUIET = 3;
+const SCALE: Record<Height, number> = { slow: 0.15, data: 0.3, compute: 0.15, network: 0.25, blame: 1 };
+/** One row per rack of 32 GPUs. */
+const R = 128, PER = N / R;
 /** The margin between the data and the walls, as a share of the floor across and back to front. */
-const MX = 0.035, MY = 0.07;
-const SCALE: Record<Height, number> = { slow: 0.15, data: 0.3, compute: 0.15, network: 0.25, blame: 1, ratio: 1 };
-/**
- * A slowdown as a height. The slowest of many GPUs is a few percent above the median by chance alone, so heights
- * start at 3%, and a pooled row of healthy GPUs lies flat.
- */
-const lift = (v: number, h: Height) => Math.max(0, Math.min(1, (v - 0.03) / (SCALE[h] - 0.03)));
+const MX = 0.035, MY = 0.06;
+/** Heights of the alert plane, the cell labels and the deepest value below the floor, in terrain units. */
+const PLANE = 0.56, PIN = 1.45, DZ = 0.8;
 
 interface Grid {
-  R: number;
-  C: number;
-  /** Height from 0 to 1, the raw value, the tone index and the GPU or rank behind each cell, at [r * C + c]. */
+  /** Height from 0 to 1, the raw value, the tone index and the GPU behind each cell, at [r * S + c]. */
   z: Float32Array;
   v: Float32Array;
   tone: Uint8Array;
   who: Int32Array;
-  row: (r: number) => string;
-  ticks: [number, string][];
-  /** The hub id of a row, when the rest of the page knows the row by one. */
-  id: (r: number) => string | null;
   fmt: (v: number) => string;
-  /** Labels for the height axis at 0, half and full height. */
   zl: [string, string, string];
-  /** For a slowdown, the height split between data, compute and network, each part from 0 to 1 and summing to z. */
+  /** For a slowdown, the height split between data, compute and network, each part summing to z. */
   parts?: Float32Array[];
 }
 
-/** A second value for the same cells, hung below the floor. */
 interface Under {
   z: Float32Array;
   v: Float32Array;
@@ -71,19 +58,14 @@ interface Under {
 }
 
 const pctf = (v: number) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
-
-/** Pools GPUs into rows for the step-across grids: 64 rows of 64 in hardware order, 32 stages or 16 replicas. */
-function rowOf(rows: Rows): { R: number; of: (g: number) => number; first: (r: number) => number; row: (r: number) => string; ticks: [number, string][] } {
-  if (rows === "stage") return { R: 32, of: pp, first: (r) => r * 8, row: (r) => `PP ${r}`, ticks: Array.from({ length: 8 }, (_, k) => [k * 4, `PP${k * 4}`]) };
-  if (rows === "replica") return { R: 16, of: dp, first: (r) => r * 256, row: (r) => `DP ${r}`, ticks: Array.from({ length: 8 }, (_, k) => [k * 2, `DP${k * 2}`]) };
-  return { R: 64, of: (g) => g >> 6, first: (r) => r * 64, row: (r) => `P${pod(r * 64)} · R${rack(r * 64)}–${rack(r * 64 + 63)}`, ticks: Array.from({ length: 8 }, (_, k) => [k * 8, `P${k}`]) };
-}
+const share = (x: number) => `${(x * 100).toFixed(1)}%`;
 
 /**
- * Averages each row's heights over the last `w` columns. A pooled row is jagged from one sample to the next, and the
- * average turns a fault that lasts into a hill and an intermittent one into a lower plateau.
+ * Averages each row's values over the last `w` columns. A rack's worst GPU changes from one sample to the next, and
+ * the average turns a fault that lasts into a hill and an intermittent one into a lower plateau.
  */
-function smooth(z: Float32Array, R: number, C: number, w = 6) {
+function smooth(z: Float32Array, w = 6) {
+  const C = S;
   for (let r = 0; r < R; r++) {
     let acc = 0;
     const row = z.slice(r * C, r * C + C);
@@ -94,233 +76,92 @@ function smooth(z: Float32Array, R: number, C: number, w = 6) {
   }
 }
 
-/**
- * Splits each cell's height between the causes in proportion to their share of its lateness, smooths each part when
- * asked, and sets the height to their sum and the tone to the largest part.
- */
-function stack(raw: Float32Array[], v: Float32Array, z: Float32Array, tone: Uint8Array, R: number, C: number, smoothed: boolean) {
-  for (let i = 0; i < R * C; i++) {
-    const k = v[i] > 0 ? lift(v[i], "slow") / v[i] : 0;
-    for (const p of raw) p[i] *= k;
-  }
-  if (smoothed) for (const p of raw) smooth(p, R, C);
-  for (let i = 0; i < R * C; i++) {
-    const a = raw[0][i], b = raw[1][i], c = raw[2][i];
-    z[i] = Math.min(1, a + b + c);
-    tone[i] = z[i] < 0.08 ? QUIET : a >= b && a >= c ? 0 : b >= c ? 1 : 2;
-  }
-  return raw;
-}
-
-/** Scales blame shares so the largest share in the grid stands at full height. */
+/** Scales shares so the largest after the first 20 columns stands at full height; the first few steps share blame among few. */
 function normalize(z: Float32Array, v: Float32Array) {
   let mx = 1e-6;
-  for (const x of v) mx = Math.max(mx, x);
-  for (let i = 0; i < v.length; i++) z[i] = v[i] / mx;
+  for (let i = 0; i < v.length; i++) if (i % S >= 20) mx = Math.max(mx, v[i]);
+  for (let i = 0; i < v.length; i++) z[i] = Math.min(1, v[i] / mx);
 }
 
-function fleetGrid(rows: Rows, height: Height): Grid {
-  const f = getFleet(), { R, of, first, row, ticks } = rowOf(rows), C = S;
-  const z = new Float32Array(R * C), v = new Float32Array(R * C), tone = new Uint8Array(R * C).fill(QUIET), who = new Int32Array(R * C);
-  const comp = height === "data" ? 0 : height === "compute" ? 1 : height === "network" ? 2 : -1;
-  let parts: Float32Array[] | undefined;
-  if (height === "blame") {
-    // each row's share of the samples so far in which one of its GPUs was the last to finish
-    const count = new Float32Array(R), lastG = Int32Array.from({ length: R }, (_, r) => first(r)), lastT = new Uint8Array(R).fill(QUIET);
-    for (let s = 0; s < C; s++) {
-      const g = f.crit[s], r0 = of(g);
-      count[r0]++;
-      lastG[r0] = g;
-      lastT[r0] = f.cause[s * N + g];
-      for (let r = 0; r < R; r++) {
-        const i = r * C + s;
-        v[i] = count[r] / (s + 1);
-        who[i] = lastG[r];
-        tone[i] = v[i] > 0.02 ? lastT[r] : QUIET;
-      }
-    }
-    normalize(z, v);
-  } else if (height === "slow") {
-    // each row's latest GPU by how much later than the median it finished, with that lateness split by cause
-    const raw = [0, 1, 2].map(() => new Float32Array(R * C));
-    for (let s = 0; s < C; s++)
-      for (let g = 0; g < N; g++) {
-        const o = (s * N + g) * 3, e0 = Math.max(0, f.exc[o]), e1 = Math.max(0, f.exc[o + 1]), e2 = Math.max(0, f.exc[o + 2]), i = of(g) * C + s;
-        if (e0 + e1 + e2 > v[i]) (v[i] = e0 + e1 + e2), (who[i] = g), (raw[0][i] = e0), (raw[1][i] = e1), (raw[2][i] = e2);
-      }
-    parts = stack(raw, v, z, tone, R, C, true);
-  } else {
-    v.fill(-Infinity);
-    for (let s = 0; s < C; s++)
-      for (let g = 0; g < N; g++) {
-        const e = comp < 0 ? f.ex[s * N + g] : f.exc[(s * N + g) * 3 + comp];
-        const i = of(g) * C + s;
-        if (e > v[i]) (v[i] = e), (who[i] = g);
-      }
-    for (let i = 0; i < R * C; i++) {
-      z[i] = lift(v[i], height);
-      const s = i % C;
-      if (z[i] > 0.08) tone[i] = comp < 0 ? f.cause[s * N + who[i]] : comp;
-    }
-    smooth(z, R, C);
-  }
-  const sc = SCALE[height];
-  return {
-    R, C, z, v, tone, who, row, ticks, id: () => null, parts,
-    fmt: height === "blame" ? (x) => `${(x * 100).toFixed(1)}% of steps` : pctf,
-    zl: height === "blame" ? ["0", "", "MAX"] : ["0", pctf(sc / 2), pctf(sc)],
-  };
-}
-
-/** The run's own ranks, with the 3000 steps pooled ten to a column by their largest value. */
-function rankGrid(d: TrainData, height: Height): Grid {
-  const R = d.ranks.length, C = S;
-  const z = new Float32Array(R * C), v = new Float32Array(R * C), tone = new Uint8Array(R * C).fill(QUIET), who = new Int32Array(R * C);
-  const n = d.ranks[0].t0.length, count = new Float32Array(R), raw = [0, 1, 2].map(() => new Float32Array(R * C));
-  const med = (xs: number[]) => {
-    const s = [...xs].sort((a, b) => a - b);
-    return (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2;
-  };
-  for (let s = 0; s < n; s++) {
-    const col = Math.min(C - 1, Math.floor(s / EVERY));
-    const comp = d.ranks.map((rk) => rk.fwd[s] + rk.bwd[s]), data = d.ranks.map((rk) => rk.data[s]), ar = run.arSum.map((a) => a[s]);
-    const mc = Math.max(1e-6, med(comp)), md = med(data), ma = med(ar);
-    let last = 0;
-    for (let r = 0; r < R; r++) if (comp[r] + data[r] > comp[last] + data[last]) last = r;
-    count[last]++;
+/** Each rack's share of the samples so far in which one of its GPUs was the last to finish. */
+function blame() {
+  const f = getFleet(), v = new Float32Array(R * S), count = new Float32Array(R), last = Int32Array.from({ length: R }, (_, r) => r * PER);
+  const who = new Int32Array(R * S), tone = new Uint8Array(R * S).fill(QUIET), lastT = new Uint8Array(R).fill(QUIET);
+  for (let s = 0; s < S; s++) {
+    const g = f.crit[s], r0 = Math.floor(g / PER);
+    count[r0]++;
+    last[r0] = g;
+    lastT[r0] = f.cause[s * N + g];
     for (let r = 0; r < R; r++) {
-      const e = [(data[r] - md) / mc, (comp[r] - mc) / mc, (ar[r] - ma) / mc];
-      const k = e[0] >= e[1] && e[0] >= e[2] ? 0 : e[1] >= e[2] ? 1 : 2;
-      const val = height === "blame" ? count[r] / (s + 1) : height === "slow" ? e[k] : e[height === "data" ? 0 : height === "compute" ? 1 : 2];
-      const i = r * C + col;
-      if (height === "slow") {
-        const p = e.map((x) => Math.max(0, x)), tot = p[0] + p[1] + p[2];
-        if (tot > v[i] || s % EVERY === 0) (v[i] = tot), p.forEach((x, j) => (raw[j][i] = x));
-      } else if (height === "blame" || val > v[i] || s % EVERY === 0) {
-        v[i] = val;
-        tone[i] = height === "blame" ? 1 : height === "data" ? 0 : height === "compute" ? 1 : 2;
-      }
-      who[i] = r;
+      const i = r * S + s;
+      v[i] = count[r] / (s + 1);
+      who[i] = last[r];
+      tone[i] = v[i] > 0.02 ? lastT[r] : QUIET;
     }
   }
-  let parts: Float32Array[] | undefined;
-  if (height === "slow") parts = stack(raw, v, z, tone, R, C, true);
-  else {
-    if (height === "blame") normalize(z, v);
-    for (let i = 0; i < R * C; i++) {
-      if (height !== "blame") z[i] = lift(v[i], height);
-      if (z[i] < 0.08) tone[i] = QUIET;
-    }
-    if (height !== "blame") smooth(z, R, C);
-  }
-  const sc = SCALE[height];
-  return {
-    R, C, z, v, tone, who, parts, row: (r) => `Rank ${r}`, ticks: Array.from({ length: R }, (_, r) => [r, `R${r}`]), id: (r) => `rank:${r}`,
-    fmt: height === "blame" ? (x) => `${(x * 100).toFixed(1)}% of steps` : pctf,
-    zl: height === "blame" ? ["0", "", "MAX"] : ["0", pctf(sc / 2), pctf(sc)],
-  };
+  return { v, who, tone };
 }
 
-function layerGrid(d: TrainData): Grid {
-  const m = d.model, R = m.groups.length, C = Math.min(S, m.steps.length);
-  const z = new Float32Array(R * C), v = new Float32Array(R * C), tone = new Uint8Array(R * C), who = new Int32Array(R * C);
-  for (let r = 0; r < R; r++)
-    for (let c = 0; c < C; c++) {
-      const ratio = m.u[c][r] / (m.w[c][r] + 1e-9), i = r * C + c;
-      v[i] = ratio;
-      z[i] = Math.max(0, Math.min(1, (Math.log10(ratio + 1e-12) + 4.5) / 3));
-      tone[i] = ratio > 1e-2 ? WARN : 1;
-      who[i] = r;
-    }
-  return {
-    R, C, z, v, tone, who, row: (r) => m.groups[r].toUpperCase(), ticks: m.groups.map((g, r) => [r, g.toUpperCase()]), id: (r) => `layer:${m.groups[r]}`,
-    fmt: (x) => x.toExponential(1), zl: ["3e-5", "1e-3", "3e-2"],
-  };
-}
-
-/** Pipeline stages across and replicas back to front, each cell the worst of the last eight samples over its 8 TP GPUs. */
-function stageGrid(height: Height, c: number): Grid {
-  const f = getFleet(), R = 16, C = 32;
+function build(height: Height): Grid {
+  const f = getFleet(), C = S;
   const z = new Float32Array(R * C), v = new Float32Array(R * C), tone = new Uint8Array(R * C).fill(QUIET), who = new Int32Array(R * C);
-  const comp = height === "data" ? 0 : height === "compute" ? 1 : height === "network" ? 2 : -1;
-  let parts: Float32Array[] | undefined;
+  const sc = SCALE[height];
   if (height === "blame") {
-    for (let s = 0; s <= c; s++) {
-      const g = f.crit[s], i = dp(g) * C + pp(g);
-      v[i] += 1 / (c + 1);
-      who[i] = g;
-      tone[i] = f.cause[s * N + g];
-    }
-    normalize(z, v);
-  } else if (height === "slow") {
+    const b = blame();
+    normalize(z, b.v);
+    return { z, v: b.v, tone: b.tone, who: b.who, fmt: (x) => `${share(x)} of steps`, zl: ["0", "", "MAX"] };
+  }
+  if (height === "slow") {
+    // the rack's latest GPU by how much later than the median it finished, with that lateness split by cause
     const raw = [0, 1, 2].map(() => new Float32Array(R * C));
-    for (let s = Math.max(0, c - 7); s <= c; s++)
+    for (let s = 0; s < C; s++)
       for (let g = 0; g < N; g++) {
-        const o = (s * N + g) * 3, e0 = Math.max(0, f.exc[o]), e1 = Math.max(0, f.exc[o + 1]), e2 = Math.max(0, f.exc[o + 2]), i = dp(g) * C + pp(g);
-        if (e0 + e1 + e2 > v[i]) (v[i] = e0 + e1 + e2), (who[i] = g), (raw[0][i] = e0), (raw[1][i] = e1), (raw[2][i] = e2);
-      }
-    parts = stack(raw, v, z, tone, R, C, false);
-  } else {
-    v.fill(-Infinity);
-    for (let s = Math.max(0, c - 7); s <= c; s++)
-      for (let g = 0; g < N; g++) {
-        const e = comp < 0 ? f.ex[s * N + g] : f.exc[(s * N + g) * 3 + comp], i = dp(g) * C + pp(g);
-        if (e > v[i]) (v[i] = e), (who[i] = g), (tone[i] = comp < 0 ? f.cause[s * N + g] : comp);
+        const o = (s * N + g) * 3, e0 = Math.max(0, f.exc[o]), e1 = Math.max(0, f.exc[o + 1]), e2 = Math.max(0, f.exc[o + 2]);
+        const i = Math.floor(g / PER) * C + s, t = e0 + e1 + e2;
+        if (t > v[i]) (v[i] = t), (who[i] = g), (raw[0][i] = e0), (raw[1][i] = e1), (raw[2][i] = e2);
       }
     for (let i = 0; i < R * C; i++) {
-      z[i] = lift(v[i], height);
-      if (z[i] < 0.08) tone[i] = QUIET;
+      const k = v[i] > 0 ? Math.min(1, v[i] / sc) / v[i] : 0;
+      for (const p of raw) p[i] *= k;
     }
+    for (const p of raw) smooth(p);
+    for (let i = 0; i < R * C; i++) {
+      const a = raw[0][i], b = raw[1][i], c = raw[2][i];
+      z[i] = Math.min(1, a + b + c);
+      tone[i] = z[i] < 0.25 ? QUIET : a >= b && a >= c ? 0 : b >= c ? 1 : 2;
+    }
+    return { z, v, tone, who, parts: raw, fmt: pctf, zl: ["0", pctf(sc / 2), pctf(sc)] };
   }
-  const sc = SCALE[height];
-  return {
-    R, C, z, v, tone, who, parts, row: (r) => `DP ${r}`, ticks: Array.from({ length: 8 }, (_, k) => [k * 2, `DP${k * 2}`]), id: () => null,
-    fmt: height === "blame" ? (x) => `${(x * 100).toFixed(1)}% of steps` : pctf,
-    zl: height === "blame" ? ["0", "", "MAX"] : ["0", pctf(sc / 2), pctf(sc)],
-  };
+  const comp = height === "data" ? 0 : height === "compute" ? 1 : 2;
+  v.fill(-Infinity);
+  for (let s = 0; s < C; s++)
+    for (let g = 0; g < N; g++) {
+      const e = f.exc[(s * N + g) * 3 + comp], i = Math.floor(g / PER) * C + s;
+      if (e > v[i]) (v[i] = e), (who[i] = g);
+    }
+  for (let i = 0; i < R * C; i++) z[i] = Math.max(0, Math.min(1, v[i] / sc));
+  smooth(z);
+  for (let i = 0; i < R * C; i++) if (z[i] >= 0.25) tone[i] = comp;
+  return { z, v, tone, who, fmt: pctf, zl: ["0", pctf(sc / 2), pctf(sc)] };
 }
 
 /**
- * The value hung below the floor, on the same rows and columns as the terrain above:
- *   - blame: each row's share of the steps so far in which it held the critical path, scaled to the largest share
- *   - spread: the share of a row's GPUs more than 3% slower than the median, so a single bad GPU and a whole slow rack
- *     at the same height above the floor differ below it
- *   - grad: each layer group's gradient norm, scaled to the largest
+ * The value hung below the floor:
+ *   - blame: the rack's share of the steps so far on the critical path, scaled to the largest share
+ *   - spread: the share of the rack's GPUs more than 3% slower than the median, so a single bad GPU and a whole slow
+ *     rack at the same height above the floor differ below it
  */
-function underGrid(d: TrainData, c: number): Under | null {
-  const t = terrain, f = getFleet();
-  const share = (x: number) => `${(x * 100).toFixed(1)}%`;
-  if (t.down === "grad" && t.rows === "layer" && t.across === "step") {
-    const m = d.model, R = m.groups.length, C = Math.min(S, m.steps.length), v = new Float32Array(R * C), z = new Float32Array(R * C);
-    for (let r = 0; r < R; r++) for (let k = 0; k < C; k++) v[r * C + k] = m.g[k][r];
-    normalize(z, v);
-    return { z, v, name: "GRAD", fmt: (x) => x.toFixed(3), zl: ["0", "", "MAX"] };
+function underGrid(down: Down): Under | null {
+  if (down === "blame") {
+    const b = blame(), z = new Float32Array(R * S);
+    normalize(z, b.v);
+    return { z, v: b.v, name: "BLAME", fmt: share, zl: ["0", "", "MAX"] };
   }
-  if (t.down === "blame" && t.rows === "rank" && t.across === "step") {
-    const g = rankGrid(d, "blame");
-    return { z: g.z, v: g.v, name: "BLAME", fmt: share, zl: ["0", "", "MAX"] };
-  }
-  if (t.across === "stage") {
-    if (t.down === "blame") {
-      const g = stageGrid("blame", c);
-      return { z: g.z, v: g.v, name: "BLAME", fmt: share, zl: ["0", "", "MAX"] };
-    }
-    if (t.down !== "spread") return null;
-    const R = 16, C = 32, v = new Float32Array(R * C), z = new Float32Array(R * C), w = Math.min(8, c + 1);
-    for (let s = c - w + 1; s <= c; s++) for (let g = 0; g < N; g++) if (f.ex[s * N + g] > 0.03) v[dp(g) * C + pp(g)] += 1 / (8 * w);
-    for (let i = 0; i < R * C; i++) z[i] = Math.min(1, v[i] / 0.5);
-    return { z, v, name: "SPREAD", fmt: share, zl: ["0", "25%", "50%"] };
-  }
-  if (t.rows === "rank" || t.rows === "layer") return null;
-  if (t.down === "blame") {
-    const g = fleetGrid(t.rows, "blame");
-    return { z: g.z, v: g.v, name: "BLAME", fmt: share, zl: ["0", "", "MAX"] };
-  }
-  if (t.down !== "spread") return null;
-  const { R, of } = rowOf(t.rows), C = S, v = new Float32Array(R * C), z = new Float32Array(R * C), per = N / R;
-  for (let s = 0; s < C; s++) for (let g = 0; g < N; g++) if (f.ex[s * N + g] > 0.03) v[of(g) * C + s] += 1 / per;
-  for (let i = 0; i < R * C; i++) z[i] = Math.min(1, v[i] / 0.5);
-  smooth(z, R, C);
+  if (down !== "spread") return null;
+  const f = getFleet(), v = new Float32Array(R * S), z = new Float32Array(R * S);
+  for (let s = 0; s < S; s++) for (let g = 0; g < N; g++) if (f.ex[s * N + g] > 0.03) v[Math.floor(g / PER) * S + s] += 1 / PER;
+  for (let i = 0; i < R * S; i++) z[i] = Math.min(1, v[i] / 0.5);
+  smooth(z);
   return { z, v, name: "SPREAD", fmt: share, zl: ["0", "25%", "50%"] };
 }
 
@@ -329,9 +170,9 @@ function rgb(hex: string): [number, number, number] {
   return [n >> 16, (n >> 8) & 255, n & 255];
 }
 
-/** Marching squares over `z` (R x C, columns up to `upto`) at `lev`; segments come back in grid coordinates. */
-function contours(z: Float32Array, R: number, C: number, upto: number, lev: number) {
-  const out: [number, number, number, number][] = [];
+/** Marching squares over `z` (R x S, columns up to `upto`) at `lev`; segments come back in grid coordinates. */
+function contours(z: Float32Array, upto: number, lev: number) {
+  const C = S, out: [number, number, number, number][] = [];
   const at = (r: number, c: number) => z[r * C + c];
   const SEG: Record<number, [number, number][]> = { 1: [[3, 0]], 2: [[0, 1]], 3: [[3, 1]], 4: [[1, 2]], 5: [[3, 0], [1, 2]], 6: [[0, 2]], 7: [[3, 2]], 8: [[2, 3]], 9: [[0, 2]], 10: [[0, 1], [2, 3]], 11: [[1, 2]], 12: [[1, 3]], 13: [[0, 1]], 14: [[0, 3]] };
   for (let r = 0; r < R - 1; r++)
@@ -346,6 +187,63 @@ function contours(z: Float32Array, R: number, C: number, upto: number, lev: numb
   return out;
 }
 
+const GAP = 8;
+
+interface Cell {
+  r0: number;
+  r1: number;
+  c0: number;
+  c1: number;
+  top: number;
+  tone: number;
+  peak: number;
+}
+
+/**
+ * Finds the regions of `z` above `lev` between columns `from` and `upto`. Cells join when they touch across rows, or when they
+ * lie on the same row within `GAP` columns, so an intermittent fault dipping under the plane stays one region. Each
+ * comes back with its bounds, its highest point, the cause holding most of its cells, and the cell at its peak.
+ */
+function cells(z: Float32Array, tone: Uint8Array, from: number, upto: number, lev: number) {
+  const C = S, seen = new Uint8Array(R * C), out: Cell[] = [], stack: number[] = [];
+  for (let start = 0; start < R * C; start++) {
+    if (seen[start] || start % C > upto || start % C < from || z[start] <= lev) continue;
+    const cell: Cell = { r0: R, r1: 0, c0: C, c1: 0, top: 0, tone: QUIET, peak: start };
+    const votes = [0, 0, 0, 0];
+    let n = 0;
+    stack.push(start);
+    seen[start] = 1;
+    while (stack.length) {
+      const i = stack.pop()!, r = Math.floor(i / C), c = i % C;
+      n++;
+      votes[tone[i]]++;
+      (cell.r0 = Math.min(cell.r0, r)), (cell.r1 = Math.max(cell.r1, r)), (cell.c0 = Math.min(cell.c0, c)), (cell.c1 = Math.max(cell.c1, c));
+      if (z[i] > cell.top) (cell.top = z[i]), (cell.peak = i);
+      const near = [[r - 1, c], [r + 1, c]];
+      for (let k = 1; k <= GAP; k++) near.push([r, c - k], [r, c + k]);
+      for (const [rr, cc] of near) {
+        const j = rr * C + cc;
+        if (rr < 0 || rr >= R || cc < from || cc > upto || seen[j] || z[j] <= lev) continue;
+        seen[j] = 1;
+        stack.push(j);
+      }
+    }
+    if (n < 5) continue;
+    cell.tone = votes.slice(0, 3).indexOf(Math.max(...votes.slice(0, 3)));
+    out.push(cell);
+  }
+  // regions on the same racks are one fault seen at different times, so they merge into one box
+  out.sort((a, b) => b.top - a.top);
+  for (let i = 0; i < out.length; i++)
+    for (let j = out.length - 1; j > i; j--) {
+      const a = out[i], b = out[j];
+      if (a.r0 > b.r1 + 1 || b.r0 > a.r1 + 1) continue;
+      (a.r0 = Math.min(a.r0, b.r0)), (a.r1 = Math.max(a.r1, b.r1)), (a.c0 = Math.min(a.c0, b.c0)), (a.c1 = Math.max(a.c1, b.c1));
+      out.splice(j, 1);
+    }
+  return out;
+}
+
 export class TrainTerrain extends AxCanvas {
   private yaw = CAMS.iso.yaw;
   private pitch = CAMS.iso.pitch;
@@ -355,9 +253,9 @@ export class TrainTerrain extends AxCanvas {
   private cache: { key: string; grid: Grid } | null = null;
   private below: { key: string; u: Under | null } | null = null;
   private floor = { cv: document.createElement("canvas"), key: "" };
-  private pts: Float32Array = new Float32Array(0);
+  private pts = new Float32Array(R * S * 2);
   private ledger: { x0: number; y0: number; x1: number; y1: number; r: number }[] = [];
-  /** The pinned row, drawn in the accent across the terrain. */
+  /** The pinned rack, drawn in the accent across the terrain. */
   sel: number | null = null;
   private P!: (x: number, y: number, z: number) => [number, number];
 
@@ -378,7 +276,8 @@ export class TrainTerrain extends AxCanvas {
         this.invalidate();
         return;
       }
-      this.hoverHub();
+      const cell = this.hover ? this.pick(this.hover.x, this.hover.y) : null;
+      hub.setHover(cell ? `step:${cell.c * EVERY}` : null);
     });
     this.cv.addEventListener("pointerup", (e) => {
       const moved = d?.moved;
@@ -407,7 +306,6 @@ export class TrainTerrain extends AxCanvas {
   refresh() {
     this.cache = null;
     this.below = null;
-    this.sel = null;
     this.invalidate();
   }
 
@@ -416,179 +314,160 @@ export class TrainTerrain extends AxCanvas {
   }
 
   private grid(): Grid {
-    const t = terrain, c = this.col(), d = run.d!;
-    const key = t.across === "stage" ? `stage|${t.height}|${c}` : `${t.rows}|${t.height}`;
-    if (this.cache?.key === key) return this.cache.grid;
-    const grid = t.across === "stage" ? stageGrid(t.height, c) : t.rows === "layer" ? layerGrid(d) : t.rows === "rank" ? rankGrid(d, t.height) : fleetGrid(t.rows, t.height);
-    this.cache = { key, grid };
-    return grid;
+    if (this.cache?.key !== terrain.height) this.cache = { key: terrain.height, grid: build(terrain.height) };
+    return this.cache.grid;
   }
 
   private under(): Under | null {
-    const t = terrain, c = this.col();
-    const key = `${t.across}|${t.rows}|${t.down}|${t.across === "stage" ? c : ""}`;
-    if (this.below?.key !== key) this.below = { key, u: t.down === "off" ? null : underGrid(run.d!, c) };
+    if (this.below?.key !== terrain.down) this.below = { key: terrain.down, u: underGrid(terrain.down) };
     return this.below.u;
   }
 
-  private upto(G: Grid) {
-    return terrain.across === "stage" ? G.C - 1 : Math.min(G.C - 1, this.col());
-  }
-
   private pick(x: number, y: number) {
-    const G = this.cache?.grid;
-    if (!G) return null;
-    const u = this.upto(G);
+    const u = this.col();
     let best = -1, bd = 9;
-    for (let r = 0; r < G.R; r++)
+    for (let r = 0; r < R; r++)
       for (let c = 0; c <= u; c++) {
-        const i = r * G.C + c, dd = Math.hypot(this.pts[i * 2] - x, this.pts[i * 2 + 1] - y);
+        const i = r * S + c, dd = Math.hypot(this.pts[i * 2] - x, this.pts[i * 2 + 1] - y);
         if (dd < bd) (bd = dd), (best = i);
       }
-    return best < 0 ? null : { r: Math.floor(best / G.C), c: best % G.C };
-  }
-
-  private hoverHub() {
-    const G = this.cache?.grid, h = this.hover;
-    const cell = G && h ? this.pick(h.x, h.y) : null;
-    if (!G || !cell) return hub.setHover(null);
-    hub.setHover(G.id(cell.r) ?? (terrain.across === "step" ? `step:${cell.c * EVERY}` : null));
+    return best < 0 ? null : { r: Math.floor(best / S), c: best % S };
   }
 
   private anchorOf(id: string): Spot | null {
-    const G = this.cache?.grid;
-    if (!G || !this.isConnected || !this.P || !run.d) return null;
+    if (!this.cache || !this.isConnected || !this.P || !run.d) return null;
     const rc = this.cv.getBoundingClientRect();
-    const at = (x: number, y: number, z: number, kind: Spot["kind"]): Spot | null => {
+    const at = (x: number, y: number, z: number): Spot | null => {
       const [sx, sy] = this.P(x, y, z);
-      const p: Spot = { x: rc.left + sx, y: rc.top + sy, kind };
+      const p: Spot = { x: rc.left + sx, y: rc.top + sy, kind: "point" };
       return within(this, p) ? p : null;
     };
-    const steps = run.d.meta.steps;
-    if (terrain.across === "step") {
-      if (id.startsWith("step:")) return at(this.colX(Math.min(1, Number(id.slice(5)) / (steps - 1))), 0, 0, "point");
-      if (id.startsWith("eval:")) {
-        const s = Number(id.slice(5)), e = run.d.events.find((x) => x.kind === "eval" && x.step === s);
-        return e ? at(this.colX(s / (steps - 1)), 1, this.lossZ(e.val!) * 2, "point") : null;
-      }
-      if (id.startsWith("gnorm:")) return at(this.colX(Number(id.slice(6)) / (steps - 1)), 1, 0.05, "point");
-      if (id === "forecast") return at(this.colX(1), 1, this.lossZ(run.fit ? run.fit.a + run.fit.b * Math.pow(steps - 1, -run.fit.c) : run.ewma[steps - 1]) * 2, "point");
+    const steps = run.d.meta.steps, X = (s: number) => this.colX(Math.min(1, s / (steps - 1)));
+    if (id.startsWith("step:")) return at(X(Number(id.slice(5))), 0, 0);
+    if (id.startsWith("eval:")) {
+      const s = Number(id.slice(5)), e = run.d.events.find((x) => x.kind === "eval" && x.step === s);
+      return e ? at(X(s), 1, this.lossZ(e.val!)) : null;
     }
-    for (let r = 0; r < G.R; r++) {
-      const rid = G.id(r);
-      if (rid && (id === rid || (id.startsWith("rs:") && id.startsWith(`rs:${rid.slice(5)}:`)))) {
-        if (id.startsWith("rs:")) {
-          const c = Math.min(G.C - 1, Math.floor(Number(id.split(":")[2]) / EVERY));
-          return at(this.colX((c + 0.5) / G.C), this.rowY(r, G.R), G.z[r * G.C + c], "point");
-        }
-        const [sx, sy] = this.P(0, this.rowY(r, G.R), 0);
-        const p: Spot = { x: rc.left + sx - 30, y: rc.top + sy, w: 52, h: 12, kind: "text" };
-        return within(this, p) ? p : null;
-      }
-    }
+    if (id.startsWith("gnorm:")) return at(X(Number(id.slice(6))), 1, 0.1);
+    if (id === "forecast") return at(X(steps - 1), 1, this.lossZ(run.fit ? run.fit.a + run.fit.b * Math.pow(steps - 1, -run.fit.c) : run.ewma[steps - 1]));
     return null;
   }
 
   /**
    * The floor spans 0 to 1 on both axes, and the data keeps a margin inside it, so the terrain stands clear of the
-   * walls. `colX` places a fraction of the columns across, and `rowY` places row `r` with the first row at the back.
+   * walls. `colX` places a fraction of the columns across, and `rowY` places rack row `r` with the first at the back.
    */
   private colX(f: number) {
     return MX + f * (1 - 2 * MX);
   }
 
-  private rowY(r: number, R: number) {
+  private rowY(r: number) {
     return MY + (1 - (r + 0.5) / R) * (1 - 2 * MY);
   }
 
-  private lossRange() {
+  /** Loss on the back wall, from the lowest EWMA loss at 0.7 up to the highest at 1.9 terrain units. */
+  private lossZ(v: number) {
     let lo = Infinity, hi = -Infinity;
     for (let i = 20; i < run.ewma.length; i++) (lo = Math.min(lo, run.ewma[i])), (hi = Math.max(hi, run.ewma[i]));
-    return [lo, hi];
-  }
-
-  /** Loss on the back wall, from the lowest EWMA loss at a third of the wall to the highest at the top. */
-  private lossZ(v: number) {
-    const [lo, hi] = this.lossRange();
-    return 0.35 + 0.6 * ((v - lo) / Math.max(1e-6, hi - lo));
+    return 0.7 + 1.2 * ((v - lo) / Math.max(1e-6, hi - lo));
   }
 
   protected describe() {
-    const t = terrain;
-    return `Run terrain: ${t.rows} by ${t.across}, height ${t.height}`;
+    return `Run terrain: racks by steps, height ${terrain.height}`;
+  }
+
+  /** Strokes `p` with a soft additive halo under it, for the marks meant to glow. */
+  private glow(p: Path2D, ink: string, w: number, a = 1) {
+    const g = this.g;
+    this.blend(() => {
+      g.lineWidth = w * 5;
+      g.strokeStyle = alpha(ink, 0.07 * a);
+      g.stroke(p);
+      g.lineWidth = w * 2.4;
+      g.strokeStyle = alpha(ink, 0.16 * a);
+      g.stroke(p);
+    });
+    g.lineWidth = w;
+    g.strokeStyle = alpha(ink, a);
+    g.stroke(p);
   }
 
   protected draw(th: Theme) {
     const d = run.d;
     if (!d) return;
-    const g = this.g, G = this.grid(), U = this.under(), up = this.upto(G), stepX = terrain.across === "step";
-    // camera: a preset tween, or wherever a drag left it
+    const g = this.g, G = this.grid(), U = terrain.down === "off" ? null : this.under(), up = this.col(), C = S;
     if (!this.dragged) {
       const k = this.eased("cam"), to = CAMS[this.shown];
       this.yaw = this.from.yaw + (to.yaw - this.from.yaw) * k;
       this.pitch = this.from.pitch + (to.pitch - this.from.pitch) * k;
     }
-    // the box is 1.8 across and 0.5 high per unit of height; the back wall rises to twice the terrain's height, and
-    // a value below the floor hangs to 0.8 of it
-    const BX = 1.8, BY = !stepX ? 0.9 : terrain.rows === "rank" ? 0.55 : 1, BZ = 0.5, zTop = stepX ? 2 : 1, DZ = 0.8;
+    // the box is 1.8 across, 1 deep and 0.5 high per terrain unit; the back wall rises to 2 units
+    const BX = 1.8, BY = 1, BZ = 0.5, TOP = 2;
     const cy0 = Math.cos(this.yaw), sy0 = Math.sin(this.yaw), sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
     const raw = (x: number, y: number, z: number): [number, number] => {
       const X = (x - 0.5) * BX, Y = (y - 0.5) * BY, Z = z * BZ;
       return [X * cy0 - Y * sy0, -((X * sy0 + Y * cy0) * sp + Z * cp)];
     };
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [U ? -DZ : 0, zTop]) {
+    for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [U ? -DZ : 0, TOP]) {
       const [a, b] = raw(x, y, z);
       (x0 = Math.min(x0, a)), (x1 = Math.max(x1, a)), (y0 = Math.min(y0, b)), (y1 = Math.max(y1, b));
     }
-    const ml = 78, mr = 150, mt = 16, mb = 22;
+    const ml = 64, mr = 150, mt = 16, mb = 22;
     const k = Math.min((this.w - ml - mr) / (x1 - x0), (this.h - mt - mb) / (y1 - y0));
     const ox = ml + (this.w - ml - mr - (x1 - x0) * k) / 2 - x0 * k, oy = mt + (this.h - mt - mb - (y1 - y0) * k) / 2 - y0 * k;
     const P = (this.P = (x: number, y: number, z: number): [number, number] => {
       const [a, b] = raw(x, y, z);
       return [ox + a * k, oy + b * k];
     });
-    const R = G.R, C = G.C, xs = (c: number) => this.colX((c + 0.5) / C);
+    const xs = (c: number) => this.colX((c + 0.5) / C), ys = (r: number) => this.rowY(r);
     const tones = TONES.map((t) => th[t] as string);
+    const steps = d.meta.steps, SX = (s: number) => this.colX(s / (steps - 1));
+    const quad = (pts: [number, number, number][]) => {
+      g.beginPath();
+      pts.forEach((q, i) => (i ? g.lineTo(...P(...q)) : g.moveTo(...P(...q))));
+      g.closePath();
+    };
+    const line3 = (a: [number, number, number], b: [number, number, number], ink: string, dash: number[] = []) => {
+      g.setLineDash(dash);
+      g.strokeStyle = ink;
+      g.beginPath();
+      g.moveTo(...P(...a));
+      g.lineTo(...P(...b));
+      g.stroke();
+      g.setLineDash([]);
+    };
 
-    // the value below the floor, as curtains hanging from each row, drawn first so the floor and terrain cover them
+    // below the floor: the second value as curtains hanging from each row, covered by everything drawn after
     if (U) {
-      const ink = th.s2;
-      for (let r = 0; r < R; r++) {
-        const y = this.rowY(r, R), cur = new Path2D(), line = new Path2D();
+      for (let r = 0; r < R; r += 2) {
+        const y = ys(r), cur = new Path2D(), ln = new Path2D();
         cur.moveTo(...P(xs(0), y, 0));
         for (let c = 0; c <= up; c++) {
           const [sx, sy] = P(xs(c), y, -U.z[r * C + c] * DZ);
           cur.lineTo(sx, sy);
-          c ? line.lineTo(sx, sy) : line.moveTo(sx, sy);
+          c ? ln.lineTo(sx, sy) : ln.moveTo(sx, sy);
         }
         cur.lineTo(...P(xs(up), y, 0));
         cur.closePath();
-        g.fillStyle = alpha(th.panel, 0.9);
+        g.fillStyle = alpha(th.s2, 0.08);
         g.fill(cur);
-        g.fillStyle = alpha(ink, 0.12);
-        g.fill(cur);
-        g.strokeStyle = alpha(ink, 0.9);
         g.lineWidth = 1;
-        g.stroke(line);
+        g.strokeStyle = alpha(th.s2, 0.6);
+        g.stroke(ln);
       }
       U.zl.forEach((s, i) => {
         if (!s || !i || this.pitch > 1.2) return;
-        const [lx, ly] = P(0, 1, (-i / 2) * DZ);
-        this.hair(lx - 3, ly, lx, ly, alpha(ink, 0.6), 1);
-        this.label(s, lx - 5, ly, alpha(ink, 0.8), 6.5, "right");
+        const [lx, ly] = P(1, 0, (-i / 2) * DZ);
+        this.label(s, lx + 6, ly, alpha(th.s2, 0.8), 6.5, "left");
       });
-      const [nx, ny] = P(0, 1, -DZ);
-      this.label(U.name, nx - 5, ny + 10, ink, 7, "right");
-      g.strokeStyle = alpha(ink, 0.4);
-      g.beginPath();
-      g.moveTo(...P(0, 1, 0));
-      g.lineTo(...P(0, 1, -DZ));
-      g.stroke();
+      const [nx, ny] = P(1, 0, -DZ);
+      this.label(U.name, nx + 6, ny + 10, th.s2, 7, "left");
+      line3([1, 0, 0], [1, 0, -DZ], alpha(th.s2, 0.4));
     }
 
-    // floor: the grid as a raster, its outline and the contours at ground level
-    const fk = `${terrain.across}|${terrain.rows}|${terrain.height}|${up}|${th.void}|${th.text}`;
+    // the floor: its outline, the data's outline inside it, the grid as a raster and its contours at ground level
+    const fk = `${terrain.height}|${up}|${th.void}|${th.text}`;
     if (this.floor.key !== fk) {
       const cv = this.floor.cv;
       cv.width = C;
@@ -596,7 +475,7 @@ export class TrainTerrain extends AxCanvas {
       const ig = cv.getContext("2d")!, im = ig.createImageData(C, R), px = im.data, bg = rgb(th.void), tc = tones.map(rgb);
       for (let r = 0; r < R; r++)
         for (let c = 0; c <= up; c++) {
-          const i = r * C + c, q = i * 4, t = tc[G.tone[i]], a = G.tone[i] === QUIET ? 0.12 + G.z[i] * 0.3 : 0.35 + 0.65 * G.z[i];
+          const i = r * C + c, q = i * 4, t = tc[G.tone[i]], a = G.tone[i] === QUIET ? 0.1 + G.z[i] * 0.4 : 0.35 + 0.65 * G.z[i];
           for (let j = 0; j < 3; j++) px[q + j] = bg[j] + (t[j] - bg[j]) * a;
           px[q + 3] = 255;
         }
@@ -605,40 +484,22 @@ export class TrainTerrain extends AxCanvas {
     }
     const o = P(MX, 1 - MY, 0), ax = P(1 - MX, 1 - MY, 0), by = P(MX, MY, 0);
     g.save();
-    g.globalAlpha = 0.25 + 0.6 * Math.max(0, (this.pitch - 0.3) / 1.2);
+    g.globalAlpha = 0.3 + 0.55 * Math.max(0, (this.pitch - 0.3) / 1.2);
     g.transform((ax[0] - o[0]) / C, (ax[1] - o[1]) / C, (by[0] - o[0]) / R, (by[1] - o[1]) / R, o[0], o[1]);
     g.imageSmoothingEnabled = false;
     g.drawImage(this.floor.cv, 0, 0);
     g.restore();
-    const rect = (x0: number, y0: number, x1: number, y1: number) => {
-      g.beginPath();
-      g.moveTo(...P(x0, y0, 0));
-      g.lineTo(...P(x1, y0, 0));
-      g.lineTo(...P(x1, y1, 0));
-      g.lineTo(...P(x0, y1, 0));
-      g.closePath();
-    };
     g.lineWidth = 1;
-    rect(0, 0, 1, 1);
-    g.strokeStyle = alpha(th.text, 0.28);
+    quad([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]);
+    g.strokeStyle = alpha(th.text, 0.3);
     g.stroke();
-    rect(MX, MY, 1 - MX, 1 - MY);
+    quad([[MX, MY, 0], [1 - MX, MY, 0], [1 - MX, 1 - MY, 0], [MX, 1 - MY, 0]]);
     g.strokeStyle = alpha(th.text, 0.1);
     g.stroke();
+    // floor ticks in the margin: every 500 steps along the front, every pod down the left
+    for (let s = 0; s < steps; s += 500) line3([SX(s), 0, 0], [SX(s), MY * 0.6, 0], alpha(th.text, 0.3));
+    for (let p = 0; p <= 8; p++) line3([0, ys(p * 16 - 0.5), 0], [MX * 0.6, ys(p * 16 - 0.5), 0], alpha(th.text, 0.3));
 
-    // the far walls: the back wall and a low rim on the left, drawn before the terrain so it stands in front of them
-    const wall = (pts: [number, number, number][], a: number) => {
-      g.beginPath();
-      pts.forEach((q, i) => (i ? g.lineTo(...P(...q)) : g.moveTo(...P(...q))));
-      g.closePath();
-      g.fillStyle = alpha(th.text, a);
-      g.fill();
-      g.strokeStyle = alpha(th.text, 0.22);
-      g.stroke();
-    };
-    const RIM = 0.12, BACK = stepX ? 2 : 1;
-    wall([[0, 1, 0], [1, 1, 0], [1, 1, BACK], [0, 1, BACK]], 0.018);
-    wall([[0, 0, 0], [0, 1, 0], [0, 1, RIM], [0, 0, RIM]], 0.04);
     // a lightly smoothed copy of the heights for the contours, so single cells do not draw rings
     const zs = new Float32Array(R * C);
     for (let r = 0; r < R; r++)
@@ -654,78 +515,74 @@ export class TrainTerrain extends AxCanvas {
           }
         zs[r * C + c] = s / n;
       }
-    const levels = [0.22, 0.45, 0.7];
-    const segs = levels.map((l) => contours(zs, R, C, up, l));
+    const levels = [0.33, PLANE, 0.75];
+    const segs = levels.map((l) => contours(zs, up, l));
     g.beginPath();
     for (const ss of segs) for (const [r0, c0, r1, c1] of ss) {
-      g.moveTo(...P(xs(c0), this.rowY(r0, R), 0));
-      g.lineTo(...P(xs(c1), this.rowY(r1, R), 0));
+      g.moveTo(...P(xs(c0), ys(r0), 0));
+      g.lineTo(...P(xs(c1), ys(r1), 0));
     }
+    g.strokeStyle = alpha(th.text, 0.18);
+    g.stroke();
+
+    // the far walls, each with a grid: the back wall every 500 steps and every half unit, the left rim low
+    quad([[0, 1, 0], [1, 1, 0], [1, 1, TOP], [0, 1, TOP]]);
+    g.fillStyle = alpha(th.text, 0.02);
+    g.fill();
+    g.strokeStyle = alpha(th.text, 0.22);
+    g.stroke();
+    for (let s = 250; s < steps; s += 250) line3([SX(s), 1, 0], [SX(s), 1, TOP], alpha(th.text, s % 500 ? 0.05 : 0.11));
+    for (let z = 0.25; z < TOP; z += 0.25) line3([0, 1, z], [1, 1, z], alpha(th.text, z % 0.5 ? 0.05 : 0.11));
+    quad([[0, 0, 0], [0, 1, 0], [0, 1, 0.12], [0, 0, 0.12]]);
+    g.fillStyle = alpha(th.text, 0.04);
+    g.fill();
     g.strokeStyle = alpha(th.text, 0.22);
     g.stroke();
 
-    // across stages, the back wall holds the terrain seen from the front: the highest cell of each column
-    if (!stepX) {
-      const prof = new Path2D();
-      prof.moveTo(...P(xs(0), 1, 0));
-      for (let c = 0; c < C; c++) {
-        let m = 0;
-        for (let r = 0; r < R; r++) m = Math.max(m, G.z[r * C + c]);
-        prof.lineTo(...P(xs(c), 1, m));
-      }
-      prof.lineTo(...P(xs(C - 1), 1, 0));
-      g.fillStyle = alpha(th.text, 0.06);
-      g.fill(prof);
-      g.strokeStyle = alpha(th.text, 0.55);
-      g.stroke(prof);
-    }
-
-    // the back wall: loss, its forecast and validation points, and grad norm low on the wall
-    if (stepX) {
-      const steps = d.meta.steps, X = (s: number) => this.colX(s / (steps - 1));
-      const lz = (v: number) => this.lossZ(v) * 2;
+    // the back wall: loss with a halo, its forecast, validation points, and grad norm low on the wall
+    {
       const gp = new Path2D(), lp = new Path2D();
       for (let s = 0; s <= run.cursor; s += 4) {
-        const [lx, ly] = P(X(s), 1, lz(run.ewma[s]));
+        const [lx, ly] = P(SX(s), 1, this.lossZ(run.ewma[s]));
         s ? lp.lineTo(lx, ly) : lp.moveTo(lx, ly);
-        const [gx, gy] = P(X(s), 1, 0.1 * Math.min(2, d.ranks[0].gnorm[s]));
+        const [gx, gy] = P(SX(s), 1, 0.12 * Math.min(2, d.ranks[0].gnorm[s]));
         s ? gp.lineTo(gx, gy) : gp.moveTo(gx, gy);
       }
-      g.strokeStyle = alpha(th.s4, 0.5);
+      g.lineWidth = 1;
+      g.strokeStyle = alpha(th.s4, 0.45);
       g.stroke(gp);
-      this.line(lp, th.s1, 1.4);
+      this.glow(lp, th.s1, 1.3);
       if (run.fit && run.cursor > 600) {
-        const f = run.fit, fp = new Path2D();
+        const fit = run.fit, fp = new Path2D();
         for (let s = run.cursor; s < steps; s += 20) {
-          const [fx, fy] = P(X(s), 1, lz(f.a + f.b * Math.pow(s, -f.c)));
+          const [fx, fy] = P(SX(s), 1, this.lossZ(fit.a + fit.b * Math.pow(s, -fit.c)));
           s === run.cursor ? fp.moveTo(fx, fy) : fp.lineTo(fx, fy);
         }
         g.setLineDash([3, 3]);
+        g.lineWidth = 1;
         g.strokeStyle = alpha(th.s1, 0.5);
         g.stroke(fp);
         g.setLineDash([]);
       }
       for (const e of d.events) {
         if (e.kind !== "eval" || e.step > run.cursor) continue;
-        const [vx, vy] = P(X(e.step), 1, lz(e.val!));
+        const [vx, vy] = P(SX(e.step), 1, this.lossZ(e.val!));
         g.fillStyle = hub.isLit(`eval:${e.step}`) ? th.accent : th.s3;
         g.fillRect(vx - 2, vy - 2, 4, 4);
       }
-      const [tx, ty] = P(MX, 1, 2);
+      const [tx, ty] = P(MX, 1, TOP);
       this.label("LOSS", tx, ty + 8, alpha(th.text, 0.55), 7);
-      const [cx, cy] = P(X(run.cursor), 1, lz(run.ewma[run.cursor]));
+      const [cx, cy] = P(SX(run.cursor), 1, this.lossZ(run.ewma[run.cursor]));
       this.label(run.ewma[run.cursor].toFixed(3), cx + 5, cy - 6, th.s1, 8);
     }
 
-    // ridges from the back row to the front, each filled down to the floor so it hides what stands behind it
-    if (this.pts.length !== R * C * 2) this.pts = new Float32Array(R * C * 2);
-    const fill = th.panel;
+    // the terrain, back row first. Each ridge is filled part way so the ridges behind show through, its cause bands
+    // stack inside it, and the high stretches glow.
     const hov = this.hover ? this.pick(this.hover.x, this.hover.y) : null;
-    const lit = (r: number) => r === this.sel || r === hov?.r || (G.id(r) != null && hub.isLit(G.id(r)!));
+    const lit = (r: number) => r === this.sel || r === hov?.r;
     for (let r = 0; r < R; r++) {
-      const y = this.rowY(r, R), base = new Path2D(), lines = new Map<number, Path2D>();
-      const first = P(xs(0), y, 0);
-      base.moveTo(first[0], first[1]);
+      const y = ys(r), base = new Path2D(), lines = new Map<number, Path2D>(), hot = new Map<number, Path2D>();
+      base.moveTo(...P(xs(0), y, 0));
       let px = 0, py = 0;
       for (let c = 0; c < C; c++) {
         const i = r * C + c, zz = c <= up ? G.z[i] : 0;
@@ -740,16 +597,19 @@ export class TrainTerrain extends AxCanvas {
           if (!p) lines.set(key, (p = new Path2D()));
           p.moveTo(px, py);
           p.lineTo(sx, sy);
+          if (t >= 0 && t !== QUIET && zz > 0.35) {
+            let h = hot.get(t);
+            if (!h) hot.set(t, (h = new Path2D()));
+            h.moveTo(px, py);
+            h.lineTo(sx, sy);
+          }
         }
         (px = sx), (py = sy);
       }
-      const last = P(xs(C - 1), y, 0);
-      base.lineTo(last[0], last[1]);
+      base.lineTo(...P(xs(C - 1), y, 0));
       base.closePath();
-      // with a value below the floor, the terrain lets some of it show through
-      g.fillStyle = alpha(fill, U ? 0.62 : 0.94);
+      g.fillStyle = alpha(th.panel, 0.2);
       g.fill(base);
-      // a slowdown stands as bands, data at the bottom, then compute, then network
       if (G.parts) {
         const acc = new Float32Array(up + 1);
         G.parts.forEach((part, j) => {
@@ -763,17 +623,27 @@ export class TrainTerrain extends AxCanvas {
             acc[c] += part[r * C + c];
           }
           band.closePath();
-          // compute is the near-white ink, and it would grey over every ridge at the strength of the others
-          g.fillStyle = alpha(tones[j], j === 1 ? 0.12 : 0.35);
+          // compute is the near-white ink, and at the strength of the others it would grey over every ridge
+          g.fillStyle = alpha(tones[j], j === 1 ? 0.05 : 0.22);
           g.fill(band);
         });
       }
       g.lineWidth = 1;
       for (const [key, p] of lines) {
         const t = Math.floor(key / 8) - 1, lv = key % 8;
-        g.strokeStyle = t < 0 ? alpha(th.text, 0.1) : alpha(tones[t], lv === 1 ? 0.2 : [0, 0, 0.55, 0.8, 1][lv]);
+        g.strokeStyle = t < 0 ? alpha(th.text, 0.05) : alpha(tones[t], lv === 1 ? 0.13 : [0, 0, 0.55, 0.8, 1][lv]);
         g.stroke(p);
       }
+      this.blend(() => {
+        for (const [t, p] of hot) {
+          g.lineWidth = 7;
+          g.strokeStyle = alpha(tones[t], 0.07);
+          g.stroke(p);
+          g.lineWidth = 2.6;
+          g.strokeStyle = alpha(tones[t], 0.2);
+          g.stroke(p);
+        }
+      });
       if (lit(r)) {
         const p = new Path2D();
         for (let c = 0; c <= up; c++) c ? p.lineTo(this.pts[(r * C + c) * 2], this.pts[(r * C + c) * 2 + 1]) : p.moveTo(this.pts[r * C * 2], this.pts[r * C * 2 + 1]);
@@ -785,157 +655,215 @@ export class TrainTerrain extends AxCanvas {
       if (r < R - 1) {
         g.lineWidth = 1;
         segs.forEach((ss, li) => {
-          g.strokeStyle = alpha(th.text, 0.3 + li * 0.25);
+          if (li === 1) return;
+          g.strokeStyle = alpha(th.text, 0.25 + li * 0.2);
           g.beginPath();
           for (const [r0, c0, r1, c1] of ss) {
             if (Math.floor(Math.min(r0, r1)) !== r) continue;
-            g.moveTo(...P(xs(c0), this.rowY(r0, R), levels[li]));
-            g.lineTo(...P(xs(c1), this.rowY(r1, R), levels[li]));
+            g.moveTo(...P(xs(c0), ys(r0), levels[li]));
+            g.lineTo(...P(xs(c1), ys(r1), levels[li]));
           }
           g.stroke();
         });
       }
     }
 
-    // the hanging profiles again over everything, faint, since the terrain hides most of what lies below the floor
-    // from any camera above it
-    if (U && this.pitch > 0.35) {
-      g.strokeStyle = alpha(th.s2, 0.45);
+    // lines across the rows every third column, so the ridges read as one surface
+    this.blend(() => {
       g.lineWidth = 1;
+      g.strokeStyle = alpha(th.text, 0.06);
+      g.beginPath();
+      for (let c = 0; c <= up; c += 3) {
+        for (let r = 0; r < R; r++) {
+          const q = (r * C + c) * 2;
+          r ? g.lineTo(this.pts[q], this.pts[q + 1]) : g.moveTo(this.pts[q], this.pts[q + 1]);
+        }
+      }
+      g.stroke();
+    });
+
+    // the alert plane, with a grid, and the line where the terrain breaks through it glowing
+    quad([[MX, MY, PLANE], [1 - MX, MY, PLANE], [1 - MX, 1 - MY, PLANE], [MX, 1 - MY, PLANE]]);
+    g.fillStyle = alpha(th.accent, 0.03);
+    g.fill();
+    g.strokeStyle = alpha(th.accent, 0.35);
+    g.lineWidth = 1;
+    g.stroke();
+    for (let s = 500; s < steps; s += 500) line3([SX(s), MY, PLANE], [SX(s), 1 - MY, PLANE], alpha(th.accent, 0.08));
+    for (let p = 1; p < 8; p++) line3([MX, ys(p * 16 - 0.5), PLANE], [1 - MX, ys(p * 16 - 0.5), PLANE], alpha(th.accent, 0.08));
+    {
+      const cut = new Path2D();
+      for (const [r0, c0, r1, c1] of contours(G.z, up, PLANE)) {
+        cut.moveTo(...P(xs(c0), ys(r0), PLANE));
+        cut.lineTo(...P(xs(c1), ys(r1), PLANE));
+      }
+      this.glow(cut, th.accent, 1, 0.9);
+      const [lx, ly] = P(0, 1 - MY, PLANE);
+      this.label(G.fmt(PLANE * SCALE[terrain.height]), lx - 6, ly, alpha(th.accent, 0.7), 6.5, "right");
+    }
+
+    // a bracketed box over each region above the alert plane, from the plane to its peak, and a pin above its
+    // highest point carrying the rack and the value there
+    cells(G.z, G.tone, terrain.height === "blame" ? 20 : 0, up, PLANE).slice(0, 5).forEach((cl, n) => {
+      const ink = tones[cl.tone === QUIET ? 1 : cl.tone];
+      const xa = xs(cl.c0 - 0.5), xb = xs(Math.min(up, cl.c1) + 0.5), ya = ys(cl.r1 + 0.5), yb = ys(cl.r0 - 0.5), zt = Math.min(1.05, cl.top + 0.06);
+      const corner = (x: number, y: number, z: number, dx: number, dy: number, dz: number) => {
+        const L = 0.25;
+        line3([x, y, z], [x + dx * L * (xb - xa), y, z], alpha(ink, 0.8));
+        line3([x, y, z], [x, y + dy * L * (yb - ya), z], alpha(ink, 0.8));
+        line3([x, y, z], [x, y, z + dz * L * (zt - PLANE)], alpha(ink, 0.8));
+      };
+      g.lineWidth = 1;
+      for (const [x, dx] of [[xa, 1], [xb, -1]] as const)
+        for (const [y, dy] of [[ya, 1], [yb, -1]] as const)
+          for (const [z, dz] of [[PLANE, 1], [zt, -1]] as const) corner(x, y, z, dx, dy, dz);
+      quad([[xa, ya, zt], [xb, ya, zt], [xb, yb, zt], [xa, yb, zt]]);
+      g.fillStyle = alpha(ink, 0.05);
+      g.fill();
+      const pr = Math.floor(cl.peak / C), pc = cl.peak % C, top = PIN + n * 0.14;
+      line3([xs(pc), ys(pr), G.z[cl.peak]], [xs(pc), ys(pr), top], alpha(ink, 0.7));
+      const [bx, by] = P(xs(pc), ys(pr), top);
+      g.fillStyle = ink;
+      g.beginPath();
+      g.arc(bx, by, 2.5, 0, Math.PI * 2);
+      g.fill();
+      const name = cl.r0 === cl.r1 ? `RACK ${cl.r0}` : `RACKS ${cl.r0}–${cl.r1}`;
+      g.fillStyle = alpha(th.void, 0.75);
+      g.fillRect(bx + 3, by - 10, 74, 21);
+      this.hair(bx + 3, by - 10, bx + 3, by + 11, ink, 1);
+      this.label(name, bx + 6, by - 4, alpha(ink, 0.95), 7);
+      const at = terrain.height === "blame" ? G.v[cl.peak] : G.z[cl.peak] * SCALE[terrain.height];
+      this.label(`${G.fmt(at)} · S${pc * EVERY}`, bx + 6, by + 6, alpha(th.text, 0.55), 6.5);
+    });
+
+    // the replay position on the terrain: a thin profile over the column and a dashed line across the floor
+    {
+      const xc = xs(up), prof = new Path2D();
       for (let r = 0; r < R; r++) {
+        const [sx, sy] = P(xc, ys(r), G.z[r * C + up]);
+        r ? prof.lineTo(sx, sy) : prof.moveTo(sx, sy);
+      }
+      g.strokeStyle = alpha(th.accent, 0.55);
+      g.lineWidth = 1;
+      g.stroke(prof);
+      line3([xc, 0, 0], [xc, 1, 0], alpha(th.accent, 0.45), [2, 3]);
+    }
+
+    // the right wall: the terrain seen from the side at the replay step, over a grid every pod and every quarter
+    // unit, with the profile glowing, a dashed line at the alert plane, and dotted rays from the three highest racks
+    quad([[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]]);
+    g.fillStyle = alpha(th.text, 0.03);
+    g.fill();
+    g.strokeStyle = alpha(th.text, 0.25);
+    g.stroke();
+    for (let z = 0.125; z < 1; z += 0.125) line3([1, 0, z], [1, 1, z], alpha(th.text, z % 0.25 ? 0.04 : 0.1));
+    line3([1, 0, PLANE], [1, 1, PLANE], alpha(th.accent, 0.5), [3, 3]);
+    for (let r = 0; r <= R; r += 4) line3([1, ys(r - 0.5), 0], [1, ys(r - 0.5), 1], alpha(th.text, r % 16 ? 0.04 : 0.1));
+    {
+      // the profile averages each rack with its neighbours, and its fill fades toward the floor, so the section
+      // reads as one envelope over the fleet instead of a row of spikes
+      const env = Array.from({ length: R }, (_, r) => {
+        let s = 0, w = 0;
+        for (let j = -2; j <= 2; j++) {
+          const rr = r + j;
+          if (rr < 0 || rr >= R) continue;
+          const k = 3 - Math.abs(j);
+          (s += G.z[rr * C + up] * k), (w += k);
+        }
+        return Math.max(G.z[r * C + up] * 0.85, s / w);
+      });
+      const fillP = new Path2D(), prof = new Path2D();
+      fillP.moveTo(...P(1, ys(0), 0));
+      env.forEach((zz, r) => {
+        const [sx, sy] = P(1, ys(r), zz);
+        fillP.lineTo(sx, sy);
+        r ? prof.lineTo(sx, sy) : prof.moveTo(sx, sy);
+      });
+      fillP.lineTo(...P(1, ys(R - 1), 0));
+      fillP.closePath();
+      const [ga, gb] = [P(1, 0.5, 1), P(1, 0.5, 0)];
+      const grad = g.createLinearGradient(ga[0], ga[1], gb[0], gb[1]);
+      grad.addColorStop(0, alpha(th.accent, 0.3));
+      grad.addColorStop(1, alpha(th.accent, 0));
+      g.fillStyle = grad;
+      g.fill(fillP);
+      this.glow(prof, th.accent, 1.3);
+      const top = Array.from({ length: R }, (_, r) => r).sort((a, b) => G.z[b * C + up] - G.z[a * C + up]).slice(0, 3);
+      for (const r of top) {
+        const zz = G.z[r * C + up];
+        if (zz > 0.25) line3([xs(up), ys(r), zz], [1, ys(r), zz], alpha(th.accent, 0.6), [1, 3]);
+      }
+      const [wx, wy] = P(1, 1, 1);
+      this.label(`S${run.cursor}`, wx + 6, wy, th.accent, 7);
+      G.zl.forEach((s, i) => {
+        if (!s || this.pitch > 1.2) return;
+        const [lx, ly] = P(1, 0, i / 2);
+        this.label(s, lx + 6, ly, alpha(th.text, 0.5), 6.5, "left");
+      });
+    }
+    quad([[0, 0, 0], [1, 0, 0], [1, 0, 0.12], [0, 0, 0.12]]);
+    g.fillStyle = alpha(th.text, 0.05);
+    g.fill();
+    g.strokeStyle = alpha(th.text, 0.25);
+    g.stroke();
+
+    // below-floor profiles again over the terrain, faint, since the terrain hides most of them from above
+    if (U && this.pitch > 0.35) {
+      g.strokeStyle = alpha(th.s2, 0.35);
+      g.lineWidth = 1;
+      for (let r = 0; r < R; r += 2) {
         let any = false;
-        for (let c = 0; c <= up; c++) if (U.z[r * C + c] > 0.1) any = true;
+        for (let c = 0; c <= up; c++) if (U.z[r * C + c] > 0.15) any = true;
         if (!any) continue;
-        const y = this.rowY(r, R);
         g.beginPath();
         for (let c = 0; c <= up; c++) {
-          const [sx, sy] = P(xs(c), y, -U.z[r * C + c] * DZ);
+          const [sx, sy] = P(xs(c), ys(r), -U.z[r * C + c] * DZ);
           c ? g.lineTo(sx, sy) : g.moveTo(sx, sy);
         }
         g.stroke();
       }
     }
 
-    // the replay position on the terrain, as a thin profile over the column and a dashed line across the floor
-    if (stepX) {
-      const xc = xs(up), prof = new Path2D();
-      for (let r = 0; r < R; r++) {
-        const [sx, sy] = P(xc, this.rowY(r, R), G.z[r * C + up]);
-        r ? prof.lineTo(sx, sy) : prof.moveTo(sx, sy);
-      }
-      g.strokeStyle = alpha(th.accent, 0.6);
-      g.lineWidth = 1;
-      g.stroke(prof);
-      this.hair(...P(xc, 0, 0), ...P(xc, 1, 0), alpha(th.accent, 0.5), 1, [2, 3]);
+    // axes: steps along the front, pods down the left
+    for (let s = 0; s < steps; s += 500) {
+      const [lx, ly] = P(SX(s), 0, 0);
+      if (Math.abs(s - run.cursor) > 150) this.label(String(s), lx, ly + 10, alpha(th.text, 0.45), 7, "center");
+    }
+    const [cx, cy] = P(xs(up), 0, 0);
+    this.label(`S${run.cursor}`, cx, cy + 10, th.accent, 7.5, "center");
+    for (let p = 0; p < 8; p++) {
+      const [lx, ly] = P(0, ys(p * 16 + 8), 0);
+      this.label(`P${p}`, lx - 8, ly, alpha(th.text, 0.55), 7, "right");
     }
 
-    // the right wall holds the terrain seen from the side: the current step across every row, or across stages the
-    // highest cell of each row. Dotted rays carry the rows on the ledger from the terrain to the wall.
-    const side = Array.from({ length: R }, (_, r) => {
-      if (stepX) return { z: G.z[r * C + up], c: up };
-      let m = 0, mc = 0;
-      for (let c = 0; c < C; c++) if (G.z[r * C + c] > m) (m = G.z[r * C + c]), (mc = c);
-      return { z: m, c: mc };
-    });
-    const ink = stepX ? th.accent : th.text;
-    wall([[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]], 0.035);
-    const sp2 = new Path2D();
-    sp2.moveTo(...P(1, this.rowY(0, R), 0));
-    side.forEach((q, r) => sp2.lineTo(...P(1, this.rowY(r, R), q.z)));
-    sp2.lineTo(...P(1, this.rowY(R - 1, R), 0));
-    g.fillStyle = alpha(ink, 0.12);
-    g.fill(sp2);
-    const sl = new Path2D();
-    side.forEach((q, r) => (r ? sl.lineTo(...P(1, this.rowY(r, R), q.z)) : sl.moveTo(...P(1, this.rowY(r, R), q.z))));
-    g.strokeStyle = ink;
-    g.lineWidth = 1.2;
-    g.stroke(sl);
-    const top = Array.from({ length: R }, (_, r) => r).sort((a, b) => side[b].z - side[a].z).slice(0, 3);
-    for (const r of top) {
-      if (side[r].z < 0.1) continue;
-      const y = this.rowY(r, R);
-      this.hair(...P(xs(side[r].c), y, side[r].z), ...P(1, y, side[r].z), alpha(ink, 0.6), 1, [1, 3]);
-    }
-    const [wx, wy] = P(1, 1, 1);
-    this.label(stepX ? `S${run.cursor}` : "MAX OVER STAGES", wx + 6, wy, alpha(ink, 0.8), 7);
-    G.zl.forEach((s, i) => {
-      if (!s || this.pitch > 1.2) return;
-      const [lx, ly] = P(1, 0, i / 2);
-      this.hair(lx, ly, lx + 3, ly, alpha(th.text, 0.4), 1);
-      this.label(s, lx + 6, ly, alpha(th.text, 0.45), 6.5, "left");
-    });
-    // the front rim, low enough that the terrain shows over it
-    wall([[0, 0, 0], [1, 0, 0], [1, 0, RIM], [0, 0, RIM]], 0.05);
-
-    // axes: steps or stages along the front, rows down the left
-    if (stepX) {
-      for (let s = 0; s < d.meta.steps; s += 500) {
-        const [lx, ly] = P(this.colX(s / (d.meta.steps - 1)), 0, 0);
-        if (Math.abs(s - run.cursor) > 150) this.label(String(s), lx, ly + 10, alpha(th.text, 0.45), 7, "center");
-      }
-      const [cx, cy] = P(xs(up), 0, 0);
-      this.label(`S${run.cursor}`, cx, cy + 10, th.accent, 7.5, "center");
-    } else {
-      for (let c = 0; c < C; c += 4) {
-        const [lx, ly] = P(xs(c), 0, 0);
-        this.label(`PP${c}`, lx, ly + 10, alpha(th.text, 0.45), 7, "center");
-      }
-      const [ex, ey] = P(1, 0, 0);
-      this.label(`S${run.cursor}`, ex + 8, ey + 10, th.accent, 7.5, "left");
-    }
-    for (const [r, s] of G.ticks) {
-      const [lx, ly] = P(0, this.rowY(r, R), 0);
-      this.label(s, lx - 8, ly, lit(r) ? th.accent : alpha(th.text, 0.55), 7, "right");
-      const mk = G.id(r) ? hub.mark(G.id(r)!) : null;
-      if (mk?.notes.length) {
-        const [nx, ny] = P(0, this.rowY(r, R), 0);
-        noteTag(g, th, mk.notes.join(" "), nx - 50, ny, mk.sev, "right", lit(r));
-      }
-    }
-
-    // the ledger: the rows standing highest at the replay position, or across stages the highest cells
-    const cells = stepX ? Array.from({ length: R }, (_, r) => r * C + up) : Array.from({ length: R * C }, (_, i) => i);
-    const order = cells.sort((a, b) => G.v[b] - G.v[a]).slice(0, 6);
+    // the ledger: the racks standing highest at the replay position
+    const order = Array.from({ length: R }, (_, r) => r).sort((a, b) => G.v[b * C + up] - G.v[a * C + up]).slice(0, 6);
     this.ledger = [];
     const lx0 = this.w - mr + 14;
-    this.label(terrain.height === "blame" ? "CRITICAL PATH" : terrain.height === "ratio" ? "FASTEST" : "SLOWEST", lx0, 14, alpha(th.text, 0.5), 7);
-    order.forEach((cell, i) => {
-      const y = 30 + i * 14, r = Math.floor(cell / C), t = G.tone[cell];
+    this.label(terrain.height === "blame" ? "CRITICAL PATH" : "SLOWEST", lx0, 14, alpha(th.text, 0.5), 7);
+    order.forEach((r, i) => {
+      const y = 30 + i * 14, cell = r * C + up, t = G.tone[cell];
       g.fillStyle = t === QUIET ? alpha(th.text, 0.4) : tones[t];
       g.fillRect(lx0, y - 3, 5, 5);
-      const name = stepX ? G.row(r) : `${G.row(r)} · PP ${cell % C}`;
-      this.label(name.length > 14 ? name.slice(0, 13) + "…" : name, lx0 + 10, y, lit(r) ? th.accent : alpha(th.text, 0.8), 7);
+      this.label(`P${pod(r * PER)} · rack ${r}`, lx0 + 10, y, lit(r) ? th.accent : alpha(th.text, 0.8), 7);
       this.label(G.fmt(G.v[cell]).replace(" of steps", ""), this.w - 6, y, alpha(th.text, 0.5), 7, "right");
       this.ledger.push({ x0: lx0, y0: y - 7, x1: this.w, y1: y + 7, r });
     });
-    const tones3 = terrain.rows === "layer" && stepX ? [] : CAUSE;
-    tones3.forEach((s, i) => {
-      const y = this.h - 12 - (tones3.length - 1 - i) * 11;
+    CAUSE.forEach((s, i) => {
+      const y = this.h - 12 - (CAUSE.length - 1 - i) * 11;
       g.fillStyle = tones[i];
       g.fillRect(lx0, y - 3, 5, 5);
       this.label(s, lx0 + 10, y, alpha(th.text, 0.5), 6.5);
     });
-    if (terrain.rows !== "rank" && terrain.rows !== "layer") this.label("4,096 GPU · SYNTHETIC", this.w - 6, this.h - 4 - tones3.length * 11 - 4, alpha(th.text, 0.35), 6.5, "right");
+    this.label("4,096 GPU · SYNTHETIC", this.w - 6, this.h - 4 - CAUSE.length * 11 - 4, alpha(th.text, 0.35), 6.5, "right");
 
     // hover card
-    const h = this.hover, cell = h ? this.pick(h.x, h.y) : null;
-    if (!cell) return hideCard(this);
-    const i = cell.r * C + cell.c, rc = this.cv.getBoundingClientRect();
-    let card: Card;
-    const fleetRows = terrain.across === "stage" || (terrain.rows !== "rank" && terrain.rows !== "layer");
-    if (fleetRows) {
-      card = gpuCard(th, G.who[i], terrain.across === "stage" ? this.col() : cell.c);
-      if (terrain.height !== "slow") card.rows.push([terrain.height.toUpperCase(), G.fmt(G.v[i])]);
-      if (U) card.rows.push([U.name, U.fmt(U.v[i])]);
-    } else {
-      card = {
-        tone: G.tone[i] === QUIET ? th.text : tones[G.tone[i]],
-        chip: G.row(cell.r),
-        right: `S${cell.c * EVERY}`,
-        title: terrain.rows === "layer" ? "Update / weight norm" : `${CAUSE[G.tone[i]] ?? "Near the median"}`,
-        rows: [[terrain.height.toUpperCase(), G.fmt(G.v[i])], ...(U ? [[U.name, U.fmt(U.v[i])] as [string, string]] : [])],
-      };
-    }
-    showCard(this, card, rc.left + h!.x, rc.top + h!.y);
+    const h = this.hover;
+    if (!hov || !h) return hideCard(this);
+    const i = hov.r * C + hov.c, rc = this.cv.getBoundingClientRect();
+    const card = gpuCard(th, G.who[i], hov.c);
+    if (terrain.height !== "slow") card.rows.push([terrain.height.toUpperCase(), G.fmt(G.v[i])]);
+    if (U) card.rows.push([U.name, U.fmt(U.v[i])]);
+    showCard(this, card, rc.left + h.x, rc.top + h.y);
   }
 }
