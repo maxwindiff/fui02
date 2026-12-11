@@ -6,8 +6,8 @@
 @import "@fontsource/ibm-plex-mono/600.css";
 
 :root {
-  --vx-void: #1b1319;
-  --vx-void-2: #2c1f29;
+  --vx-void: #171416;
+  --vx-void-2: #221d21;
   --vx-ink: #ff6a2b;
   --vx-ink-2: #3fe3c4;
   --vx-alert: #ff2b62;
@@ -24,8 +24,8 @@
   --vx-f-display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --vx-f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   --vx-ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --vx-ts: calc(var(--vx-ab) * -1) 0 0 rgb(255 30 80 / 0.5), var(--vx-ab) 0 0 rgb(30 200 255 / 0.5),
-    0 0 calc(var(--vx-glow) * 7px) color-mix(in srgb, currentColor 55%, transparent);
+  --vx-ts: 0 0 calc(var(--vx-glow) * 5px) color-mix(in srgb, currentColor calc(var(--vx-glow) * 30%), transparent);
+  --vx-ts-ab: calc(var(--vx-ab) * -1) 0 0 rgb(255 30 80 / 0.45), var(--vx-ab) 0 0 rgb(30 200 255 / 0.45), var(--vx-ts);
   --vx-hatch: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--vx-tone) 20%, transparent) 0 1.5px, transparent 1.5px 6px);
 }
 
@@ -179,8 +179,8 @@ vx-plate::before {
   clip-path: var(--vx-clip);
   background: linear-gradient(
     180deg,
-    color-mix(in srgb, var(--vx-tone) 8%, transparent),
-    color-mix(in srgb, var(--vx-tone) 1.5%, transparent) 65%
+    color-mix(in srgb, var(--vx-tone) 5%, transparent),
+    color-mix(in srgb, var(--vx-tone) 1%, transparent) 65%
   );
 }
 vx-plate[fill="hatch"]::before {
@@ -372,7 +372,7 @@ vx-stamp[hazard="none"] .vx-stamp__hz { display: none; }
   line-height: 1;
   min-width: 0;
 }
-.vx-stamp__w { font: 700 26px/0.95 var(--vx-f-display); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.vx-stamp__w { text-shadow: var(--vx-ts-ab); font: 700 26px/0.95 var(--vx-f-display); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
 .vx-stamp__s { margin-top: 3px; font: 500 var(--r)/1 var(--vx-f-mono); letter-spacing: 0.18em; opacity: 0.7; white-space: nowrap; font-variant-numeric: tabular-nums; }
 vx-stamp[size="s"] .vx-stamp__body { --r: 7.5px; }
 vx-stamp[size="s"] .vx-stamp__w { font-size: 16px; }
@@ -416,7 +416,7 @@ vx-readout[frame="none"]::after { display: none; }
 }
 vx-readout[frame="none"] .vx-readout__label { border: 0; opacity: 0.6; font: 500 9.5px/1.2 var(--vx-f-mono); letter-spacing: 0.14em; }
 .vx-readout__val { display: flex; align-items: baseline; justify-content: flex-end; gap: 5px; }
-.vx-readout__n { font: 700 38px/1 var(--vx-f-display); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
+.vx-readout__n { text-shadow: var(--vx-ts-ab); font: 700 38px/1 var(--vx-f-display); font-variant-numeric: tabular-nums; letter-spacing: 0.01em; }
 .vx-readout__u { font: 700 14px/1 var(--vx-f-display); }
 vx-readout[size="xl"] .vx-readout__n { font-size: 68px; letter-spacing: -0.01em; }
 vx-readout[size="xl"] .vx-readout__u { font-size: 20px; opacity: 0.7; }

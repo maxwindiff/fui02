@@ -10,11 +10,11 @@ export interface Palette {
 }
 
 export const PALETTES: Record<string, Palette> = {
-  p1: { label: "P1", void: "#1b1319", void2: "#2c1f29", ink: "#ff6a2b", ink2: "#3fe3c4", ink3: "#ffd23f", ink4: "#b48cff", alert: "#ff2b62" },
-  p2: { label: "P2", void: "#040604", void2: "#0d130b", ink: "#a6ff5e", ink2: "#ff8a1f", ink3: "#a77bff", ink4: "#4fd8ff", alert: "#ff2f46" },
-  p3: { label: "P3", void: "#0b0819", void2: "#1a1233", ink: "#ff3f8e", ink2: "#46d8ff", ink3: "#b06bff", ink4: "#f4f0ff", alert: "#fff35a" },
-  p4: { label: "P4", void: "#020805", void2: "#08150d", ink: "#4dff8a", ink2: "#3fd0ff", ink3: "#e8ff5a", ink4: "#ff8f6b", alert: "#ff4f6e" },
-  p5: { label: "P5", void: "#0b0703", void2: "#191006", ink: "#ffab2e", ink2: "#5ec8ff", ink3: "#ff6fae", ink4: "#c5f04a", alert: "#ff3b3b" },
+  p1: { label: "P1", void: "#171416", void2: "#221d21", ink: "#ff6a2b", ink2: "#3fe3c4", ink3: "#ffd23f", ink4: "#b48cff", alert: "#ff2b62" },
+  p2: { label: "P2", void: "#050605", void2: "#0f110e", ink: "#a6ff5e", ink2: "#ff8a1f", ink3: "#a77bff", ink4: "#4fd8ff", alert: "#ff2f46" },
+  p3: { label: "P3", void: "#0d0c13", void2: "#1c1926", ink: "#ff3f8e", ink2: "#46d8ff", ink3: "#b06bff", ink4: "#f4f0ff", alert: "#fff35a" },
+  p4: { label: "P4", void: "#040605", void2: "#0c110e", ink: "#4dff8a", ink2: "#3fd0ff", ink3: "#e8ff5a", ink4: "#ff8f6b", alert: "#ff4f6e" },
+  p5: { label: "P5", void: "#090806", void2: "#15110c", ink: "#ffab2e", ink2: "#5ec8ff", ink3: "#ff6fae", ink4: "#c5f04a", alert: "#ff3b3b" },
 };
 
 export interface Settings {
@@ -865,11 +865,11 @@ export abstract class VxCanvas extends VxElement {
       ctx.strokeStyle = color;
       ctx.lineJoin = "round";
       ctx.lineWidth = 3;
-      ctx.globalAlpha = alpha * 0.14 * th.glow;
+      ctx.globalAlpha = alpha * 0.06 * th.glow;
       ctx.strokeText(s, x, y);
       ctx.globalCompositeOperation = "source-over";
     }
-    if (th.ab > 0.05) {
+    if (th.ab > 0.05 && size >= 16) {
       ctx.globalCompositeOperation = "lighter";
       ctx.globalAlpha = alpha * 0.4;
       ctx.fillStyle = CHROMA_R;
