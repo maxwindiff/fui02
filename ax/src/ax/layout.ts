@@ -443,13 +443,14 @@ function starts(panels: HTMLElement[], stage: HTMLElement) {
 }
 
 /**
- * Plays the tab-entry assembly on the panels under `stage`, as the comment above lays out. It skips under reduced
- * motion, with live data off, and with the arrive setting off. A pointer press, key or wheel ends it on its final state.
+ * Plays the tab-entry assembly on the panels under `stage`, as the comment above lays out. It runs only when the tabs
+ * setting is `entry`, and skips under reduced motion and with live data off. A pointer press, key or wheel ends it on
+ * its final state.
  */
 export function assemble(stage: HTMLElement) {
   endAssembly();
   const s = storeOf(stage).s;
-  if (!s.arrive || !s.live || reducedMotion.matches) return;
+  if (s.tabs !== "entry" || !s.live || reducedMotion.matches) return;
   const k = DIALECTS[s.dialect].dur;
   const t0 = performance.now();
   const panels = Array.from(stage.querySelectorAll<AxPanel>("ax-panel")).filter((p) => !p.parentElement?.closest("ax-panel") && p.getClientRects().length);
@@ -515,12 +516,12 @@ let swapping = 0;
  * incoming one fades in. When `change` starts an assembly, the incoming view stands at full strength at once and
  * assembles over the fading old one. The chrome around the stage stays live, so a tab bar's indicator glides across
  * meanwhile. `parts` are further regions that change with the
- * stage, such as a status line, and they crossfade. Without view transitions, under reduced motion or with the swap
- * setting off, the change cuts.
+ * stage, such as a status line, and they crossfade. Without view transitions, under reduced motion or with the tabs
+ * setting at `none`, the change cuts.
  */
 export async function swap(stage: HTMLElement, parts: HTMLElement | HTMLElement[], change: () => void) {
   const start = (document as unknown as { startViewTransition?: StartViewTransition }).startViewTransition;
-  if (!start || reducedMotion.matches || !storeOf(stage).s.swap || !stage.childElementCount) return change();
+  if (!start || reducedMotion.matches || storeOf(stage).s.tabs === "none" || !stage.childElementCount) return change();
   const my = ++swapping;
   const named = [stage, ...[parts].flat()];
   named.forEach((n, i) => n.style.setProperty("view-transition-name", i ? `ax-swap-part${i}` : "ax-swap"));

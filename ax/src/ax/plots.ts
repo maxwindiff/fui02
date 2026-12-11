@@ -771,6 +771,47 @@ export class AxBars extends AxCanvas {
   }
 }
 
+/**
+ * A grid of cell values that morphs from the values drawn last to new data. `start()` snapshots the cells as they
+ * stand at progress `e` of the running morph, so a change during a morph retargets from there instead of from the old
+ * data. The caller keeps the clock and passes the morph's progress to `at()` on each frame. With `map`, values are
+ * interpolated after the mapping, such as a square root that lifts small weights.
+ */
+export class CellMorph {
+  private from: Float32Array | null = null;
+  private to: number[][] = [];
+  private cols = 0;
+
+  constructor(private map: (v: number) => number = (v) => v) {}
+
+  /** Starts a morph from `prev` to `next`. A change of shape, or `cut`, lands on `next` at once. */
+  start(prev: number[][], next: number[][], e: number, cut = false) {
+    const R = next.length, C = next[0]?.length ?? 0;
+    let snap: Float32Array | null = null;
+    if (!cut && R && prev.length === R && prev[0]?.length === C) {
+      snap = new Float32Array(R * C);
+      const mid = this.from && this.to === prev;
+      for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) snap[r * C + c] = mid ? this.at(r, c, e) : this.map(prev[r][c]);
+    }
+    this.from = snap;
+    this.to = next;
+    this.cols = C;
+  }
+
+  /** Drops the starting values, once the morph has ended or the data has changed in place. */
+  settle() {
+    this.from = null;
+  }
+
+  /** The mapped value of cell (`r`, `c`) at progress `e` from 0 to 1. */
+  at(r: number, c: number, e: number) {
+    const v = this.map(this.to[r][c]);
+    if (!this.from || e >= 1) return v;
+    const f = this.from[r * this.cols + c];
+    return f + (v - f) * e;
+  }
+}
+
 export interface HeatData {
   /** Rows of 0-1 values, all of the same length. */
   cells: number[][];
@@ -778,7 +819,8 @@ export interface HeatData {
 }
 
 /**
- * A row x column matrix of 0-1 values with labelled axes, from `data`. `push()` rolls in a new column: the field
+ * A row x column matrix of 0-1 values with labelled axes, from `data`. Replacing `data` with a matrix of the same shape
+ * morphs every cell from where it stands to its new value over 180 ms. `push()` rolls in a new column: the field
  * slides left by one column, and the new column arrives lifted toward the text ink and steps down to its values.
  * Attributes:
  * - `tone`, and `labels` for the row names when the data has none
@@ -795,6 +837,7 @@ export class AxHeat extends AxCanvas {
   private off = 0;
   /** The column dropped by the last push, drawn at the left edge while the field slides. */
   private gone: number[] = [];
+  private morph = new CellMorph();
 
   protected setup() {
     const rows = this.num("rows", 8), cols = this.num("cols", 24);
@@ -813,9 +856,10 @@ export class AxHeat extends AxCanvas {
   }
 
   set data(d: HeatData) {
+    this.morph.start(this.cells, d.cells, revealEase(this.progress("morph"), this.store.s));
     this.cells = d.cells;
     if (d.rows) this.rowLabels = d.rows;
-    this.invalidate();
+    this.tween("morph", 180);
   }
 
   /** Rows drawn lit, with an outline and a full-strength label, such as the rows of records hovered elsewhere. */
@@ -842,6 +886,7 @@ export class AxHeat extends AxCanvas {
   push(column: number[]) {
     this.off = Math.min(2, this.off * (1 - this.eased("slide")) + 1);
     this.gone = this.cells.map((row) => row[0]);
+    this.morph.settle();
     this.cells.forEach((row, y) => {
       row.shift();
       row.push(column[y]);
@@ -892,13 +937,15 @@ export class AxHeat extends AxCanvas {
     const lift = 1 - Math.floor(this.progress("arrive") * 3) / 3;
     // on arrival the columns land one after another from the left
     const ar = this.arrival();
+    const m = revealEase(this.progress("morph"), this.store.s);
+    if (m >= 1) this.morph.settle();
     g.save();
     g.beginPath();
     g.rect(P.x, P.y, P.w, P.h);
     g.clip();
     for (let y = 0; y < rows; y++) {
       for (let x = dx > 0 ? -1 : 0; x < cols; x++) {
-        const v = x < 0 ? this.gone[y] ?? 0 : this.cells[y][x];
+        const v = x < 0 ? this.gone[y] ?? 0 : m < 1 ? this.morph.at(y, x, m) : this.cells[y][x];
         // cell edges are rounded separately so every gap is exactly 1px wide
         const cx = Math.round(P.x + x * cw) + dx, cy = Math.round(P.y + y * ch);
         const w = Math.max(1, Math.round(P.x + (x + 1) * cw) + dx - cx - 1), h = Math.max(1, Math.round(P.y + (y + 1) * ch) - cy - 1);

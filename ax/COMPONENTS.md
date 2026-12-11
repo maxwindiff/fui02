@@ -145,11 +145,14 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 **`ax-heat`** is a matrix of 0-1 values.
 
 - `data` (property): `{ cells, rows? }`, with `cells` as rows of values and `rows` as row names
+- A new `data` of the same shape morphs every cell from the value on screen to its new value over 180 ms. A change during a morph starts from the cells as drawn, and reduced motion, updates off or a change of shape cut to the new values.
 - `push(column)` (method): rolls in a column and drops the oldest. The field slides left by a column, and the new column arrives lifted toward the text ink and steps down to its values in three steps.
 - `tone`, and `labels` for row names when the data has none
 - `lit` (property): row indexes drawn with an outline and a full-strength label. When a hub ripple reaches the map, a second outline grows out from them once.
 - `rowPoint(y)` (method): the viewport point at the left edge of a row's cells, for anchors.
 - With `sample`, `rows` x `cols` waves come from `seed`, and `live` rolls in a column every `period` seconds.
+
+`CellMorph` in `plots.ts` holds that morph for views that draw their own grid of cells, such as the attention pattern in Interp. `start(prev, next, e)` snapshots the cells as they stand at progress `e` of the running morph, `at(r, c, e)` reads a cell at the new morph's progress, and the view keeps the clock. A `map` passed to the constructor, such as `Math.sqrt`, applies to the values before they are interpolated.
 
 **`ax-scatter`** is a clustered scatter on 0-1 axes with a drag brush.
 

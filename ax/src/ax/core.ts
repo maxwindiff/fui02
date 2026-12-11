@@ -61,9 +61,8 @@ export interface Settings {
   updates: string;
   heads: boolean;
   alert: string;
-  arrive: boolean;
+  tabs: string;
   beat: boolean;
-  swap: boolean;
   sceneLidar: boolean;
   sceneCuts: boolean;
   sceneRing: boolean;
@@ -93,12 +92,11 @@ export const DEFAULTS: Settings = {
   rate: "60",
   live: true,
   dialect: "snap",
-  updates: "tail",
+  updates: "roll",
   heads: true,
   alert: "off",
-  arrive: true,
+  tabs: "entry",
   beat: false,
-  swap: true,
   sceneTrail: true,
   sceneLidar: true,
   sceneCuts: true,
@@ -116,6 +114,7 @@ const CHOICES = {
   dialect: ["snap", "stepped", "glide"],
   updates: ["tail", "roll", "off"],
   alert: ["off", "blink", "pulse"],
+  tabs: ["crossfade", "entry", "none"],
 } satisfies Partial<Record<keyof Settings, string[]>>;
 
 /** Duration multiplier and easing for each motion dialect. */
@@ -195,6 +194,13 @@ export class Store extends EventTarget {
       try {
         saved = JSON.parse(localStorage.getItem(this.key) || "{}");
       } catch {}
+    // settings saved before the tabs setting held the separate arrive and swap toggles, and every key at its value,
+    // so their tail updates may be the old default rather than a choice
+    const old = saved as { arrive?: boolean; swap?: boolean } & Partial<Settings>;
+    if (old && typeof old === "object" && ("arrive" in old || "swap" in old)) {
+      old.tabs ??= old.swap === false ? "none" : old.arrive === false ? "crossfade" : "entry";
+      if (old.updates === "tail") delete old.updates;
+    }
     this.s = { ...DEFAULTS, ...opts.initial, ...Object.fromEntries(Object.entries(saved).filter(([k]) => k in DEFAULTS)) };
     if (!PALETTES[this.s.palette]) this.s.palette = DEFAULTS.palette;
     if (!FONTS[this.s.font]) this.s.font = DEFAULTS.font;

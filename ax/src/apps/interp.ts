@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, Orbit, type Slot } from "../ax";
+import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Orbit, type Slot } from "../ax";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];
@@ -708,9 +708,9 @@ export class PatternView extends AxCanvas {
   protected arrive = "own" as const;
   private key = "";
   private prompt = -1;
-  /** The matrix the cells morph toward, and their square-root weights at the start of the morph. */
-  private to: number[][] | null = null;
-  private from: Float32Array | null = null;
+  /** The matrix the cells morph toward, and the morph of their square-root weights. */
+  private to: number[][] = [];
+  private morph = new CellMorph(Math.sqrt);
   private t0 = -Infinity;
   /** The matrix whose value labels show until the cells settle. */
   private labs: number[][] | null = null;
@@ -764,29 +764,23 @@ export class PatternView extends AxCanvas {
 
   /** The square-root weight cell (`q`, `k`) shows at `now`. */
   private at(q: number, k: number, now: number) {
-    const s = Math.sqrt(this.to![q][k]);
-    if (!this.from) return s;
-    const f = this.from[q * this.to!.length + k];
-    return f + (s - f) * prog(now, this.t0, MORPH);
+    return this.morph.at(q, k, prog(now, this.t0, MORPH));
   }
 
   /** Starts a morph when the head has changed since the last frame, from the cells as drawn on that frame. */
   private retarget(A: number[][], nums: number[], now: number) {
     const key = `${ip.head[0]}:${ip.head[1]}`;
     if (this.prompt === ip.p && key === this.key) return;
-    if (this.prompt === ip.p && this.to && !reducedMotion.matches) {
-      const T = A.length;
-      const snap = new Float32Array(T * T);
-      for (let q = 0; q < T; q++) for (let k = 0; k <= q; k++) snap[q * T + k] = this.at(q, k, now);
+    const move = this.prompt === ip.p && this.to.length > 0 && !reducedMotion.matches;
+    this.morph.start(this.to, A, prog(now, this.t0, MORPH), !move);
+    if (move) {
       const e = prog(now, this.nums.t0, Math.min(180, 240 / dur()));
       this.nums.from = this.nums.from.map((v, i) => v + (this.nums.to[i] - v) * e);
       if (prog(now, this.t0, MORPH) >= 1) this.labs = this.to;
-      this.from = snap;
       this.was = `L${this.key.replace(":", "H")}`;
       this.t0 = this.nums.t0 = now;
       redrawFor(this, (MORPH + 100) * dur() + 32);
     } else {
-      this.from = null;
       this.labs = A;
       this.nums.from = nums;
     }
@@ -807,7 +801,7 @@ export class PatternView extends AxCanvas {
     const ms = seqMs(now);
     this.retarget(A, [ip.d.induction[l][h], ip.d.prev_token[l][h], p.dla[l][h], p.ablate[l][h]], now);
     const settled = prog(now, this.t0, MORPH) >= 1;
-    if (settled) this.from = null;
+    if (settled) this.morph.settle();
     // value labels hand over to the new head over 90 ms once the cells settle
     const lf = settled ? prog(now, this.t0 + MORPH * dur(), 90) : 0;
     if (lf >= 1) this.labs = A;

@@ -65,8 +65,11 @@ ax-issues { display: flex; flex-direction: column; min-height: 0; flex: 1; outli
 
 /* finding diagrams, drawn by the painters an app registers on ax-issues */
 .ax-issues__line.has-art { grid-template-columns: 9px minmax(0, 1fr) auto calc(96px * var(--ax-scale)); height: calc(28px * var(--ax-scale)); }
-.ax-issues__mark, .ax-issues__art { position: relative; display: block; flex: none; }
-.ax-issues__mark { width: calc(96px * var(--ax-scale)); height: calc(22px * var(--ax-scale)); }
+/* one canvas per row covers the glyph's slot and the diagram's slot under it, and the row clips it while closed */
+.ax-issues__row.has-art { position: relative; overflow: hidden; }
+.ax-issues__slot, .ax-issues__art { display: block; flex: none; }
+.ax-issues__slot { width: calc(96px * var(--ax-scale)); height: calc(22px * var(--ax-scale)); }
+.ax-issues__mark { position: absolute; top: 0; right: 0; display: block; width: calc(150px * var(--ax-scale) + 8px); height: calc(82px * var(--ax-scale) + 9px); pointer-events: none; }
 .ax-issues__open { display: flex; align-items: flex-start; }
 .ax-issues__open > .ax-issues__facts { flex: 1; min-width: 0; }
 .ax-issues__art { width: calc(150px * var(--ax-scale)); height: calc(54px * var(--ax-scale)); margin: 3px 8px 6px 0; }

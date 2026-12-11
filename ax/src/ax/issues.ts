@@ -1,4 +1,4 @@
-import { AxCanvas, AxElement, DIALECTS, alpha, ease, el, onData, reducedMotion, setText, storeOf, theme, type Listener, type ListenOpts, type Theme } from "./core";
+import { AxCanvas, AxElement, DIALECTS, alpha, ease, el, onData, reducedMotion, revealEase, setText, storeOf, theme, type Listener, type ListenOpts, type Theme } from "./core";
 import { unfold } from "./layout";
 import { hub, SEV_RANK, TRACE, type Finding, type Severity } from "./hub";
 
@@ -193,7 +193,7 @@ export class AxIssues extends AxElement {
 
   /** Redraws the open diagram, for painters that show the state of a view, such as a playhead. */
   redrawArt() {
-    for (const a of this.querySelectorAll<AxIssueArt>(".ax-issues__open > ax-issue-art")) a.invalidate();
+    for (const a of this.glyphs.values()) if (a.open) a.invalidate();
   }
 
   private glyphFor(row: HTMLElement, f: Finding) {
@@ -205,25 +205,11 @@ export class AxIssues extends AxElement {
     return a;
   }
 
-  private artFor(f: Finding, fresh: boolean) {
-    const p = f.art ? this.painters[f.art] : undefined;
-    if (!p) return null;
-    const a = artEl("ax-issues__art");
-    a.set(p, f);
-    if (this.hovered === f.id) a.loop(true);
-    else if (fresh) a.play(ART_MS);
-    return a;
-  }
-
-  /** The open diagram in a row, which replays while the pointer rests on the row. */
-  private openArt(row: HTMLElement) {
-    return row.querySelector<AxIssueArt>(".ax-issues__open > ax-issue-art");
-  }
-
   private paint() {
     const fs = this.order();
     const keep = new Set(fs.map((f) => f.id));
     for (const [id, r] of this.rows) if (!keep.has(id)) (r.remove(), this.rows.delete(id));
+    let prev: HTMLElement | null = null;
     for (const f of fs) {
       let r = this.rows.get(f.id);
       const fresh = !r;
@@ -233,12 +219,13 @@ export class AxIssues extends AxElement {
         r.addEventListener("pointerenter", () => {
           this.hovered = id;
           if (!this.pinned) hub.open(hub.findings.find((x) => x.id === id) ?? null, true);
-          this.glyphs.get(id)?.play(GLYPH_MS, 3);
-          this.openArt(r!)?.loop(true);
+          const a = this.glyphs.get(id);
+          if (a?.open) a.loop(true);
+          else a?.play(GLYPH_MS, 3);
         });
         r.addEventListener("pointerleave", () => {
           this.hovered = null;
-          this.openArt(r!)?.loop(false);
+          this.glyphs.get(id)?.loop(false);
           if (!this.pinned) hub.open(null);
         });
         r.addEventListener("click", () => this.pin(this.pinned === id ? null : id));
@@ -250,10 +237,17 @@ export class AxIssues extends AxElement {
       const line = el("div", "ax-issues__line");
       // a glyph draws the location itself, in place of the text column
       const glyph = this.glyphFor(r, f);
+      const open = this.pinned === f.id;
+      // the row's height follows the glyph as it opens into the diagram or closes back
+      const turn = !!glyph && glyph.open !== open && !fresh && !reducedMotion.matches;
+      const h0 = turn ? r.offsetHeight : 0;
+      const slot = el("span", "ax-issues__slot");
+      let spot: HTMLElement | null = null;
+      r.classList.toggle("has-art", !!glyph);
       line.classList.toggle("has-art", !!glyph);
-      line.append(el("span", `ax-issues__glyph ${GLYPH[f.severity]}`), el("span", "ax-issues__title", f.title), el("span", "ax-issues__metric", f.metric ?? ""), glyph ?? el("span", "ax-issues__where", f.where ?? ""));
+      line.append(el("span", `ax-issues__glyph ${GLYPH[f.severity]}`), el("span", "ax-issues__title", f.title), el("span", "ax-issues__metric", f.metric ?? ""), glyph ? slot : el("span", "ax-issues__where", f.where ?? ""));
       const parts: HTMLElement[] = [line];
-      if (this.pinned === f.id) {
+      if (open) {
         const facts = el("div", "ax-issues__facts");
         for (const [k, v] of f.facts) {
           const kv = el("div", "ax-issues__kv");
@@ -263,24 +257,36 @@ export class AxIssues extends AxElement {
         const kv = el("div", "ax-issues__kv ax-issues__rule");
         kv.append(el("span", "ax-issues__k", "RULE"), el("span", "ax-issues__v", `${f.job} · ${f.evidence.length} refs`));
         facts.append(kv);
-        const art = this.artFor(f, this.opened === f.id);
-        if (art) {
-          const open = el("div", "ax-issues__open");
-          open.append(facts, art);
-          parts.push(open);
+        if (glyph) {
+          const box = el("div", "ax-issues__open");
+          box.append(facts, (spot = el("div", "ax-issues__art")));
+          parts.push(box);
         } else parts.push(facts);
         if (this.opened === f.id) {
-          // the facts type in as the first leader's lock lands
+          // the facts type in as the first leader's lock lands, and keep their space meanwhile
           const wait = reducedMotion.matches ? 0 : TRACE * DIALECTS[storeOf(this).s.dialect].dur;
-          facts.hidden = wait > 0;
+          if (wait > 0) facts.style.visibility = "hidden";
           setTimeout(() => {
-            facts.hidden = false;
+            facts.style.visibility = "";
             unfold(facts);
           }, wait);
         }
       }
-      r.replaceChildren(...parts);
-      this.listEl.append(r);
+      // the glyph stays in place, so a morph or a hover loop carries on through a repaint
+      for (const c of Array.from(r.children)) if (c !== glyph) c.remove();
+      r.prepend(...parts);
+      if (glyph) {
+        if (glyph.parentElement !== r) r.append(glyph);
+        glyph.slots = { glyph: slot, open: spot };
+        glyph.setOpen(open);
+        if (open && this.hovered === f.id) glyph.loop(true);
+      }
+      if (r.parentElement !== this.listEl || r.previousElementSibling !== prev) prev ? prev.after(r) : this.listEl.prepend(r);
+      prev = r;
+      if (turn) {
+        const h1 = r.offsetHeight, s = storeOf(this).s;
+        if (h1 !== h0) r.animate([{ height: `${h0}px` }, { height: `${h1}px` }], { duration: MORPH_MS * DIALECTS[s.dialect].dur, easing: s.dialect === "stepped" ? "steps(6, end)" : REVEAL_EASE });
+      }
       if (fresh) {
         r.classList.add("is-new");
         setTimeout(() => r!.classList.remove("is-new"), 700);
@@ -298,17 +304,28 @@ export class AxIssues extends AxElement {
 /* finding diagrams ------------------------------------------------------------------------------------------------ */
 
 /**
- * Draws a finding's diagram into `g`, which is `w` by `h` CSS px, cleared and scaled. `k` runs from 0 to 1 while the
- * diagram draws itself in, and stays at 1 after that. Rows draw a small glyph and an opened row a full diagram, so a
- * painter picks its form from the size. A row with a glyph leaves out the `where` column, so the glyph draws the
- * finding's location, such as the trucks it names.
+ * Draws a finding's diagram into `g`, which is `w` by `h` CSS px, cleared, scaled and translated to the diagram's box.
+ * `k` runs from 0 to 1 while the diagram draws itself in, and stays at 1 after that. `o` runs from 0, the small glyph
+ * on a closed row, to 1, the full diagram of an opened row, and the painter morphs its marks between the two forms
+ * while the row opens or closes. A row with a glyph leaves out the `where` column, so the glyph draws the finding's
+ * location, such as the trucks it names.
  */
-export type ArtPainter = (g: CanvasRenderingContext2D, w: number, h: number, k: number, f: Finding) => void;
+export type ArtPainter = (g: CanvasRenderingContext2D, w: number, h: number, k: number, f: Finding, o: number) => void;
 
-const GLYPH_MS = 300, ART_MS = 650, LOOP_HOLD = 1200;
+const GLYPH_MS = 300, ART_MS = 650, LOOP_HOLD = 1200, MORPH_MS = 240;
+/** `revealEase()` as a CSS easing, for the row's height while the glyph morphs. */
+const REVEAL_EASE = "cubic-bezier(0.333, 0.667, 0.667, 1)";
 
-/** A finding's glyph or diagram. A hover or an opening plays the painter from 0 to 1, and any other redraw shows 1. */
+interface Box { x: number; y: number; w: number; h: number }
+
+/**
+ * A finding's glyph, which grows into its diagram when the row opens. The canvas covers both the glyph's slot on the
+ * row's line and the diagram's slot under it, and the row clips it while closed. A hover plays the painter from 0 to 1,
+ * and any other redraw shows 1.
+ */
 class AxIssueArt extends AxCanvas {
+  /** The glyph's slot on the row's line, and the diagram's slot while the row is open. */
+  slots: { glyph: HTMLElement; open: HTMLElement | null } | null = null;
   private painter: ArtPainter | null = null;
   private finding: Finding | null = null;
   private t0 = 0;
@@ -316,6 +333,13 @@ class AxIssueArt extends AxCanvas {
   private steps = 0;
   private looping = false;
   private again = 0;
+  private opened = false;
+  /** The open amount when the last morph started, its start time and its length. */
+  private o0 = 0;
+  private m0 = 0;
+  private mms = 0;
+  /** The diagram's slot as last measured, which a closing morph returns from after the slot has gone. */
+  private spot: Box | null = null;
 
   protected setup() {
     // the class would make the issues panel count as a canvas panel for the lifted depth background
@@ -327,6 +351,29 @@ class AxIssueArt extends AxCanvas {
     this.painter = p;
     this.finding = f;
     this.invalidate();
+  }
+
+  get open() {
+    return this.opened;
+  }
+
+  /** Morphs the glyph into the diagram, or back, over MORPH_MS from where it stands. A closing stops the loop. */
+  setOpen(on: boolean) {
+    if (on === this.opened) return;
+    const now = performance.now();
+    this.o0 = this.amount(now);
+    this.opened = on;
+    this.m0 = now;
+    this.mms = reducedMotion.matches || !this.isConnected ? 0 : MORPH_MS * DIALECTS[this.store.s.dialect].dur;
+    if (!on) this.loop(false);
+    this.invalidate();
+  }
+
+  /** How far the glyph has opened into the diagram at `now`, from 0 to 1. */
+  private amount(now: number) {
+    const to = this.opened ? 1 : 0;
+    const u = this.mms ? (now - this.m0) / this.mms : 1;
+    return u >= 1 ? to : this.o0 + (to - this.o0) * revealEase(u, this.store.s);
   }
 
   /**
@@ -341,14 +388,19 @@ class AxIssueArt extends AxCanvas {
   }
 
   /**
-   * While `on`, plays the painter over and over, holding on the final frame for LOOP_HOLD ms between plays. Turning it
-   * off lands on the final frame at once.
+   * While `on`, plays the painter over and over, holding on the final frame for LOOP_HOLD ms between plays. The first
+   * play waits for a running morph to end. Turning it off lands on the final frame at once.
    */
   loop(on: boolean) {
     if (on === this.looping) return;
     this.looping = on;
     clearTimeout(this.again);
-    if (on) return this.play(ART_MS);
+    if (on) {
+      const left = this.m0 + this.mms - performance.now();
+      if (left > 0) this.again = window.setTimeout(() => this.looping && this.play(ART_MS), left);
+      else this.play(ART_MS);
+      return;
+    }
     this.ms = 0;
     this.invalidate();
   }
@@ -364,13 +416,28 @@ class AxIssueArt extends AxCanvas {
     return f ? [f.title, f.where].filter(Boolean).join(", ") : "finding";
   }
 
+  /** The box of `node` in the canvas's coordinates. */
+  private box(node: HTMLElement): Box {
+    const me = this.getBoundingClientRect(), b = node.getBoundingClientRect();
+    return { x: b.left - me.left, y: b.top - me.top, w: b.width, h: b.height };
+  }
+
   protected draw() {
-    if (!this.painter || !this.finding) return;
+    if (!this.painter || !this.finding || !this.slots) return;
     let u = this.ms ? Math.min(1, (this.now - this.t0) / this.ms) : 1;
     if (this.steps) u = Math.ceil(u * this.steps) / this.steps;
-    this.painter(this.g, this.w, this.h, this.store.s.dialect === "stepped" ? ease(u, this.store.s) : u, this.finding);
-    if (u < 1) this.invalidate();
-    else if (this.ms) {
+    const o = this.amount(this.now);
+    const a = this.box(this.slots.glyph);
+    if (this.slots.open?.isConnected) this.spot = this.box(this.slots.open);
+    const b = this.spot ?? a;
+    const m = (p: number, q: number) => p + (q - p) * o;
+    const g = this.g;
+    g.save();
+    g.translate(m(a.x, b.x), m(a.y, b.y));
+    this.painter(g, m(a.w, b.w), m(a.h, b.h), this.store.s.dialect === "stepped" ? ease(u, this.store.s) : u, this.finding, o);
+    g.restore();
+    if (u < 1 || o !== (this.opened ? 1 : 0)) this.invalidate();
+    if (u >= 1 && this.ms) {
       this.ms = 0;
       if (this.looping) this.again = window.setTimeout(() => this.looping && this.play(ART_MS), LOOP_HOLD * DIALECTS[this.store.s.dialect].dur);
     }

@@ -160,7 +160,7 @@ Glow is a second, wider stroke under a plotted line. `AxCanvas.line()` strokes t
 
 Plots draw on canvas through `AxCanvas`. Each plot has a dirty flag, and the shared ticker redraws only flagged plots, once per frame. A plot is flagged when a sample arrives, the pointer moves over it, it resizes, or a setting changes. Otherwise it stays idle. Backing stores run at the device pixel ratio, capped at 2.
 
-A view animates a data change through `tween(key, ms)`, `progress(key)` and `eased(key)` on `AxCanvas`. `tween()` starts a transition and keeps the canvas redrawing until it ends, and `draw()` reads its progress and draws the state in between. On a restart, the view takes the state it drew last as the new starting point, so a new sample retargets a running transition instead of queuing behind it. The duration scales with the dialect, `ease()` from `core.ts` applies the dialect's easing in script, and reduced motion, updates off and an offscreen canvas skip the transition. The line plot slides by a sample per push, the histogram moves its bins, and the heat map slides its field and lifts its new column, then steps it down to its values.
+A view animates a data change through `tween(key, ms)`, `progress(key)` and `eased(key)` on `AxCanvas`. `tween()` starts a transition and keeps the canvas redrawing until it ends, and `draw()` reads its progress and draws the state in between. On a restart, the view takes the state it drew last as the new starting point, so a new sample retargets a running transition instead of queuing behind it. The duration scales with the dialect, `ease()` from `core.ts` applies the dialect's easing in script, and reduced motion, updates off and an offscreen canvas skip the transition. The line plot slides by a sample per push, the histogram moves its bins, and the heat map slides its field and lifts its new column, then steps it down to its values. A heat map given new data of the same shape morphs every cell to its new value over 180 ms.
 
 A view with a large static part and a small moving part, such as a timeline under a playhead, draws the static part through `layer(name, key, paint)`. The layer is an offscreen canvas inside the element, so its text picks up the same CSS as the visible canvas, such as tabular figures. It repaints only when its key, the size or the theme changes, and each frame copies it with one `drawImage()` before drawing the moving part on top. The Sim timeline and joint plots use it for their traces.
 
@@ -189,8 +189,8 @@ The dialect setting (snap, stepped, glide) sets `--ax-mdur` and `--ax-mease`, th
 
 `setNum()` writes a readout and wraps each changed digit in `span.ax-d`. The updates setting picks what happens next:
 
+- roll, the default: the digit drops into place with a short CSS animation.
 - tail: `tail()` sets `data-age="4"` on the digit, and each data tick lowers it by one. CSS maps each age to a dimmer tint, so every step falls on a frame the data clock produces anyway.
-- roll: the digit drops into place with a short CSS animation.
 - off: the digit changes in place.
 
 Segment bars and table seg cells light new cells one after another at 28ms per cell, white first, then settle to their tone (`ax-seg-in`). Changed matrix cells get an outline, stepped down through the same `data-age` mechanism. A table number changed through `update()` gets the digit tail, and a changed delta cell shows its arrow and its direction's color for nine data ticks, through the same `data-age` mechanism, so a streaming table repaints at the data rate instead of on every display frame. While live data is on, a faint highlight sweeps along each sparkline on screen from the left, each row at a phase and a period of 8 to 12 seconds of its own. It steps on the data clock, and a row gets a write only while its highlight moves.
@@ -241,9 +241,16 @@ The overlay draws only while something is lit, and it leaves the DOM alone while
 
 ### Arrival
 
-Three motions mark arriving at a tab and a screen at rest. Each has its own setting, so the dev panel can turn it off.
+Two settings cover the motion when a tab opens and the motion on a screen at rest.
 
-**Tab entry** (`arrive`). After an app mounts, `assemble(stage)` in `layout.ts` builds its panels up in about 700 ms. It groups the top-level panels into rows by their top edge and starts the rows 60 ms apart, and the panels within a row 20 ms apart, left to right. For each panel:
+**Tab change** (`tabs`) picks how the workbench moves from one app to the next:
+- `entry`, the default: the old stage fades out quickly while the new one assembles over it, as described below.
+- `crossfade`: the two stages crossfade, and the new one shows without an assembly.
+- `none`: the switch cuts, also without an assembly.
+
+`swap(stage, parts, change)` runs a tab switch as a view transition. With `entry`, the new stage stands at full strength from its first frame and assembles, while the old one fades out in 60 ms, before the first frames trace. With `crossfade`, or with `entry` while live data is off, the two crossfade over 300 ms. The header, tab bar and status line stay live, so the tab indicator glides across meanwhile. While the new app loads, the old one stays on screen, and only a load longer than 150 ms shows LOADING. With `none`, with reduced motion or without view transitions, the switch cuts.
+
+With `entry`, after an app mounts, `assemble(stage)` in `layout.ts` builds its panels up in about 700 ms. It groups the top-level panels into rows by their top edge and starts the rows 60 ms apart, and the panels within a row 20 ms apart, left to right. For each panel:
 
 1. Its frame's top edge traces from the code corner, 2px and white, then the sides follow and the trace fades. The header band wipes open from the same corner, lit toward the text ink, and settles to its ink before the code chip blinks.
 2. From 60 ms, its title decodes through `decode()`, with dim `=-/\` glyphs standing in for unresolved characters, so that a title never reads as another word on the way.
@@ -252,8 +259,6 @@ Three motions mark arriving at a tab and a screen at rest. Each has its own sett
 The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its reveal from `arrival()`. By default a canvas wipes on from the left behind short ticks at the edge, and the 3D views fade up instead, since a wipe would slice their solids. `ax-line` draws on from the left, axes and all, behind a pen head on its first series. `ax-bars` raises its bins from the left, and `ax-heat` lands its columns one after another, each lifted toward the text ink while it lands. A view with an entry sequence of its own sets `arrive = "own"` and listens for `assemble` on the stage, whose `detail.at(node)` gives the time the contents of the node's panel start. Interp plays its prompt sequence from then, and RE starts its CFG ignition then. A pointer press, key or wheel ends the assembly on its final state, through `endAssembly()`. It does not run under reduced motion or with live data off, since live off asks for the still document.
 
 **Heartbeat** (`beat`). While live data is on, a short dash at 70% ink runs along the foot of the header band of each titled top-level panel. It leaves the code chip once every 8 s, each panel at its own phase, steps 32 px on each tick of the data clock, and goes out of sight before it would pass the panel's right edge. The chip inverts for the first two ticks. While the panel holds content in the alert state, the dash is red. `heartbeat()` in `motion.ts` writes one transform per moving dash per tick, so the heartbeat adds no frames of its own. Like the table sparkline highlight, it keeps running at rest, and it stops under reduced motion and with live data off.
-
-**Tab transition** (`swap`). `swap(stage, parts, change)` runs a tab switch as a view transition. The new stage stands at full strength from its first frame and assembles, while the old one fades out in 60 ms, before the first frames trace. With tab entry off, the two crossfade over 300 ms. The header, tab bar and status line stay live, so the tab indicator glides across meanwhile. While the new app loads, the old one stays on screen, and only a load longer than 150 ms shows LOADING. With reduced motion or without view transitions, the switch cuts.
 
 ### Layout changes
 

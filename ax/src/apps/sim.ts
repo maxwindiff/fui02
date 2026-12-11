@@ -1650,22 +1650,41 @@ function buildArt() {
 const isCur = (ei: number, k: number) => ei === sim.ep && k === F().pass;
 
 /**
- * Wraps a painter so that it draws in fixed units: 150 by 54 for the diagram of an opened finding, 96 by 22 for the
- * glyph on its row, scaled to the element. The glyph also writes the finding's location, such as its trucks, since
- * the row has no text column for it.
+ * Wraps a painter so that it draws in fixed units: 96 by 22 for the glyph on a finding's row and 150 by 54 for the
+ * diagram of an opened finding, scaled to the box it gets. While the row opens or closes, the units and every mark
+ * move between the two forms with the open amount `o`. The glyph also writes the finding's location, such as its
+ * trucks, since the row has no text column for it.
  */
-function painter(fn: (g: CanvasRenderingContext2D, big: boolean, k: number, th: Theme, f: Finding) => void): ArtPainter {
-  return (g, w, h, k, f) => {
-    const th = theme(), big = h / th.scale > 40;
+function painter(fn: (g: CanvasRenderingContext2D, o: number, k: number, th: Theme, f: Finding) => void): ArtPainter {
+  return (g, w, h, k, f, o) => {
+    const th = theme();
     g.save();
-    g.scale(w / (big ? 150 : 96), h / (big ? 54 : 22));
+    g.scale(w / lerp(96, 150, o), h / lerp(22, 54, o));
     g.lineWidth = 1;
     try {
-      fn(g, big, k, th, f);
+      fn(g, o, k, th, f);
     } finally {
       g.restore();
     }
   };
+}
+
+const lerp = (a: number, b: number, o: number) => a + (b - a) * o;
+/** Strength of the marks only the glyph draws, which fade over the first third of a morph. */
+const glyphOnly = (o: number) => clamp(1 - 3 * o);
+/** Strength of the marks only the diagram draws, which fade in over the last third of a morph. */
+const artOnly = (o: number) => clamp(3 * o - 2);
+
+/** Runs `draw` at strength `a`, and skips it at 0. */
+function faded(g: CanvasRenderingContext2D, a: number, draw: () => void) {
+  if (a <= 0) return;
+  g.save();
+  g.globalAlpha *= a;
+  try {
+    draw();
+  } finally {
+    g.restore();
+  }
 }
 
 /** Writes a glyph's location label at the size of the row's text. Labels show at once, while the marks play. */
@@ -1691,63 +1710,62 @@ function stroke(g: CanvasRenderingContext2D, c: string, w: number, pts: number[]
 function simArt(): Record<string, ArtPainter> {
   return {
     // the dig face from above: the hard patch, a point per pass, and stall ticks where the cylinders hit relief
-    rock: painter((g, big, k, th, f) => {
+    rock: painter((g, o, k, th, f) => {
       const A = artData(), [rx, ry, rr] = D().rock;
-      const hardC = mean(A.all.filter((x) => x.p.hard > 0.3).map((x) => x.p.cycle)), softC = mean(A.all.filter((x) => x.p.hard <= 0.3 && x.p.swing < 100).map((x) => x.p.cycle));
       const u0 = out3(seg(k, 0, 0.35)), ub = out3(seg(k, 0.45, 0.95));
-      const disc = (cx: number, cy: number, r: number) => {
-        g.setLineDash([2, 2]);
-        g.strokeStyle = alpha(th.alert, 0.9);
-        g.beginPath();
-        g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + u0 * Math.PI * 2);
-        g.stroke();
-        g.setLineDash([]);
-      };
-      if (!big) {
-        // the patch with its stall ticks, cycles in soil and in hard ground as bars, and the trucks loaded meanwhile
-        disc(10, 11, 6.5);
-        [-0.6, 0.7, 2.1].forEach((a, i) => k > 0.4 + i * 0.15 && stroke(g, th.alert, 1.2, [10 + Math.cos(a) * 6.5, 11 + Math.sin(a) * 6.5, 10 + Math.cos(a) * 10, 11 + Math.sin(a) * 10]));
+      // the map spans the patch and a ring of soil around it, so only the passes that dug near it show
+      const span = rr * 2.1, sc = 26 / span;
+      const X = (x: number) => 28 + (x - rx) * sc, Y = (y: number) => 27 - (y - ry) * sc;
+      // the glyph's patch moves and grows into the patch on the map
+      const dx = lerp(10, X(rx), o), dy = lerp(11, Y(ry), o), dr = lerp(6.5, rr * sc, o);
+      g.setLineDash([2, 2]);
+      g.strokeStyle = alpha(th.alert, 0.9);
+      g.beginPath();
+      g.arc(dx, dy, dr, -Math.PI / 2, -Math.PI / 2 + u0 * Math.PI * 2);
+      g.stroke();
+      g.setLineDash([]);
+      // the glyph: stall ticks on the patch, cycles in soil and in hard ground as bars, and the trucks loaded meanwhile
+      faded(g, glyphOnly(o), () => {
+        const hardC = mean(A.all.filter((x) => x.p.hard > 0.3).map((x) => x.p.cycle)), softC = mean(A.all.filter((x) => x.p.hard <= 0.3 && x.p.swing < 100).map((x) => x.p.cycle));
+        [-0.6, 0.7, 2.1].forEach((a, i) => k > 0.4 + i * 0.15 && stroke(g, th.alert, 1.2, [dx + Math.cos(a) * dr, dy + Math.sin(a) * dr, dx + Math.cos(a) * dr * 1.54, dy + Math.sin(a) * dr * 1.54]));
         g.fillStyle = alpha(th.text, 0.5);
         g.fillRect(22, 6, 22 * (softC / hardC) * ub, 2.5);
         g.fillStyle = th.alert;
         g.fillRect(22, 13.5, 22 * ub, 2.5);
         const ids = (f.where ?? "").split(" ");
         ids.slice(0, 2).forEach((id, i) => where(g, th, i && ids.length > 2 ? `${id} +${ids.length - 2}` : id, 52, ids.length > 1 ? 6.5 + i * 9 : 11, th.alert));
-        return;
-      }
-      // the map spans the patch and a ring of soil around it, so only the passes that dug near it show
-      const span = rr * 2.1, sc = 26 / span, cx = rx, cy = ry;
-      const pts = A.all.map((x) => ({ ...x, tip: A.dig.get(`${x.ei}:${x.p.k}`) })).filter((x) => x.tip && Math.hypot(x.tip[0] - rx, x.tip[1] - ry) < span);
-      const X = (x: number) => 28 + (x - cx) * sc, Y = (y: number) => 27 - (y - cy) * sc;
-      disc(X(rx), Y(ry), rr * sc);
-      const shown = Math.floor(pts.length * out3(seg(k, 0.15, 0.7)));
-      let nr = 0;
-      pts.forEach((p, i) => {
-        if (i >= shown) return;
-        const x = X(p.tip![0]), y = Y(p.tip![1]), hard = p.p.hard > 0.3;
-        if (isCur(p.ei, p.p.k)) {
-          g.fillStyle = th.text;
-          g.fillRect(x - 1.5, y - 1.5, 3, 3);
-          g.strokeStyle = th.text;
-          g.strokeRect(x - 3.5, y - 3.5, 7, 7.5);
-        } else {
-          g.fillStyle = hard ? th.alert : alpha(th.text, 0.4);
-          g.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
-        }
-        if (!A.relief.has(`${p.ei}:${p.p.k}`)) return;
-        if (k < 0.6 + 0.04 * nr++) return;
-        const dx = p.tip![0] - rx, dy = p.tip![1] - ry, l = Math.hypot(dx, dy) || 1;
-        stroke(g, th.alert, 1.2, [x + (dx / l) * 2.5, y - (dy / l) * 2.5, x + (dx / l) * 6.5, y - (dy / l) * 6.5]);
       });
-      txt(g, th, `${A.relief.size} PASSES STALLED`, 66, 10, th.alert);
-      txt(g, th, "AT RELIEF", 66, 21, alpha(th.alert, 0.7));
-      txt(g, th, "8× HARDNESS", 66, 38, alpha(th.text, 0.5));
+      faded(g, artOnly(o), () => {
+        const pts = A.all.map((x) => ({ ...x, tip: A.dig.get(`${x.ei}:${x.p.k}`) })).filter((x) => x.tip && Math.hypot(x.tip[0] - rx, x.tip[1] - ry) < span);
+        const shown = Math.floor(pts.length * out3(seg(k, 0.15, 0.7)));
+        let nr = 0;
+        pts.forEach((p, i) => {
+          if (i >= shown) return;
+          const x = X(p.tip![0]), y = Y(p.tip![1]), hard = p.p.hard > 0.3;
+          if (isCur(p.ei, p.p.k)) {
+            g.fillStyle = th.text;
+            g.fillRect(x - 1.5, y - 1.5, 3, 3);
+            g.strokeStyle = th.text;
+            g.strokeRect(x - 3.5, y - 3.5, 7, 7.5);
+          } else {
+            g.fillStyle = hard ? th.alert : alpha(th.text, 0.4);
+            g.fillRect(x - 0.8, y - 0.8, 1.6, 1.6);
+          }
+          if (!A.relief.has(`${p.ei}:${p.p.k}`)) return;
+          if (k < 0.6 + 0.04 * nr++) return;
+          const ex = p.tip![0] - rx, ey = p.tip![1] - ry, l = Math.hypot(ex, ey) || 1;
+          stroke(g, th.alert, 1.2, [x + (ex / l) * 2.5, y - (ey / l) * 2.5, x + (ex / l) * 6.5, y - (ey / l) * 6.5]);
+        });
+        txt(g, th, `${A.relief.size} PASSES STALLED`, 66, 10, th.alert);
+        txt(g, th, "AT RELIEF", 66, 21, alpha(th.alert, 0.7));
+        txt(g, th, "8× HARDNESS", 66, 38, alpha(th.text, 0.5));
+      });
     }),
 
     // the swing wedge: dig heading, the median truck's heading, and this truck's wider one
-    spot: painter((g, big, k, th, f) => {
+    spot: painter((g, o, k, th, f) => {
       const A = artData(), e = sim.trucks[A.far], sw = A.sw[A.far], med = A.medSw;
-      const [cx, cy, R] = big ? [30, 50, 44] : [16, 20, 18];
+      const cx = lerp(16, 30, o), cy = lerp(20, 50, o), R = lerp(18, 44, o);
       const P = (a: number, r: number) => [cx + r * Math.cos((a * Math.PI) / 180), cy - r * Math.sin((a * Math.PI) / 180)];
       const u1 = out3(seg(k, 0, 0.3)), u2 = out3(seg(k, 0.3, 0.8));
       const ray = (a: number, c: string, w: number, dash: number[] = []) => {
@@ -1755,7 +1773,7 @@ function simArt(): Record<string, ArtPainter> {
         stroke(g, c, w, [cx, cy, ...P(a, R * u1)]);
         g.setLineDash([]);
       };
-      const am = med + (sw - med) * u2, ri = big ? R - 8 : R - 5, n = 16;
+      const am = med + (sw - med) * u2, ri = R - lerp(5, 8, o), n = 16;
       g.beginPath();
       for (let i = 0; i <= n; i++) g.lineTo(...(P(med + ((am - med) * i) / n, R) as [number, number]));
       for (let i = n; i >= 0; i--) g.lineTo(...(P(med + ((am - med) * i) / n, ri) as [number, number]));
@@ -1765,101 +1783,111 @@ function simArt(): Record<string, ArtPainter> {
       if (u2 > 0) stroke(g, th.warn, 1, Array.from({ length: n + 1 }, (_, i) => P(med + ((am - med) * i) / n, R)).flat());
       ray(0, alpha(th.text, 0.7), 1);
       ray(med, alpha(th.text, 0.55), 1, [2, 2]);
-      ray(sw, th.warn, big ? 1.3 : 1);
+      ray(sw, th.warn, lerp(1, 1.3, o));
       // the truck's id sits beside the tips of the median and wide rays
-      if (!big) return where(g, th, f.where ?? "", 21, 6, th.warn);
-      if (k > 0.7)
-        for (const p of e.passes) {
-          const cur = isCur(A.far, p.k);
-          stroke(g, cur ? th.text : alpha(th.warn, 0.6), cur ? 1.6 : 1, [...P(p.swing, cur ? R - 10 : R + 2), ...P(p.swing, R + (cur ? 7 : 5))]);
-        }
-      txt(g, th, "DIG", cx + R, cy - 4, alpha(th.text, 0.55), 7.5, "right");
-      txt(g, th, `+${Math.round(sw - med)}°`, 98, 11, th.warn, 10, "left", 600);
-      txt(g, th, `MEDIAN ${med.toFixed(0)}°`, 98, 27, alpha(th.text, 0.55));
-      txt(g, th, `${e.id} ${sw.toFixed(0)}°`, 98, 37, th.warn);
-      txt(g, th, `${e.passes.length} PASSES`, 98, 47, alpha(th.text, 0.4));
+      faded(g, glyphOnly(o), () => where(g, th, f.where ?? "", 21, 6, th.warn));
+      faded(g, artOnly(o), () => {
+        if (k > 0.7)
+          for (const p of e.passes) {
+            const cur = isCur(A.far, p.k);
+            stroke(g, cur ? th.text : alpha(th.warn, 0.6), cur ? 1.6 : 1, [...P(p.swing, cur ? R - 10 : R + 2), ...P(p.swing, R + (cur ? 7 : 5))]);
+          }
+        txt(g, th, "DIG", cx + R, cy - 4, alpha(th.text, 0.55), 7.5, "right");
+        txt(g, th, `+${Math.round(sw - med)}°`, 98, 11, th.warn, 10, "left", 600);
+        txt(g, th, `MEDIAN ${med.toFixed(0)}°`, 98, 27, alpha(th.text, 0.55));
+        txt(g, th, `${e.id} ${sw.toFixed(0)}°`, 98, 37, th.warn);
+        txt(g, th, `${e.passes.length} PASSES`, 98, 47, alpha(th.text, 0.4));
+      });
     }),
 
     // the exchange: from the last truck out to the late truck spotted, the gap past the median hatched
-    wait: painter((g, big, k, th, f) => {
+    wait: painter((g, o, k, th, f) => {
       const A = artData(), T = Math.max(...A.arrive) * 1.12, late = A.arrive[A.late], med = A.medArrive;
-      const [x0, x1, by] = big ? [8, 142, 32] : [2, 68, 15];
+      const x0 = lerp(2, 8, o), x1 = lerp(68, 142, o), by = lerp(15, 32, o);
       const X = (t: number) => x0 + (t / T) * (x1 - x0);
       const u0 = out3(seg(k, 0, 0.25)), u1 = out3(seg(k, 0.2, 0.65)), u2 = out3(seg(k, 0.4, 0.9));
-      const gh = big ? 6 : 4;
+      const gh = lerp(4, 6, o);
       g.fillStyle = alpha(th.warn, 0.12);
       g.fillRect(X(med), by - gh, (X(late) - X(med)) * u1, gh);
       g.fillStyle = hatchPattern(g, th.warn, Math.min(2, devicePixelRatio || 1));
       g.fillRect(X(med), by - gh, (X(late) - X(med)) * u1, gh);
       stroke(g, alpha(th.text, 0.4), 1, [x0, by + 0.5, x0 + (x1 - x0) * u0, by + 0.5]);
-      if (!big) {
-        stroke(g, alpha(th.text, 0.8), 1, [X(med), by - 6, X(med), by + 2]);
-        if (k > 0.6) stroke(g, th.warn, 1.3, [X(late), by - 8, X(late), by + 3]);
+      faded(g, artOnly(o), () => {
+        if (k > 0.15)
+          A.arrive.forEach((t, i) => {
+            const cur = i === sim.ep;
+            stroke(g, cur ? th.text : alpha(th.text, 0.4), cur ? 1.4 : 1, [X(t), by - (cur ? 7 : 3), X(t), by + (cur ? 4 : 0)]);
+          });
+      });
+      stroke(g, alpha(th.text, lerp(0.8, 0.85, o)), 1, [X(med), by - lerp(6, 10, o), X(med), by + lerp(2, 4, o)]);
+      if (k > 0.6) stroke(g, th.warn, lerp(1.3, 1.4, o), [X(late), by - lerp(8, 12, o), X(late), by + lerp(3, 6, o)]);
+      faded(g, glyphOnly(o), () => {
         const ids = (f.where ?? "").split(" ");
-        return where(g, th, ids.length > 1 ? `${ids[0]} +${ids.length - 1}` : ids[0], X(late) + 3, by - 3, th.warn);
-      }
-      if (k > 0.15)
-        A.arrive.forEach((t, i) => {
-          const cur = i === sim.ep;
-          stroke(g, cur ? th.text : alpha(th.text, 0.4), cur ? 1.4 : 1, [X(t), by - (cur ? 7 : 3), X(t), by + (cur ? 4 : 0)]);
-        });
-      stroke(g, alpha(th.text, 0.85), 1, [X(med), by - 10, X(med), by + 4]);
-      txt(g, th, `MEDIAN ${med.toFixed(0)} S`, X(med) - 2, by + 12, alpha(th.text, 0.6), 7.5);
-      if (k > 0.6) stroke(g, th.warn, 1.4, [X(late), by - 12, X(late), by + 6]);
-      txt(g, th, `${sim.trucks[A.late].id} ${late.toFixed(0)} S`, X(late) + 3, by - 15, th.warn, 7.5, "right");
-      txt(g, th, `+${(late - med).toFixed(0)} S`, X(late) - 14, by + 12, th.warn, 7.5, "right", 600);
-      // the late truck slides into its spot along the bar
-      const tx = x0 + (X(late) - 11 - x0) * u2;
-      g.strokeStyle = th.warn;
-      g.lineWidth = 1;
-      g.strokeRect(tx + 0.5, by + 5.5, 7, 4);
-      g.strokeRect(tx + 7.5, by + 4.5, 3, 5);
-      if (A.late === sim.ep && F().t < T) {
-        const px = X(F().t);
-        stroke(g, th.accent, 1, [px, by - 9, px, by + 10]);
-      }
+        where(g, th, ids.length > 1 ? `${ids[0]} +${ids.length - 1}` : ids[0], X(late) + 3, by - 3, th.warn);
+      });
+      faded(g, artOnly(o), () => {
+        txt(g, th, `MEDIAN ${med.toFixed(0)} S`, X(med) - 2, by + 12, alpha(th.text, 0.6), 7.5);
+        txt(g, th, `${sim.trucks[A.late].id} ${late.toFixed(0)} S`, X(late) + 3, by - 15, th.warn, 7.5, "right");
+        txt(g, th, `+${(late - med).toFixed(0)} S`, X(late) - 14, by + 12, th.warn, 7.5, "right", 600);
+        // the late truck slides into its spot along the bar
+        const tx = x0 + (X(late) - 11 - x0) * u2;
+        g.strokeStyle = th.warn;
+        g.lineWidth = 1;
+        g.strokeRect(tx + 0.5, by + 5.5, 7, 4);
+        g.strokeRect(tx + 7.5, by + 4.5, 3, 5);
+        if (A.late === sim.ep && F().t < T) {
+          const px = X(F().t);
+          stroke(g, th.accent, 1, [px, by - 9, px, by + 10]);
+        }
+      });
     }),
 
     // each truck's payload as a column with a fill tick at each dump, against the rated line and the 92 to 105 % band
-    payload: painter((g, big, k, th, f) => {
+    payload: painter((g, o, k, th, f) => {
       const d = D(), rated = d.truck.rated, top = 46, fr = F();
-      const [cx0, step, base, hh] = big ? [8, 8, 50, 46] : [4, 4, 20, 18];
+      const cx0 = lerp(4, 8, o), step = lerp(4, 8, o), base = lerp(20, 50, o), hh = lerp(18, 46, o);
       const Y = (v: number) => base - (v / top) * hh;
       const xr = cx0 + step * (sim.trucks.length - 1);
       g.fillStyle = alpha(th.text, 0.16);
       g.fillRect(cx0 - 4, Y(rated * 1.05), xr - cx0 + 8, Y(rated * 0.92) - Y(rated * 1.05));
-      if (big) for (const r of [0.92, 1.05]) stroke(g, alpha(th.text, 0.45), 1, [cx0 - 4, Y(rated * r) + 0.5, xr + 4, Y(rated * r) + 0.5]);
-      g.setLineDash(big ? [3, 2] : [1.5, 1]);
+      faded(g, artOnly(o), () => {
+        for (const r of [0.92, 1.05]) stroke(g, alpha(th.text, 0.45), 1, [cx0 - 4, Y(rated * r) + 0.5, xr + 4, Y(rated * r) + 0.5]);
+      });
+      g.setLineDash([lerp(1.5, 3, o), lerp(1, 2, o)]);
       stroke(g, th.text, 1, [cx0 - 4, Y(rated), xr + 4, Y(rated)]);
       g.setLineDash([]);
+      const ticks = artOnly(o);
       sim.trucks.forEach((t, i) => {
         const u = out3(seg(k, i * 0.05, i * 0.05 + 0.4)), r = t.payload / rated;
         const off = r < 0.92 || r > 1.05, cur = i === sim.ep, x = cx0 + i * step;
         const c = off ? th.warn : cur ? th.text : alpha(th.text, 0.55);
-        stroke(g, c, big ? 1.5 : 1, [x, Y(0), x, Y(t.payload * u)]);
-        if (!big) return;
-        const sum = t.dumps.reduce((a, x) => a + x.v, 0) || 1;
-        let v = 0;
-        for (const dm of t.dumps) {
-          v += (dm.v / sum) * t.payload;
-          if (v > t.payload * u + 0.01) break;
-          // a dump still ahead of the playhead draws as a faint tick
-          stroke(g, cur && dm.t > fr.t ? alpha(th.text, 0.3) : c, 1, [x - 2.5, Y(v), x + 2.5, Y(v)]);
-        }
-        if (cur) stroke(g, th.text, 1, [x - 3, base + 2.5, x + 3, base + 2.5]);
+        stroke(g, c, lerp(1, 1.5, o), [x, Y(0), x, Y(t.payload * u)]);
+        faded(g, ticks, () => {
+          const sum = t.dumps.reduce((a, x) => a + x.v, 0) || 1;
+          let v = 0;
+          for (const dm of t.dumps) {
+            v += (dm.v / sum) * t.payload;
+            if (v > t.payload * u + 0.01) break;
+            // a dump still ahead of the playhead draws as a faint tick
+            stroke(g, cur && dm.t > fr.t ? alpha(th.text, 0.3) : c, 1, [x - 2.5, Y(v), x + 2.5, Y(v)]);
+          }
+          if (cur) stroke(g, th.text, 1, [x - 3, base + 2.5, x + 3, base + 2.5]);
+        });
       });
       const off = sim.trucks.filter((t) => t.payload / rated < 0.92 || t.payload / rated > 1.05).length;
-      if (!big) return where(g, th, f.where ?? "", 52, 11, off ? th.warn : alpha(th.text, 0.6));
-      txt(g, th, `${rated} T RATED`, 94, 9, alpha(th.text, 0.6));
-      txt(g, th, "92 TO 105 %", 94, 20, alpha(th.text, 0.45));
-      txt(g, th, `${off} OFF`, 94, 31, off ? th.warn : alpha(th.text, 0.45));
+      faded(g, glyphOnly(o), () => where(g, th, f.where ?? "", 52, 11, off ? th.warn : alpha(th.text, 0.6)));
+      faded(g, artOnly(o), () => {
+        txt(g, th, `${rated} T RATED`, 94, 9, alpha(th.text, 0.6));
+        txt(g, th, "92 TO 105 %", 94, 20, alpha(th.text, 0.45));
+        txt(g, th, `${off} OFF`, 94, 31, off ? th.warn : alpha(th.text, 0.45));
+      });
     }),
 
     // a heaped bucket with material falling past the lip, and one tick per spilling pass sized by its volume
-    spill: painter((g, big, k, th, f) => {
+    spill: painter((g, o, k, th, f) => {
       const A = artData(), sp = A.all.filter((x) => x.p.spill > 0.05);
       const u0 = seg(k, 0, 0.3), u1 = seg(k, 0.2, 0.45);
-      const [s, ox, oy, gy] = big ? [1, 0, 0, 49] : [0.42, 1, 1, 20];
+      const s = lerp(0.42, 1, o), ox = lerp(1, 0, o), oy = lerp(1, 0, o), gy = lerp(20, 49, o);
       g.save();
       g.translate(ox, oy);
       g.scale(s, s);
@@ -1887,53 +1915,47 @@ function simArt(): Record<string, ArtPainter> {
         for (let j = 0; j < 4; j++) {
           const st = 0.35 + gi * 0.12 + j * 0.025, u = seg(k, st, st + 0.28);
           if (u <= 0) continue;
-          const lx = ox + 39 * s, ly = oy + 23 * s, dx = (6 + gi * 7 + j * 1.5) * (big ? 1 : 0.4);
+          const lx = ox + 39 * s, ly = oy + 23 * s, dx = (6 + gi * 7 + j * 1.5) * lerp(0.4, 1, o);
           const x = lx + u * dx, y = ly + (gy - ly) * u * u, z = u >= 1 ? 1.2 : 1.6;
           g.fillRect(x - z / 2, y - z / 2, z, z);
         }
-      if (!big) {
-        // a tick per spilling pass, then the count
-        sp.forEach((x, i) => {
-          if (k < 0.6 + (0.3 * i) / sp.length) return;
-          const tx = 26 + (i * 20) / Math.max(1, sp.length - 1);
-          stroke(g, alpha(th.warn, 0.85), 1, [tx, 20, tx, 20 - 2 - (x.p.spill / 0.14) * 7]);
-        });
-        return where(g, th, f.where ?? "", 52, 11, alpha(th.text, 0.6));
-      }
-      stroke(g, alpha(th.text, 0.3), 1, [40, 50.5, 146, 50.5]);
+      // a tick per spilling pass, which moves from the glyph's short row to the diagram's baseline
+      faded(g, artOnly(o), () => stroke(g, alpha(th.text, 0.3), 1, [40, 50.5, 146, 50.5]));
+      const by = lerp(20, 50, o);
       sp.forEach((x, i) => {
         if (k < 0.6 + (0.3 * i) / sp.length) return;
-        const tx = 72 + (i * 72) / sp.length, h = 3 + (x.p.spill / 0.14) * 10, cur = isCur(x.ei, x.p.k);
-        stroke(g, cur ? th.text : alpha(th.warn, 0.8), cur ? 1.8 : 1.2, [tx, 50, tx, 50 - h]);
+        const v = x.p.spill / 0.14, cur = o > 0.5 && isCur(x.ei, x.p.k);
+        const tx = lerp(26 + (i * 20) / Math.max(1, sp.length - 1), 72 + (i * 72) / sp.length, o), h = lerp(2 + v * 7, 3 + v * 10, o);
+        stroke(g, cur ? th.text : alpha(th.warn, lerp(0.85, 0.8, o)), lerp(1, cur ? 1.8 : 1.2, o), [tx, by, tx, by - h]);
       });
-      txt(g, th, "M³ SPILLED PER PASS", 146, 9, alpha(th.text, 0.55), 7.5, "right");
-      txt(g, th, `MOST ${Math.max(...sp.map((x) => x.p.spill)).toFixed(2)}`, 146, 20, th.warn, 7.5, "right");
+      faded(g, glyphOnly(o), () => where(g, th, f.where ?? "", 52, 11, alpha(th.text, 0.6)));
+      faded(g, artOnly(o), () => {
+        txt(g, th, "M³ SPILLED PER PASS", 146, 9, alpha(th.text, 0.55), 7.5, "right");
+        txt(g, th, `MOST ${Math.max(...sp.map((x) => x.p.spill)).toFixed(2)}`, 146, 20, th.warn, 7.5, "right");
+      });
     }),
 
     // every pass's cycle time as a tick, stacked where they bunch, with the median
-    rate: painter((g, big, k, th, f) => {
+    rate: painter((g, o, k, th, f) => {
       const A = artData(), cs = A.all.map((x) => x.p.cycle), med = median(cs);
       const lo = Math.floor(Math.min(...cs)), hi = Math.ceil(Math.max(...cs));
-      const [x0, x1, by] = big ? [8, 142, 44] : [2, 44, 18];
+      const x0 = lerp(2, 8, o), x1 = lerp(44, 142, o), by = lerp(18, 44, o);
       const X = (c: number) => x0 + ((c - lo) / (hi - lo)) * (x1 - x0);
       const shown = Math.floor(cs.length * out3(seg(k, 0, 0.7)));
-      if (!big) {
-        for (let i = 0; i < shown; i++) stroke(g, alpha(th.text, 0.3), 1, [X(cs[i]), by - 8, X(cs[i]), by]);
-        if (k > 0.8) stroke(g, th.accent, 1.4, [X(med), by - 15, X(med), by + 2]);
-        return where(g, th, f.where ?? "", 52, 11, alpha(th.text, 0.6));
-      }
+      faded(g, artOnly(o), () => stroke(g, alpha(th.text, 0.3), 1, [x0, by + 0.5, x1, by + 0.5]));
       // overlapping ticks build up where cycles bunch
-      stroke(g, alpha(th.text, 0.3), 1, [x0, by + 0.5, x1, by + 0.5]);
       A.all.forEach((x, i) => {
         if (i >= shown) return;
-        const xx = X(x.p.cycle), cur = isCur(x.ei, x.p.k);
-        stroke(g, cur ? th.text : alpha(th.text, 0.28), cur ? 1.6 : 1, [xx, by - (cur ? 26 : 18), xx, by]);
+        const xx = X(x.p.cycle), cur = o > 0.5 && isCur(x.ei, x.p.k);
+        stroke(g, cur ? th.text : alpha(th.text, lerp(0.3, 0.28, o)), cur ? lerp(1, 1.6, o) : 1, [xx, by - lerp(8, cur ? 26 : 18, o), xx, by]);
       });
-      txt(g, th, `${lo} S`, x0, by + 6, alpha(th.text, 0.45), 7.5);
-      txt(g, th, `${hi} S`, x1, by + 6, alpha(th.text, 0.45), 7.5, "right");
-      txt(g, th, `MEDIAN ${med.toFixed(1)} S`, X(med) - 3, 14, th.accent, 7.5, "right");
-      if (k < 0.8) return;
-      stroke(g, th.accent, 1.2, [X(med), 12, X(med), by + 2]);
+      faded(g, glyphOnly(o), () => where(g, th, f.where ?? "", 52, 11, alpha(th.text, 0.6)));
+      faded(g, artOnly(o), () => {
+        txt(g, th, `${lo} S`, x0, by + 6, alpha(th.text, 0.45), 7.5);
+        txt(g, th, `${hi} S`, x1, by + 6, alpha(th.text, 0.45), 7.5, "right");
+        txt(g, th, `MEDIAN ${med.toFixed(1)} S`, X(med) - 3, 14, th.accent, 7.5, "right");
+      });
+      if (k > 0.8) stroke(g, th.accent, lerp(1.4, 1.2, o), [X(med), lerp(3, 12, o), X(med), by + 2]);
     }),
   };
 }
