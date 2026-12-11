@@ -20,6 +20,8 @@ export class VxStamp extends VxElement {
   }
 
   private render() {
+    // a decode still running from boot would otherwise finish on the old text
+    (this.w as any).__vxScramble = (this.s as any).__vxScramble = null;
     this.w.textContent = this.str("word");
     this.s.textContent = this.str("sub");
     this.s.hidden = !this.s.textContent;
