@@ -129,7 +129,7 @@ mountDevPanel(dev, {
     <ax-toggle label="Internals" data-key="sceneCore" tip="Engine, pumps, drives and hydraulic cylinders inside the shells."></ax-toggle>
     <ax-toggle label="Component labels" data-key="sceneLabels" tip="Leader-line callouts with live values."></ax-toggle>
     <ax-toggle label="Depth fade" data-key="sceneDepth" tip="Geometry dims with distance from the camera."></ax-toggle>
-    <ax-toggle label="Motion trails" data-key="sceneTrail" tip="Bucket tip path over the last 4 s, and fading echoes of the swing heading on the ring."></ax-toggle>`,
+    <ax-toggle label="Motion trails" data-key="sceneTrail" tip="Bucket tip paths of the recent passes, adding up where they coincide, and fading echoes of the swing heading on the ring."></ax-toggle>`,
 });
 function setDev(on: boolean) {
   app.classList.toggle("dev-open", on);

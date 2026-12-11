@@ -1,4 +1,4 @@
-import { AxCanvas, AxView3D, DIALECTS, alpha, ease, el, fmt, hatchPattern, reducedMotion, setText, sevTone, solid, store, theme, ticker, type Theme, type AxTable, type AxIssues, type ArtPainter, type Column, type Finding, hub, type Spot, within, markRow, noteTag, panelTabs, type Analyzer, type Job, stepFor, stepTicks } from "../ax";
+import { AxCanvas, AxView3D, DIALECTS, additive, alpha, ease, el, fmt, hatchPattern, reducedMotion, setText, sevTone, solid, store, theme, ticker, type Theme, type AxTable, type AxIssues, type ArtPainter, type Column, type Finding, hub, type Spot, within, markRow, noteTag, panelTabs, type Analyzer, type Job, stepFor, stepTicks } from "../ax";
 
 interface Pass { k: number; t0: number; t_end?: number; psi_dig: number; psi_truck: number; swing: number; u: number; bank: number; fill: number; spill: number; relief: number; peak: number; hard: number; cycle: number }
 interface Ev { t: number; kind: string; pass: number; v?: number; joint?: string; phase?: string; hard?: boolean }
@@ -22,7 +22,7 @@ const D = () => sim.doc;
 const JOINTS = ["SWING", "BOOM", "STICK", "BUCKET"];
 
 function refresh() {
-  for (const n of document.querySelectorAll("sm-scene, sm-time, sm-joints")) (n as AxCanvas).invalidate();
+  for (const n of document.querySelectorAll("sm-scene, sm-time, sm-joints, sm-fold")) (n as AxCanvas).invalidate();
   document.dispatchEvent(new Event("sm-frame"));
 }
 
@@ -606,26 +606,31 @@ export class SimScene extends AxView3D {
     this.readouts(th);
   }
 
-  /** The bucket tip's path over the last 4 s, fading with age. */
+  /**
+   * The bucket tip's paths: the pass under way in full, and every earlier pass of the episode fading by a third per
+   * pass. They add up where passes follow the same path, so the usual dig-to-dump route glows and a pass that strays
+   * leaves a faint line of its own.
+   */
   private trail(th: Theme) {
     const g = this.g;
-    const fs = E().frames, f = sim.f, n = 40;
-    const xy: number[] = [];
-    for (let i = Math.max(0, f - n); i <= f; i++) {
-      const tp = fs[i].tip;
-      this.P(tp[0], tp[1], tp[2]);
-      xy.push(this.px, this.py, f - i);
-    }
-    const buckets = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
-    for (let i = 3; i < xy.length; i += 3) {
-      const b = Math.min(3, Math.floor((xy[i + 2] / n) * 4));
-      buckets[b].moveTo(xy[i - 3], xy[i - 2]);
-      buckets[b].lineTo(xy[i], xy[i + 1]);
+    const fs = E().frames, f = sim.f, cur = fs[f].pass;
+    const paths = new Map<number, Path2D>();
+    let last = -1;
+    for (let i = 0; i <= f; i++) {
+      const fr = fs[i];
+      if (fr.pass < 0 || cur - fr.pass > 7) continue;
+      this.P(fr.tip[0], fr.tip[1], fr.tip[2]);
+      let p = paths.get(fr.pass);
+      if (!p) paths.set(fr.pass, (p = new Path2D()));
+      last === fr.pass ? p.lineTo(this.px, this.py) : p.moveTo(this.px, this.py);
+      last = fr.pass;
     }
     g.lineWidth = 1.25;
-    buckets.forEach((p, b) => {
-      g.strokeStyle = alpha(th.s3, 0.85 - b * 0.22);
-      g.stroke(p);
+    additive(g, th, () => {
+      for (const [k, p] of paths) {
+        g.strokeStyle = alpha(th.s3, k === cur ? 0.85 : 0.4 * (2 / 3) ** (cur - k - 1));
+        g.stroke(p);
+      }
     });
     g.lineWidth = 1;
   }
@@ -1483,6 +1488,104 @@ export class SimJoints extends AxCanvas {
   }
 }
 
+/**
+ * Every pass of every truck folded onto one cycle: each joint's angle and pressure against the seconds since its pass
+ * began. The passes draw at low strength and add up, so the usual motion forms a bright core and a pass that strays,
+ * such as one in hard ground, leaves a faint line of its own. The pass under way draws on top in full, up to the
+ * playhead.
+ */
+export class SimFold extends AxCanvas {
+  private folds: { ep: number; k: number; i0: number; i1: number; hard: boolean }[] = [];
+  private span = 1;
+  private rng: { mn: number; mx: number; max: number }[] = [];
+
+  protected setup() {
+    this.listen(hub, "change", () => this.invalidate());
+  }
+
+  /** Splits the episodes into passes and finds each joint's range over all of them, once the data is in. */
+  private fold() {
+    if (this.folds.length || !sim.trucks.length) return;
+    const d = D();
+    this.rng = JOINTS.map((_, j) => ({ mn: Infinity, mx: -Infinity, max: j === 0 ? d.machine.tau_max.swing : d.machine.relief * 1.08 }));
+    sim.trucks.forEach((e, ep) => {
+      for (const p of e.passes) {
+        const i0 = e.frames.findIndex((f) => f.pass === p.k);
+        if (i0 < 0) continue;
+        let i1 = i0;
+        while (i1 + 1 < e.frames.length && e.frames[i1 + 1].pass === p.k) i1++;
+        this.folds.push({ ep, k: p.k, i0, i1, hard: p.hard > 0.3 });
+        this.span = Math.max(this.span, e.frames[i1].t - e.frames[i0].t);
+        for (let i = i0; i <= i1; i++) e.frames[i].q.forEach((q, j) => ((this.rng[j].mn = Math.min(this.rng[j].mn, q)), (this.rng[j].mx = Math.max(this.rng[j].mx, q))));
+      }
+    });
+  }
+
+  private geom() {
+    const rh = (this.h - 12) / 4;
+    return { L: 34, W: this.w - 34 - 4, rh, qh: rh * 0.52 };
+  }
+
+  /** The paths of pass `fo` for joint `j` up to frame `upto`: its angle and its pressure. */
+  private paths(fo: SimFold["folds"][number], j: number, upto = Infinity) {
+    const { L, W, rh, qh } = this.geom();
+    const e = sim.trucks[fo.ep], t0 = e.frames[fo.i0].t, r = this.rng[j];
+    const pad = (r.mx - r.mn) * 0.1 + 0.02, mn = r.mn - pad, mx = r.mx + pad;
+    const y0 = j * rh, py0 = y0 + qh + 3, ph = rh - qh - 8;
+    const q = new Path2D(), p = new Path2D();
+    for (let i = fo.i0; i <= Math.min(fo.i1, upto); i++) {
+      const f = e.frames[i], x = L + ((f.t - t0) / this.span) * W;
+      const y = y0 + 3 + (1 - (f.q[j] - mn) / (mx - mn)) * (qh - 4);
+      const v = j === 0 ? Math.abs(f.tau[0]) : f.bar[j - 1];
+      const py = py0 + ph - (Math.min(v, r.max) / r.max) * ph;
+      i === fo.i0 ? (q.moveTo(x, y), p.moveTo(x, py)) : (q.lineTo(x, y), p.lineTo(x, py));
+    }
+    return { q, p, x: L + ((e.frames[Math.min(fo.i1, upto)].t - t0) / this.span) * W };
+  }
+
+  protected draw(th: Theme) {
+    this.fold();
+    if (!this.folds.length) return;
+    const { L, W, rh, qh } = this.geom();
+    const B = 4 * rh;
+    // the layer swaps this.g for its own context while it paints
+    this.layer("folds", String(this.folds.length), () => {
+      for (const t of stepTicks(0, this.span, stepFor(this.span, W, 60))) {
+        const x = L + (t / this.span) * W;
+        this.hair(x, 0, x, B, alpha(th.text, 0.08), 1);
+        this.label(`${t}s`, x, B + 8, alpha(th.text, 0.5), 7, "center");
+      }
+      this.hair(L, B, L + W, B, alpha(th.text, 0.3), 1);
+      // about a tenth of full strength per pass, so a dozen passes on the same path reach full ink
+      const a = Math.min(0.5, 1 / Math.sqrt(this.folds.length));
+      this.g.lineWidth = 1;
+      for (let j = 0; j < 4; j++) {
+        this.label(JOINTS[j], 2, j * rh + 8, th.text, 7.5, "left", 1, false, 600);
+        this.hair(L, j * rh + qh, L + W, j * rh + qh, th.line, 0.6);
+        this.blend(() => {
+          const g = this.g;
+          for (const fo of this.folds) {
+            const { q, p } = this.paths(fo, j);
+            g.strokeStyle = alpha(fo.hard ? th.alert : th.text, a);
+            g.stroke(q);
+            g.strokeStyle = alpha(th.s4, a);
+            g.stroke(p);
+          }
+        });
+      }
+    });
+    const fr = F(), cur = this.folds.find((fo) => fo.ep === sim.ep && fo.k === fr.pass);
+    if (!cur) return;
+    for (let j = 0; j < 4; j++) {
+      const { q, p, x } = this.paths(cur, j, sim.f);
+      this.line(q, th.s1, 1.25);
+      this.line(p, th.s4, 1);
+      if (j === 0) this.hair(x, 0, x, B, th.accent, 1);
+    }
+    this.label(`PASS ${fr.pass + 1} · ${E().id}`, L + W - 2, B + 8, th.accent, 7, "right");
+  }
+}
+
 /* analyst ---------------------------------------------------------------------------------------------------- */
 
 const median = (xs: number[]) => {
@@ -1990,7 +2093,7 @@ export async function loadSim() {
 }
 
 export function defineSim() {
-  for (const [n, c] of [["sm-scene", SimScene], ["sm-time", SimTime], ["sm-joints", SimJoints]] as [string, CustomElementConstructor][])
+  for (const [n, c] of [["sm-scene", SimScene], ["sm-time", SimTime], ["sm-joints", SimJoints], ["sm-fold", SimFold]] as [string, CustomElementConstructor][])
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
@@ -2026,9 +2129,7 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
           <div slot="meta" class="transport" id="sm-tr"></div>
           <sm-scene class="fill"></sm-scene>
         </ax-panel>
-        <ax-panel code="S2" title="Joints" sub="Tracking" foldable>
-          <sm-joints class="fill"></sm-joints>
-        </ax-panel>
+        <ax-panel code="S2" title="Joints" id="sm-jp" foldable></ax-panel>
       </ax-split>
       <ax-split id="sm-bot3" dir="row" sizes="55,45">
         <ax-panel code="S3" title="Timeline" sub="Passes" foldable>
@@ -2040,6 +2141,15 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
   const table = document.createElement("ax-table") as AxTable;
   table.id = "sm-trucks";
   table.className = "fill";
+  const [joints, fold] = ["sm-joints", "sm-fold"].map((n) => {
+    const e = document.createElement(n);
+    e.className = "fill";
+    return e;
+  });
+  panelTabs(stage.querySelector<HTMLElement>("#sm-jp")!, [
+    { key: "time", label: "Tracking", node: joints },
+    { key: "passes", label: "Passes", node: fold },
+  ]);
   const issues = document.createElement("ax-issues") as AxIssues;
   issues.painters = simArt();
   panelTabs(stage.querySelector<HTMLElement>("#sm-side")!, [
