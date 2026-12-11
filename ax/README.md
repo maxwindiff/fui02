@@ -308,7 +308,7 @@ Any element with a `tip` attribute gets a tooltip after 320ms of hover. `tip.ts`
 
 ## Settings
 
-`store` keeps the settings, saves them to `localStorage`, and writes them to `:root` as CSS custom properties and as `ax-*` classes on the root element. The dev panel binds a control to each setting, and Copy CSS copies the current values as a `:root` block.
+`store` keeps the settings, saves the ones that differ from the defaults to `localStorage`, so a later change of default reaches every saved page, and writes them to `:root` as CSS custom properties and as `ax-*` classes on the root element. The dev panel binds a control to each setting, and Copy CSS copies the current values as a `:root` block.
 
 ## Accessibility
 

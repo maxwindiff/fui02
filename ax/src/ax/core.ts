@@ -92,7 +92,7 @@ export const DEFAULTS: Settings = {
   live: true,
   dialect: "snap",
   updates: "roll",
-  alert: "off",
+  alert: "pulse",
   tabs: "entry",
   sceneTrail: true,
   sceneLidar: true,
@@ -160,6 +160,8 @@ export function revealEase(t: number, s: Settings = store.s) {
 }
 
 const STORAGE_KEY = "ax.settings.v1";
+/** Saves hold only the settings that differ from the defaults, so a change of default reaches them. */
+const SAVE_VERSION = 2;
 
 /** The type scale at text size 1. Findings and assembly listings read larger, as the README lists under Type. */
 export const TEXT = 1.1;
@@ -194,12 +196,14 @@ export class Store extends EventTarget {
       try {
         saved = JSON.parse(localStorage.getItem(this.key) || "{}");
       } catch {}
-    // settings saved before the tabs setting held the separate arrive and swap toggles, and every key at its value,
-    // so their tail updates may be the old default rather than a choice
-    const old = saved as { arrive?: boolean; swap?: boolean } & Partial<Settings>;
-    if (old && typeof old === "object" && ("arrive" in old || "swap" in old)) {
-      old.tabs ??= old.swap === false ? "none" : old.arrive === false ? "crossfade" : "entry";
+    // Saves without a version held every key at its value, so a value equal to the default of the time may not
+    // have been a choice. Those values are dropped, so the current defaults apply. The arrive and swap toggles
+    // map onto the tabs setting.
+    const old = saved as { v?: number; arrive?: boolean; swap?: boolean } & Partial<Settings>;
+    if (old && typeof old === "object" && old.v !== SAVE_VERSION) {
+      if ("arrive" in old || "swap" in old) old.tabs ??= old.swap === false ? "none" : old.arrive === false ? "crossfade" : "entry";
       if (old.updates === "tail") delete old.updates;
+      if (old.alert === "off") delete old.alert;
     }
     this.s = { ...DEFAULTS, ...opts.initial, ...Object.fromEntries(Object.entries(saved).filter(([k]) => k in DEFAULTS)) };
     if (!PALETTES[this.s.palette]) this.s.palette = DEFAULTS.palette;
@@ -226,7 +230,7 @@ export class Store extends EventTarget {
   private commit() {
     if (this.key)
       try {
-        localStorage.setItem(this.key, JSON.stringify(this.s));
+        localStorage.setItem(this.key, JSON.stringify({ v: SAVE_VERSION, ...Object.fromEntries(Object.entries(this.s).filter(([k, v]) => v !== DEFAULTS[k as keyof Settings])) }));
       } catch {}
     this.cache = null;
     for (const r of this.roots) this.apply(r);
