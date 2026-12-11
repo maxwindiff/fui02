@@ -383,6 +383,19 @@ export class SimScene extends AxView3D {
     this.camera(0.9);
   }
 
+  /** Width in CSS px that a HUD covers along the right edge. */
+  private inset = 0;
+
+  setInset(px: number) {
+    if (px === this.inset) return;
+    this.inset = px;
+    this.invalidate();
+  }
+
+  protected pr(x: number, y: number, z: number, cx = (this.w - this.inset) / 2, cyy = this.h / 2) {
+    super.pr(x, y, z, cx, cyy);
+  }
+
   /** The view-plane position of a world point, with the base at `base`, as the camera's yaw sees it. */
   static plane(w: V, base: number[]) {
     return [(w[0] - base[0] - 3) / 11, -(w[1] - 3) / 11];
@@ -399,7 +412,7 @@ export class SimScene extends AxView3D {
     [this.yaw, this.pitch, this.zoom, this.offX, this.offY] = to;
     this.cam();
     this.pr((w[0] - base[0] - 3) / 11, (w[2] - 1.2) / 11, -(w[1] - 3) / 11);
-    to[3] = (this.w / 2 - this.px) * 0.7;
+    to[3] = ((this.w - this.inset) / 2 - this.px) * 0.7;
     to[4] = (this.h * 0.55 - this.py) * 0.7;
     if (reducedMotion.matches) {
       [this.yaw, this.pitch, this.zoom, this.offX, this.offY] = to;
@@ -998,7 +1011,7 @@ export class SimScene extends AxView3D {
     // a lock-on leaves the reticle as the one annotation at full strength
     const d = lock?.ep === sim.ep ? 0.45 : 1;
     const sides = [[], this.labels];
-    const col = [0, Math.min(this.w - 90, Math.max(...this.labels.map((l) => l.x)) + 50)];
+    const col = [0, Math.min(this.w - this.inset - 90, Math.max(...this.labels.map((l) => l.x)) + 50)];
     sides.forEach((ls, si) => {
       ls.sort((a, b) => a.y - b.y);
       const ys = ls.map((l) => l.y - 10);
@@ -1044,8 +1057,8 @@ export class SimScene extends AxView3D {
       this.label(k, x, y - 12, c, 6.5, "left", 0.7, true, 600);
       this.label(`> ${v} <`, x, y + 2, th.text, 13, "left", 0.9, false, 400);
     };
-    box(this.w - 250, "SWING", `${((360 - deg(fr.q[0])) % 360).toFixed(1)}°`, th.s4);
-    box(this.w - 140, "PAYLOAD", `${fr.payload.toFixed(1)} T`, th.warn);
+    box(this.w - this.inset - 250, "SWING", `${((360 - deg(fr.q[0])) % 360).toFixed(1)}°`, th.s4);
+    box(this.w - this.inset - 140, "PAYLOAD", `${fr.payload.toFixed(1)} T`, th.warn);
   }
 
   protected step() {
@@ -2154,19 +2167,20 @@ function lockPlan(f: Finding): Pick<Lock, "ep" | "f0" | "f1" | "aim" | "tip"> | 
 
 export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-    <ax-split id="sm-left2" dir="col" sizes="66,34">
-      <ax-split id="sm-top2" dir="row" sizes="64,36">
-        <ax-panel code="S1" title="Site" sub="Replay">
-          <div slot="meta" class="transport" id="sm-tr"></div>
+    <ax-split id="sm-left3" dir="col" sizes="66,34">
+      <ax-panel code="S1" title="Site" sub="Replay">
+        <div slot="meta" class="transport" id="sm-tr"></div>
+        <div class="sm-stage fill">
           <sm-scene class="fill"></sm-scene>
-        </ax-panel>
-        <ax-panel code="S2" title="Joints" sub="Passes · Tracking" foldable>
-          <div class="fill" style="display:flex;min-height:0">
-            <sm-fold style="flex:1 1 0;min-width:0"></sm-fold>
-            <sm-joints style="flex:1 1 0;min-width:0" bare></sm-joints>
+          <div class="sm-hud" id="sm-hud">
+            <div class="sm-hud__head"><span>S2</span>JOINTS<i>PASSES · TRACKING</i></div>
+            <div class="sm-hud__body">
+              <sm-fold></sm-fold>
+              <sm-joints bare></sm-joints>
+            </div>
           </div>
-        </ax-panel>
-      </ax-split>
+        </div>
+      </ax-panel>
       <ax-split id="sm-bot3" dir="row" sizes="55,45">
         <ax-panel code="S3" title="Timeline" sub="Passes" foldable>
           <sm-time class="fill"></sm-time>
@@ -2184,6 +2198,9 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
     { key: "issues", label: "Issues", node: issues, count: true },
   ], "issues");
   const scene = stage.querySelector("sm-scene") as SimScene;
+  // the scene centres its camera on the part of the stage the HUD leaves clear
+  const hudEl = stage.querySelector<HTMLElement>("#sm-hud")!;
+  new ResizeObserver(() => scene.setInset(hudEl.offsetWidth + 16)).observe(hudEl);
   const d = D();
   const moved = sim.trucks.reduce((a, t) => a + t.payload, 0);
   ctx.innerHTML = "";
