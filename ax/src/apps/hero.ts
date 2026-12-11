@@ -976,7 +976,7 @@ export class TrainTerrain extends AxCanvas {
       // Behind the loss, a strip runs back in depth to the highest of the ranks' own losses, so the curve reads as a
       // line from a flat camera and as a ribbon from a raised one, twisting where one rank's loss rises above the rest.
       {
-        const rl = this.rankLoss(), D = 1.14, hi = (s: number) => Math.max(...rl.map((v) => v[s]));
+        const rl = this.rankLoss(), D = 1.07, hi = (s: number) => Math.max(...rl.map((v) => v[s]));
         const band = new Path2D(), back = new Path2D(), pts: [number, number][] = [];
         for (let s = 0; s <= run.cursor; s += 4) pts.push(P(SX(s), 1, this.lossZ(run.ewma[s])));
         const far: [number, number][] = [];

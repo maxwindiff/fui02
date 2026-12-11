@@ -1022,7 +1022,6 @@ export class SimScene extends AxView3D {
     // a lock-on leaves the reticle as the one annotation at full strength
     const d = lock?.ep === sim.ep ? 0.45 : 1;
     const sides = [[], this.labels];
-    const col = [0, Math.min(this.w - this.inset - 90, Math.max(...this.labels.map((l) => l.x)) + 50)];
     sides.forEach((ls, si) => {
       ls.sort((a, b) => a.y - b.y);
       const ys = ls.map((l) => l.y - 10);
@@ -1032,14 +1031,17 @@ export class SimScene extends AxView3D {
           if (o > 0) (ys[i - 1] -= o / 2, ys[i] += o / 2);
         }
       ls.forEach((l, i) => {
+        // each label stands a short elbow right of its own part, its shelf as long as its name
         const ty = ys[i];
-        const tx = col[si];
+        const tx = Math.min(this.w - this.inset - 70, l.x + 34 + Math.abs(ty + 4 - l.y) * 0.4);
+        this.font(7.5, true, 600);
+        const sw = Math.max(this.g.measureText(l.name).width, (this.font(6.5), this.g.measureText(l.sub).width)) + 6;
         const c = l.layer === "shell" ? th.text : l.layer === "glass" || l.layer === "sensor" ? th.s3 : l.layer === "load" ? th.warn : th.s4;
         g.strokeStyle = alpha(c, 0.45 * d);
         g.beginPath();
         g.moveTo(l.x, l.y);
         g.lineTo(tx, ty + 4);
-        g.lineTo(tx + (si ? 70 : -70) * k, ty + 4);
+        g.lineTo(tx + (si ? sw : -sw), ty + 4);
         g.stroke();
         g.fillStyle = alpha(c, 0.9 * d);
         g.beginPath();
