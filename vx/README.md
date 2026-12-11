@@ -12,7 +12,7 @@ npm run dev       # http://localhost:5173
 npm run build     # static output in dist/
 ```
 
-The deployed gallery is at https://fui02.vercel.app/vx/. The root README describes how both toolkits get built and deployed together.
+The deployed gallery is at https://fui02.vercel.app/vx/, and the mock apps are at https://fui02.vercel.app/vx/apps.html. The root README describes how both toolkits get built and deployed together.
 
 ## Using the elements
 
@@ -45,6 +45,24 @@ Most elements accept `tone="ink | ink2 | ink3 | ink4 | alert"`. Each palette is 
 | instruments | `vx-wire` (`mode=station/terrain/globe`), `vx-radar`, `vx-hexnet` |
 
 Controls dispatch ordinary `input` and `change` events and expose `.value` or `.checked`.
+
+## Building an app
+
+`apps.html` hosts three mock operations screens, each a module under `src/apps` that the router mounts by hash:
+
+- `#plant`: the control room of a 20 MW electrolysis plant, with an isometric plant view, an annunciator, alarm and event lists, a faceplate with an interlock rung and two-step setpoint changes, and a trend
+- `#ground`: a satellite ground station, with a dot-matrix globe, the antenna's sky plot, the receiver's spectrum and constellation, a pass plan and a command queue
+- `#seismic`: a volcano observatory, with a waveform stack, a 3D cut-away of the volcano with hypocentres and wavefronts, the network trigger vote, alert level and catalogue
+
+Each app keeps its state in a plain model object and steps it on the shared 10 Hz data clock, `onData()`. On every tick it writes the new values into the elements and calls `invalidate()` or `push()` on the canvases. Adding `?skip=N` to the URL runs the model N seconds ahead before the screen mounts, for reviewing later parts of a scenario.
+
+The toolkit gives an app these pieces:
+
+- `VxCanvas` redraws on every frame by default, for instruments that are always moving. A subclass that sets `still` redraws only after `invalidate()`, while it boots, while a `tween()` runs, and briefly after, so its beam trails can fade. `layer(ctx, name, key, paint)` caches a static part in an offscreen canvas until its key changes. `this.hover` holds the pointer.
+- `hub` links views. A view calls `hub.setHover()` and `hub.select()` with record ids such as `eq:K-230` or `sat:KESTREL-1`, redraws on the hub's `change` event, and registers `hub.anchor()` to say where a record sits on screen. `vx-links` then joins every anchor of the lit record with 45 degree leaders. `hub.endViews()` drops the anchors and listeners of the views being replaced.
+- `alarms` follows the ISA-18.2 lifecycle: an alarm comes in unacknowledged, an operator acknowledges it, and it leaves the board once it has both cleared and been acknowledged. `vx-annunciator` shows alarm points as backlit windows that flash fast while unacknowledged and slowly after clearing, and `vx-alarm-list` lists them newest first. Both acknowledge on click and link to the alarm's record.
+- `vx-trend` plots several pens, each on its own scale, with limit rules, value flags at the right edge, a hover cursor, and event flags set through `marks`.
+- `make(tag, attrs, text)` creates any element, custom ones included. `vx-arc` and `vx-bar` take `.value`, and `vx-log` takes lines through `entry()`.
 
 ## Tube settings
 
