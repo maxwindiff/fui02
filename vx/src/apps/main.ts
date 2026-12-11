@@ -8,6 +8,7 @@ export type Mount = (stage: HTMLElement, ctx: HTMLElement, foot: HTMLElement) =>
 
 const APPS: { id: string; code: string; name: string; load: () => Promise<Mount> }[] = [
   { id: "plant", code: "01", name: "Plant", load: async () => (await import("./plant")).mountPlant },
+  { id: "ground", code: "02", name: "Ground", load: async () => (await import("./ground")).mountGround },
 ];
 
 const $ = (s: string) => document.querySelector(s) as HTMLElement;
