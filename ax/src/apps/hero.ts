@@ -38,9 +38,11 @@ const MX = 0.035, MY = 0.06;
 /** Heights of the alert plane, the cell labels and the deepest value below the floor, in terrain units. */
 const PLANE = 0.56, PIN = 1.45, DZ = 0.8;
 /** The height of the right wall: the section up to 1, then four lanes of per-rack values. */
-const WALL = 2.14;
+const WALL = 1.07;
+/** The side section's height on the right wall as a share of the terrain's. */
+const SEC = 0.5;
 /** The lanes' floors and tops on the right wall: power over temperature, slow GPUs, blame under all-reduce wait. */
-const LANE: [number, number][] = [[1.08, 1.56], [1.62, 1.7], [1.76, 2.08]];
+const LANE: [number, number][] = [[0.56, 0.74], [0.77, 0.81], [0.85, 1.03]];
 
 interface Grid {
   /** Height from 0 to 1, the raw value, the tone index and the GPU behind each cell, at [r * S + c]. */
@@ -317,7 +319,7 @@ export class TrainTerrain extends AxCanvas {
         d.moved = true;
         this.dragged = true;
         this.yaw = Math.max(-1.2, Math.min(1.2, d.yaw + (e.clientX - d.x) * 0.006));
-        this.pitch = Math.max(0.06, Math.min(1.55, d.pitch + (e.clientY - d.y) * 0.005));
+        this.pitch = Math.max(0, Math.min(1.55, d.pitch + (e.clientY - d.y) * 0.005));
         this.invalidate();
         return;
       }
@@ -402,7 +404,7 @@ export class TrainTerrain extends AxCanvas {
     const band = new Uint8Array(R);
     if (G.parts)
       for (let r = 0; r < R; r++)
-        for (let c = 0; c <= up; c++) if (G.parts[0][r * C + c] > 0.02 || G.parts[2][r * C + c] > 0.02) band[r] = 1;
+        for (let c = 0; c <= up; c++) if (G.parts[0][r * C + c] > 0.08 || G.parts[2][r * C + c] > 0.08) band[r] = 1;
     const found = cells(G.z, G.tone, terrain.height === "blame" ? 20 : 0, up, PLANE);
     this.geo = { key, floor, rows, cut, cells: found, band };
     return this.geo;
@@ -665,7 +667,7 @@ export class TrainTerrain extends AxCanvas {
     }
 
     // everything from the right wall to the front rim, again redrawn only when the camera, column or highlight changes
-    this.layer("terrain", `${cam}|${this.sel}|${hov?.r}`, () => {
+    this.layer("terrain", cam, () => {
       g = this.g;
       // the right wall stands behind the terrain from every preset camera, so it is drawn first. Its lower part shows
       // the terrain from the side at the replay step over a grid every pod and every eighth unit, with the profile
@@ -675,9 +677,9 @@ export class TrainTerrain extends AxCanvas {
       g.fill();
       g.strokeStyle = alpha(th.text, 0.25);
       g.stroke();
-      for (let z = 0.125; z < 1; z += 0.125) line3([1, 0, z], [1, 1, z], alpha(th.text, z % 0.25 ? 0.04 : 0.1));
-      line3([1, 0, PLANE], [1, 1, PLANE], alpha(th.accent, 0.5), [3, 3]);
-      for (let r = 0; r <= R; r += 4) line3([1, ys(r - 0.5), 0], [1, ys(r - 0.5), r % 16 ? 1 : WALL], alpha(th.text, r % 16 ? 0.04 : 0.1));
+      for (let q = 1; q < 4; q++) line3([1, 0, (q / 4) * SEC], [1, 1, (q / 4) * SEC], alpha(th.text, q === 2 ? 0.1 : 0.05));
+      line3([1, 0, PLANE * SEC], [1, 1, PLANE * SEC], alpha(th.accent, 0.5), [3, 3]);
+      for (let r = 0; r <= R; r += 16) line3([1, ys(r - 0.5), 0], [1, ys(r - 0.5), WALL], alpha(th.text, 0.1));
       {
         // the profile averages each rack with its neighbours, and its fill fades toward the floor, so the section
         // reads as one envelope over the fleet instead of a row of spikes
@@ -689,7 +691,7 @@ export class TrainTerrain extends AxCanvas {
             const k = 3 - Math.abs(j);
             (s += G.z[rr * C + up] * k), (w += k);
           }
-          return Math.max(G.z[r * C + up] * 0.85, s / w);
+          return SEC * Math.max(G.z[r * C + up] * 0.85, s / w);
         });
         const fillP = new Path2D(), prof = new Path2D();
         fillP.moveTo(...P(1, ys(0), 0));
@@ -700,7 +702,7 @@ export class TrainTerrain extends AxCanvas {
         });
         fillP.lineTo(...P(1, ys(R - 1), 0));
         fillP.closePath();
-        const [ga, gb] = [P(1, 0.5, 1), P(1, 0.5, 0)];
+        const [ga, gb] = [P(1, 0.5, SEC), P(1, 0.5, 0)];
         const grad = g.createLinearGradient(ga[0], ga[1], gb[0], gb[1]);
         grad.addColorStop(0, alpha(th.accent, 0.3));
         grad.addColorStop(1, alpha(th.accent, 0));
@@ -710,11 +712,11 @@ export class TrainTerrain extends AxCanvas {
         const top = Array.from({ length: R }, (_, r) => r).sort((a, b) => G.z[b * C + up] - G.z[a * C + up]).slice(0, 3);
         for (const r of top) {
           const zz = G.z[r * C + up];
-          if (zz > 0.25) line3([xs(up), ys(r), zz], [1, ys(r), zz], alpha(th.accent, 0.6), [1, 3]);
+          if (zz > 0.25) line3([xs(up), ys(r), zz], [1, ys(r), zz * SEC], alpha(th.accent, 0.6), [1, 3]);
         }
         G.zl.forEach((s, i) => {
           if (!s) return;
-          const [lx, ly] = P(1, 0, i / 2);
+          const [lx, ly] = P(1, 0, (i / 2) * SEC);
           this.label(s, lx + 6, ly, alpha(th.text, 0.5), 6.5, "left");
         });
       }
@@ -726,41 +728,54 @@ export class TrainTerrain extends AxCanvas {
         if (this.lane?.at !== up) this.lane = { at: up, l: lanes(up) };
         const L = this.lane.l, hw = (1 - 2 * MY) / R / 2;
         const span = (q: number, v: number) => LANE[q][0] + (LANE[q][1] - LANE[q][0]) * Math.max(0, Math.min(1, v));
-        const cell = (r: number, z0: number, z1: number, ink: string | CanvasGradient, inset = 0) => {
+        // cells add to a path per ink, so a lane fills in a few calls instead of one per rack
+        const cell = (p: Path2D, r: number, z0: number, z1: number, inset = 0) => {
           const y0 = ys(r) - hw + inset * hw, y1 = ys(r) + hw - inset * hw;
-          quad([[1, y0, z0], [1, y1, z0], [1, y1, z1], [1, y0, z1]]);
-          g.fillStyle = ink;
-          g.fill();
+          p.moveTo(A0 + Ax + Ay * y0, B0 + Bx + By * y0 + Bz * z0);
+          p.lineTo(A0 + Ax + Ay * y1, B0 + Bx + By * y1 + Bz * z0);
+          p.lineTo(A0 + Ax + Ay * y1, B0 + Bx + By * y1 + Bz * z1);
+          p.lineTo(A0 + Ax + Ay * y0, B0 + Bx + By * y0 + Bz * z1);
+          p.closePath();
         };
+        // the lane names stack in a column off the wall's far edge, top lane first, since the lanes stand too close
+        // together for a label beside each
+        const names: [string, Float32Array, (v: number) => string, string][] = [];
         const lane = (q: number, series: [string, Float32Array, (v: number) => string, string][]) => {
           line3([1, MY, LANE[q][0]], [1, 1 - MY, LANE[q][0]], alpha(th.text, 0.18));
-          if (Math.abs(this.yaw) < 0.25) return;
-          const [lx, ly] = P(1, 1, (LANE[q][0] + LANE[q][1]) / 2);
-          series.forEach(([name, vals, fmt, ink], n) => {
-            let best = 0;
-            for (let r = 1; r < R; r++) if (vals[r] > vals[best]) best = r;
-            const y = ly + (n - (series.length - 1) / 2) * 20;
-            this.label(name, lx + 6, y - 4, alpha(ink, 0.9), 6.5, "left");
-            this.label(`R${best} ${fmt(vals[best])}`, lx + 6, y + 5, alpha(th.text, 0.45), 6, "left");
-          });
+          names.unshift(...series);
         };
         for (const [z0, z1] of LANE) {
           quad([[1, MY, z0], [1, 1 - MY, z0], [1, 1 - MY, z1], [1, MY, z1]]);
           g.fillStyle = alpha(th.void, 0.35);
           g.fill();
         }
-        for (let r = 0; r < R; r++) cell(r, ...LANE[0], alpha(th.s4, 0.03 + 0.5 * Math.max(0, Math.min(1, (L.temp[r] - 58) / 24)) ** 1.5));
         {
+          const heat = Array.from({ length: 8 }, () => new Path2D());
+          for (let r = 0; r < R; r++) cell(heat[Math.min(7, Math.floor(8 * Math.max(0, Math.min(1, (L.temp[r] - 58) / 24)) ** 1.5))], r, ...LANE[0]);
+          heat.forEach((p, q) => {
+            g.fillStyle = alpha(th.s4, 0.03 + (0.5 * q) / 7);
+            g.fill(p);
+          });
           const [a, b] = [P(1, 0.5, LANE[0][1]), P(1, 0.5, LANE[0][0])];
           const grad = g.createLinearGradient(a[0], a[1], b[0], b[1]);
           grad.addColorStop(0, alpha(th.s1, 0.95));
           grad.addColorStop(1, alpha(th.s1, 0.05));
-          for (let r = 0; r < R; r++) cell(r, LANE[0][0], span(0, (L.power[r] - 540) / 200), grad, 0.35);
+          const bars = new Path2D();
+          for (let r = 0; r < R; r++) cell(bars, r, LANE[0][0], span(0, (L.power[r] - 540) / 200), 0.35);
+          g.fillStyle = grad;
+          g.fill(bars);
         }
         lane(0, [["POWER", L.power, (v) => `${v.toFixed(0)} W`, th.s1], ["TEMP", L.temp, (v) => `${v.toFixed(0)}°C`, th.s4]]);
-        for (let r = 0; r < R; r++) {
-          const lit = Math.round(L.slow[r] / 8), z0 = LANE[1][0], dz = (LANE[1][1] - z0) / 4;
-          for (let q = 0; q < 4; q++) cell(r, z0 + q * dz, z0 + q * dz + dz * 0.7, q < lit ? alpha(th.text, 0.85) : alpha(th.text, 0.07), 0.2);
+        {
+          const on = new Path2D(), off = new Path2D(), z0 = LANE[1][0], dz = (LANE[1][1] - z0) / 4;
+          for (let r = 0; r < R; r++) {
+            const lit = Math.round(L.slow[r] / 8);
+            for (let q = 0; q < 4; q++) cell(q < lit ? on : off, r, z0 + q * dz, z0 + q * dz + dz * 0.7, 0.2);
+          }
+          g.fillStyle = alpha(th.text, 0.07);
+          g.fill(off);
+          g.fillStyle = alpha(th.text, 0.85);
+          g.fill(on);
         }
         lane(1, [["SLOW GPUS", L.slow, (v) => `${v}/32`, th.text]]);
         {
@@ -788,6 +803,16 @@ export class TrainTerrain extends AxCanvas {
           }
         }
         lane(2, [["ALL-RED WAIT", L.wait, (v) => `${v.toFixed(1)} ms`, th.s3], ["BLAME", L.blame, share, th.accent]]);
+        if (Math.abs(this.yaw) >= 0.25) {
+          const [lx, ly] = P(1, 1, WALL);
+          names.forEach(([name, vals, fmt, ink], n) => {
+            let best = 0;
+            for (let r = 1; r < R; r++) if (vals[r] > vals[best]) best = r;
+            const y = ly + 16 + n * 21;
+            this.label(name, lx + 6, y - 4, alpha(ink, 0.9), 6.5, "left");
+            this.label(`R${best} ${fmt(vals[best])}`, lx + 6, y + 5, alpha(th.text, 0.45), 6, "left");
+          });
+        }
       }
       // the terrain, back row first. Each ridge is filled part way so the ridges behind show through, its cause bands
       // stack inside it, and the high stretches glow.
@@ -851,26 +876,22 @@ export class TrainTerrain extends AxCanvas {
           g.strokeStyle = t < 0 ? alpha(th.text, 0.05) : alpha(tones[t], lv === 1 ? 0.13 : [0, 0, 0.55, 0.8, 1][lv]);
           g.stroke(p);
         }
-        if (lit(r)) {
-          const p = new Path2D();
-          for (let c = 0; c <= up; c++) c ? p.lineTo(this.pts[(r * C + c) * 2], this.pts[(r * C + c) * 2 + 1]) : p.moveTo(this.pts[r * C * 2], this.pts[r * C * 2 + 1]);
-          g.lineWidth = 1.6;
-          g.strokeStyle = th.accent;
-          g.stroke(p);
-        }
-        // the contours on the strip between this row and the next one forward, lifted to their height
-        geo.rows[r].forEach((ss, li) => {
-          if (!ss.length) return;
-          const z = li ? 0.75 : 0.33;
-          g.strokeStyle = alpha(th.text, 0.25 + li * 0.4);
-          g.beginPath();
+      }
+      // the contours lifted to their height, in a stroke per level for the whole terrain
+      [0, 1].forEach((li) => {
+        const z = li ? 0.75 : 0.33;
+        g.strokeStyle = alpha(th.text, 0.25 + li * 0.4);
+        g.lineWidth = 1;
+        g.beginPath();
+        for (const row of geo.rows) {
+          const ss = row[li];
           for (let q = 0; q < ss.length; q += 4) {
             g.moveTo(A0 + Ax * xs(ss[q + 1]) + Ay * ys(ss[q]), B0 + Bx * xs(ss[q + 1]) + By * ys(ss[q]) + Bz * z);
             g.lineTo(A0 + Ax * xs(ss[q + 3]) + Ay * ys(ss[q + 2]), B0 + Bx * xs(ss[q + 3]) + By * ys(ss[q + 2]) + Bz * z);
           }
-          g.stroke();
-        });
-      }
+        }
+        g.stroke();
+      });
       this.blend(() => {
         for (const [t, p] of hot) {
           g.lineWidth = 7;
@@ -989,6 +1010,15 @@ export class TrainTerrain extends AxCanvas {
     });
     g = this.g;
 
+    // the pinned and hovered racks, over the cached terrain so a hover never repaints it
+    for (const r of new Set([this.sel, hov?.r])) {
+      if (r == null) continue;
+      const p = new Path2D();
+      for (let c = 0; c <= up; c++) c ? p.lineTo(this.pts[(r * C + c) * 2], this.pts[(r * C + c) * 2 + 1]) : p.moveTo(this.pts[r * C * 2], this.pts[r * C * 2 + 1]);
+      g.lineWidth = 1.6;
+      g.strokeStyle = th.accent;
+      g.stroke(p);
+    }
     const [wx, wy] = P(1, 1, WALL);
     if (Math.abs(this.yaw) >= 0.25) this.label(`S${run.cursor}`, wx + 6, wy, th.accent, 7);
 
