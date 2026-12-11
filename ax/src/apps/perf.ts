@@ -735,6 +735,134 @@ export class TraceOverview extends AxCanvas {
   }
 }
 
+/* trace clock ------------------------------------------------------------------------------------------------ */
+
+const CLOCK_CLS = ["data", "fwd", "bwd", "ar", "opt", "barrier"];
+
+/**
+ * The trace as a clock: one ring per rank on a tilted disc, rank 0 innermost, with the trace's span once around. Each
+ * rank's phases are arcs in their phase inks, and its waits on a barrier in the alert ink, so a rank out of step shows
+ * as arcs turned against the others. The window shown in the trace view is a lit sector across all the rings. A drag
+ * turns the disc and tilts it.
+ */
+export class TraceClock extends AxCanvas {
+  private yaw = -Math.PI / 2;
+  private tilt = 0.48;
+  private arcs: { r: number; cls: number; a0: number; a1: number }[] = [];
+
+  protected setup() {
+    let d: { x: number; y: number; yaw: number; tilt: number } | null = null;
+    this.cv.addEventListener("pointerdown", (e) => {
+      d = { x: e.clientX, y: e.clientY, yaw: this.yaw, tilt: this.tilt };
+      this.cv.setPointerCapture(e.pointerId);
+    });
+    this.cv.addEventListener("pointermove", (e) => {
+      if (!d) return;
+      this.yaw = d.yaw - (e.clientX - d.x) * 0.01;
+      this.tilt = Math.max(0.25, Math.min(1, d.tilt - (e.clientY - d.y) * 0.004));
+      this.invalidate();
+    });
+    this.cv.addEventListener("pointerup", () => (d = null));
+    this.cv.style.cursor = "grab";
+  }
+
+  protected layout() {
+    const t = perf.t;
+    if (!t || this.arcs.length) return;
+    const [lo, hi] = perf.span, A = (x: number) => ((x - lo) / (hi - lo)) * Math.PI * 2;
+    t.ranks.forEach((rk, r) => {
+      for (const s of rk.threads[0].slices) {
+        if (s[2] !== 0 && !(s[2] === 1 && s[5])) continue;
+        const c = CLOCK_CLS.indexOf(classOf(t.names[s[3]]));
+        if (c >= 0) this.arcs.push({ r, cls: c, a0: A(s[0]), a1: A(s[0] + s[1]) });
+      }
+      for (const th of rk.threads.slice(1))
+        for (const s of th.slices) if (t.names[s[3]].startsWith("gloo:barrier")) this.arcs.push({ r, cls: 5, a0: A(s[0]), a1: A(s[0] + s[1]) });
+    });
+  }
+
+  protected draw(th: Theme) {
+    const t = perf.t;
+    if (!t) return;
+    const g = this.g, n = t.ranks.length;
+    const cx = this.w / 2, cy = this.h / 2 + 4;
+    const R = Math.min(this.w / 2 - 34, (this.h / 2 - 22) / this.tilt);
+    if (R < 20) return;
+    const sq = this.tilt, wall = 8 * Math.sqrt(1 - sq * sq);
+    const P = (a: number, r: number, z = 0): [number, number] => [cx + Math.cos(a + this.yaw) * r, cy + Math.sin(a + this.yaw) * r * sq + z];
+    const radius = (r: number) => R * (0.42 + (0.55 * r) / Math.max(1, n - 1));
+    const bw = (R * 0.3) / n;
+    const band = (r0: number, r1: number, a0: number, a1: number, z = 0) => {
+      const steps = Math.max(2, Math.ceil(((a1 - a0) / (Math.PI * 2)) * 96));
+      g.beginPath();
+      for (let k = 0; k <= steps; k++) g.lineTo(...P(a0 + ((a1 - a0) * k) / steps, r1, z));
+      for (let k = steps; k >= 0; k--) g.lineTo(...P(a0 + ((a1 - a0) * k) / steps, r0, z));
+      g.closePath();
+    };
+    const tones = [th.s4, th.s1, th.accent, th.s2, th.s3, th.alert];
+    // the disc's edge, its side wall and the time scale around it
+    for (const [z, a] of [[wall, 0.1], [0, 0.22]] as const) {
+      g.strokeStyle = alpha(th.text, a);
+      g.lineWidth = 1;
+      g.beginPath();
+      for (let k = 0; k <= 96; k++) g.lineTo(...P((k / 96) * Math.PI * 2, R + 6, z));
+      g.stroke();
+    }
+    const [lo, hi] = perf.span, span = hi - lo;
+    const step = [5, 10, 20, 50, 100, 200, 500].map((v) => v * 1000).find((v) => span / v <= 16) ?? span / 8;
+    g.strokeStyle = alpha(th.text, 0.4);
+    g.beginPath();
+    for (let x = 0; x < span; x += step / 5) {
+      const a = (x / span) * Math.PI * 2, major = Math.abs(x / step - Math.round(x / step)) < 1e-6;
+      g.moveTo(...P(a, R + 6));
+      g.lineTo(...P(a, R + (major ? 11 : 8.5)));
+    }
+    g.stroke();
+    for (let x = 0; x < span; x += step) {
+      const a = (x / span) * Math.PI * 2, [lx, ly] = P(a, R + 18);
+      this.label(x ? fmtTime(x) : "0", lx, ly, alpha(th.text, 0.45), 7, "center");
+    }
+    // each ring's track and side wall, then its phases
+    for (let r = 0; r < n; r++) {
+      const rr = radius(r);
+      g.fillStyle = alpha(th.text, 0.04);
+      band(rr - bw / 2, rr + bw / 2, 0, Math.PI * 2, wall);
+      g.fill();
+      g.strokeStyle = alpha(th.text, 0.16);
+      band(rr - bw / 2, rr + bw / 2, 0, Math.PI * 2);
+      g.stroke();
+    }
+    // forward and backward fill most of a step, so they stay quiet and the phases that gate a step stand out
+    const strength = [0.75, 0.22, 0.3, 0.8, 0.7, 0.7];
+    for (const a of this.arcs) {
+      const rr = radius(a.r);
+      g.fillStyle = alpha(tones[a.cls], strength[a.cls]);
+      band(rr - bw / 2 + 1, rr + bw / 2 - 1, a.a0, Math.max(a.a1, a.a0 + 0.004));
+      g.fill();
+    }
+    // the trace view's window, lit across every ring
+    const v0 = ((perf.view[0] - lo) / span) * Math.PI * 2, v1 = ((perf.view[1] - lo) / span) * Math.PI * 2;
+    if (v1 - v0 < Math.PI * 2 - 1e-3) {
+      this.blend(() => {
+        g.fillStyle = alpha(th.text, 0.1);
+        band(radius(0) - bw / 2, radius(n - 1) + bw / 2, v0, v1);
+        g.fill();
+      });
+      g.strokeStyle = th.accent;
+      g.beginPath();
+      for (const a of [v0, v1]) {
+        g.moveTo(...P(a, radius(0) - bw / 2));
+        g.lineTo(...P(a, R + 6));
+      }
+      g.stroke();
+    }
+    for (let r = 0; r < n; r++) {
+      const [lx, ly] = P(Math.PI / 2 - this.yaw, radius(r));
+      this.label(`R${r}`, lx, ly, alpha(th.text, 0.8), 7, "center", 1, true);
+    }
+  }
+}
+
 /* roofline --------------------------------------------------------------------------------------------------- */
 
 interface Pt { name: string; shape: string; ai: number; gf: number; n: number; mean: number; flops: number; bytes: number; ids: string[] }
@@ -1055,7 +1183,7 @@ export async function loadPerf() {
 }
 
 export function definePerf() {
-  for (const [n, c] of [["pf-trace", TraceView], ["pf-overview", TraceOverview], ["pf-roof", Roofline]] as [string, CustomElementConstructor][])
+  for (const [n, c] of [["pf-trace", TraceView], ["pf-overview", TraceOverview], ["pf-roof", Roofline], ["pf-clock", TraceClock]] as [string, CustomElementConstructor][])
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
@@ -1072,9 +1200,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
           <ax-table id="pf-ops" class="fill"></ax-table>
         </ax-panel>
         <ax-panel code="P3" id="pf-side" stacked></ax-panel>
-        <ax-panel code="P4" title="Roofline" sub="Measured" foldable>
-          <pf-roof class="fill"></pf-roof>
-        </ax-panel>
+        <ax-panel code="P4" id="pf-p4" foldable></ax-panel>
       </ax-split>
     </ax-split>`;
   const detailEl = el("div", "pf-detail");
@@ -1082,6 +1208,15 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   const sideTabs = panelTabs(stage.querySelector<HTMLElement>("#pf-side")!, [
     { key: "insights", label: "Insights", node: document.createElement("ax-issues"), count: true },
     { key: "slice", label: "Slice", node: detailEl },
+  ]);
+  const [roofEl, clockEl] = ["pf-roof", "pf-clock"].map((n) => {
+    const e = document.createElement(n);
+    e.className = "fill";
+    return e;
+  });
+  panelTabs(stage.querySelector<HTMLElement>("#pf-p4")!, [
+    { key: "roof", label: "Roofline", node: roofEl },
+    { key: "clock", label: "Clock", node: clockEl },
   ]);
   const span = perf.span[1] - perf.span[0];
   ctx.innerHTML = "";
@@ -1095,7 +1230,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   const over = stage.querySelector("pf-overview") as TraceOverview;
   const roof = stage.querySelector("pf-roof") as Roofline;
   over.onView = (v) => view.setView(v);
-  view.addEventListener("view", () => over.invalidate());
+  view.addEventListener("view", () => (over.invalidate(), (clockEl as AxCanvas).invalidate()));
   roof.pts = roofPoints();
 
   const table = stage.querySelector("#pf-ops") as AxTable;
