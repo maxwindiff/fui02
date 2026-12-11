@@ -1,6 +1,7 @@
 import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
+import { FleetRaster, FleetDisc, FleetRidges, FleetCube, FleetMap, FleetScatter } from "./fleet";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -1300,9 +1301,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       </ax-panel>
       <ax-split id="tr-bottom" dir="row" sizes="38,34,28">
         <div class="col">
-          <ax-panel code="T2" title="Rank" sub="Timing" foldable class="fill">
-            <tr-ranks class="fill"></tr-ranks>
-          </ax-panel>
+          <ax-panel code="T2" title="Rank" id="tr-t2" foldable class="fill"></ax-panel>
           <ax-panel code="T3" title="Phase" sub="Split" foldable style="flex:0 0 38%">
             <tr-phases class="fill"></tr-phases>
           </ax-panel>
@@ -1340,6 +1339,14 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   );
   stage.querySelector("#tr-transport")!.append(tr.root);
 
+  panelTabs(stage.querySelector<HTMLElement>("#tr-t2")!, [
+    ["ranks", "Ranks", "tr-ranks"], ["raster", "Raster", "fl-raster"], ["disc", "Disc", "fl-disc"], ["ridges", "Ridges", "fl-ridges"],
+    ["cube", "Cube", "fl-cube"], ["map", "Map", "fl-map"], ["scatter", "Scatter", "fl-scatter"],
+  ].map(([key, label, tag]) => {
+    const node = document.createElement(tag);
+    node.className = "fill";
+    return { key, label, node };
+  }));
   const kpis = stage.querySelector("#tr-kpis")!;
   const stat = (label: string, tip: string, tone?: string) => {
     const s = document.createElement("ax-stat") as AxStat;
@@ -1444,7 +1451,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       lastScan = bucket;
       analyzer.submit(trainJobs());
     }
-    for (const n of stage.querySelectorAll("tr-loss, tr-ranks, tr-phases, tr-layers, tr-tower, tr-heads")) (n as AxCanvas).invalidate();
+    for (const n of stage.querySelectorAll("tr-loss, tr-ranks, tr-phases, tr-layers, tr-tower, tr-heads, #tr-t2 .fill:not([hidden])")) (n as AxCanvas).invalidate();
   };
 
   hub.anchor((id) => {
@@ -1559,7 +1566,7 @@ export async function loadTrain() {
 
 export function defineTrain() {
   const defs: [string, CustomElementConstructor][] = [
-    ["tr-loss", TrainLoss], ["tr-ranks", RankHeat], ["tr-phases", PhaseBars], ["tr-layers", LayerHeat], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
+    ["tr-loss", TrainLoss], ["tr-ranks", RankHeat], ["fl-raster", FleetRaster], ["fl-disc", FleetDisc], ["fl-ridges", FleetRidges], ["fl-cube", FleetCube], ["fl-map", FleetMap], ["fl-scatter", FleetScatter], ["tr-phases", PhaseBars], ["tr-layers", LayerHeat], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
   ];
   for (const [n, c] of defs) if (!customElements.get(n)) customElements.define(n, c);
 }
