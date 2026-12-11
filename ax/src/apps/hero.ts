@@ -40,16 +40,20 @@ const MX = 0.035, MY = 0.06;
 const PLANE = 0.56, PIN = 1.45, DZ = 0.8;
 /** The height of the right wall: the section up to 1, then four lanes of per-rack values. */
 /** The corner radius of the floor and the height of the border wall around it, in the box's units. */
-const ROUND = 0.06, RIM = 0.26;
+const ROUND = 0.06, RIM = 0.39;
+/** How far outside the border wall the floor ring and the ring floating above the wall stand, in the box's units. */
+const RING = 0.1, HALO = 0.035;
+/** Where the open finding's emblem stands in front of the border wall, as depth and height. */
+const EMBLEM: [number, number] = [-0.17, RIM * 0.55];
 /** The bands on the border wall's front, floor to top: slow GPUs, step time, critical-path cause, events. */
-const LANE: [number, number][] = [[0.015, 0.11], [0.125, 0.175], [0.188, 0.2], [0.213, 0.25]];
+const LANE: [number, number][] = [[0.022, 0.165], [0.188, 0.262], [0.282, 0.3], [0.32, 0.375]];
 /**
  * The bands on the border wall's sides, floor to top. The right side holds the side section, slow GPUs and blame;
  * the left holds power over temperature and all-reduce wait.
  */
 const SIDE: Record<0 | 1, [number, number][]> = {
-  1: [[0.015, 0.13], [0.145, 0.165], [0.18, 0.25]],
-  0: [[0.015, 0.13], [0.145, 0.25]],
+  1: [[0.022, 0.195], [0.218, 0.248], [0.27, 0.375]],
+  0: [[0.022, 0.195], [0.218, 0.375]],
 };
 
 interface Grid {
@@ -311,6 +315,8 @@ export class TrainTerrain extends AxCanvas {
   private series: { slow: Float32Array; step: Float32Array; cause: Uint8Array; worst: Float32Array } | null = null;
   private span: { of: ArrayLike<number>; lo: number; hi: number } | null = null;
   private gsm: { of: ArrayLike<number>; v: Float32Array } | null = null;
+  /** The step of the open finding's emblem, so that a leader to that step ends on the emblem. */
+  private emblem: number | null = null;
   private cache: { key: string; grid: Grid } | null = null;
   private below: { key: string; u: Under | null } | null = null;
   private floor = { cv: document.createElement("canvas"), key: "" };
@@ -480,7 +486,10 @@ export class TrainTerrain extends AxCanvas {
       return within(this, p) ? p : null;
     };
     const steps = run.d.meta.steps, X = (s: number) => this.colX(Math.min(1, s / (steps - 1)));
-    if (id.startsWith("step:")) return at(X(Number(id.slice(5))), 0, RIM);
+    if (id.startsWith("step:")) {
+      const s = Number(id.slice(5));
+      return s === this.emblem ? at(X(s), ...EMBLEM) : at(X(s), 0, RIM);
+    }
     if (id.startsWith("eval:")) {
       const s = Number(id.slice(5)), e = run.d.events.find((x) => x.kind === "eval" && x.step === s);
       return e ? at(X(s), 1, this.lossZ(e.val!)) : null;
@@ -612,7 +621,7 @@ export class TrainTerrain extends AxCanvas {
       return [X * cy0 - Y * sy0, -((X * sy0 + Y * cy0) * sp + Z * cp)];
     };
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const x of [0, 1]) for (const y of [0, 1]) for (const z of [U ? -DZ : 0, TOP]) {
+    for (const x of [0, 1]) for (const y of [-0.12, 1]) for (const z of [U ? -DZ : 0, TOP]) {
       const [a, b] = raw(x, y, z);
       (x0 = Math.min(x0, a)), (x1 = Math.max(x1, a)), (y0 = Math.min(y0, b)), (y1 = Math.max(y1, b));
     }
@@ -629,7 +638,7 @@ export class TrainTerrain extends AxCanvas {
       return [ox + a * k, oy + b * k];
     });
     const xs = (c: number) => this.colX((c + 0.5) / C), ys = (r: number) => this.rowY(r);
-    const tones = TONES.map((t) => th[t] as string);
+    const tones = TONES.map((t) => th[t] as string), wall = th.s2 as string;
     const steps = d.meta.steps, SX = (s: number) => this.colX(s / (steps - 1));
     const quad = (pts: [number, number, number][]) => {
       g.beginPath();
@@ -648,9 +657,15 @@ export class TrainTerrain extends AxCanvas {
 
     // the floor's rounded outline, counterclockwise from the front left, as fractions of the floor; the corners
     // are round in the box's units, so they stretch across the floor's fractions
-    const rx = ROUND / BX, ry = ROUND / BY, rim: [number, number][] = [];
-    for (const [cx, cy, a0] of [[1 - rx, ry, -Math.PI / 2], [1 - rx, 1 - ry, 0], [rx, 1 - ry, Math.PI / 2], [rx, ry, Math.PI]])
-      for (let q = 0; q <= 6; q++) rim.push([cx + rx * Math.cos(a0 + (q / 12) * Math.PI), cy + ry * Math.sin(a0 + (q / 12) * Math.PI)]);
+    // An outline `d` further out keeps the corners' centres, so its segments face the same ways as the floor's.
+    const rx = ROUND / BX, ry = ROUND / BY;
+    const outline = (d: number) => {
+      const ex = (ROUND + d) / BX, ey = (ROUND + d) / BY, o: [number, number][] = [];
+      for (const [cx, cy, a0] of [[1 - rx, ry, -Math.PI / 2], [1 - rx, 1 - ry, 0], [rx, 1 - ry, Math.PI / 2], [rx, ry, Math.PI]])
+        for (let q = 0; q <= 6; q++) o.push([cx + ex * Math.cos(a0 + (q / 12) * Math.PI), cy + ey * Math.sin(a0 + (q / 12) * Math.PI)]);
+      return o;
+    };
+    const rim = outline(0), halo = outline(HALO), ring = outline(RING), ring2 = outline(RING * 0.6);
     // a band of the rim between two outline points faces away from the camera when its outward normal points the
     // way the camera looks; those bands draw before the terrain and the rest after it
     const far = (i: number) => {
@@ -658,28 +673,56 @@ export class TrainTerrain extends AxCanvas {
       const tx = (bx - ax) * BX, ty = (by - ay) * BY;
       return ty * sy0 - tx * cy0 > 0;
     };
+    // a path along the segments of outline `o` at height z on one side, far or near
+    const edge = (o: [number, number][], z: number, side: boolean) => {
+      const p = new Path2D();
+      for (let i = 0; i < o.length; i++) {
+        if (far(i) !== side) continue;
+        p.moveTo(...P(...o[i], z));
+        p.lineTo(...P(...o[(i + 1) % o.length], z));
+      }
+      return p;
+    };
+    // The border wall is glass: tinted in the wall's ink near its foot and its top, clear between them, with glowing
+    // lips along both edges.
     const band = (side: boolean, a: number) => {
-      g.beginPath();
-      for (let i = 0; i < rim.length; i++) {
-        if (far(i) !== side) continue;
-        const [ax, ay] = rim[i], [bx, by] = rim[(i + 1) % rim.length];
-        g.moveTo(...P(ax, ay, 0));
-        g.lineTo(...P(bx, by, 0));
-        g.lineTo(...P(bx, by, RIM));
-        g.lineTo(...P(ax, ay, RIM));
-        g.closePath();
+      for (const [f0, f1, k] of [[0, 0.05, 1], [0.05, 0.14, 0.45], [0.14, 0.26, 0.15], [0.8, 0.9, 0.3], [0.9, 1, 0.75]]) {
+        g.beginPath();
+        for (let i = 0; i < rim.length; i++) {
+          if (far(i) !== side) continue;
+          const [ax, ay] = rim[i], [bx, by] = rim[(i + 1) % rim.length];
+          g.moveTo(...P(ax, ay, f0 * RIM));
+          g.lineTo(...P(bx, by, f0 * RIM));
+          g.lineTo(...P(bx, by, f1 * RIM));
+          g.lineTo(...P(ax, ay, f1 * RIM));
+          g.closePath();
+        }
+        g.fillStyle = alpha(wall, a * k);
+        g.fill();
       }
-      g.fillStyle = alpha(th.text, a);
-      g.fill();
-      g.beginPath();
-      for (let i = 0; i < rim.length; i++) {
-        if (far(i) !== side) continue;
-        const [ax, ay] = rim[i], [bx, by] = rim[(i + 1) % rim.length];
-        g.moveTo(...P(ax, ay, RIM));
-        g.lineTo(...P(bx, by, RIM));
-      }
-      g.strokeStyle = alpha(th.text, 0.3);
+      const lips = edge(rim, RIM, side);
+      lips.addPath(edge(rim, 0, side));
+      this.glow(lips, wall, 1, side ? 0.4 : 0.95);
+    };
+    // Outside the wall, a ring on the floor carries the step ruler, and a broken ring floats above the wall's top.
+    const rings = (side: boolean) => {
+      const k = side ? 0.45 : 1;
+      this.glow(edge(ring, 0, side), wall, 1, 0.55 * k);
       g.lineWidth = 1;
+      g.strokeStyle = alpha(wall, 0.18 * k);
+      g.stroke(edge(ring2, 0, side));
+      g.setLineDash([28, 4, 3, 4]);
+      g.strokeStyle = alpha(wall, 0.4 * k);
+      g.stroke(edge(halo, RIM + 0.1, side));
+      g.setLineDash([]);
+      if (side) return;
+      const ry0 = -RING / BY;
+      g.beginPath();
+      for (let st = 0; st < steps; st += 100) {
+        g.moveTo(...P(SX(st), ry0, 0));
+        g.lineTo(...P(SX(st), ry0 - (st % 500 ? 0.012 : 0.03), 0));
+      }
+      g.strokeStyle = alpha(wall, 0.6);
       g.stroke();
     };
 
@@ -724,7 +767,7 @@ export class TrainTerrain extends AxCanvas {
         g.fill(p);
       };
       quad([[x, MY, B[0][0]], [x, 1 - MY, B[0][0]], [x, 1 - MY, RIM - 0.008], [x, MY, RIM - 0.008]]);
-      g.fillStyle = alpha(th.void, away ? 0.3 : 0.6);
+      g.fillStyle = alpha(th.void, away ? 0.12 : 0.3);
       g.fill();
       for (const [z0] of B.slice(1)) line3([x, MY, z0 - 0.007], [x, 1 - MY, z0 - 0.007], alpha(th.text, 0.14));
       type Tag = [number, string, string, Float32Array, (v: number) => string];
@@ -905,7 +948,8 @@ export class TrainTerrain extends AxCanvas {
             }
           }
       }
-      band(true, 0.04);
+      band(true, 0.12);
+      rings(true);
 
     });
     g = this.g;
@@ -1094,7 +1138,8 @@ export class TrainTerrain extends AxCanvas {
         line3([xc, 0, 0], [xc, 1, 0], alpha(th.accent, 0.45), [2, 3]);
       }
 
-      band(false, 0.05);
+      rings(false);
+      band(false, 0.22);
 
       for (const x of [0, 1] as const) if (!farSide(x)) rackSide(x);
 
@@ -1115,7 +1160,7 @@ export class TrainTerrain extends AxCanvas {
           p.closePath();
         };
         quad([[MX, 0, LANE[0][0]], [1 - MX, 0, LANE[0][0]], [1 - MX, 0, RIM - 0.008], [MX, 0, RIM - 0.008]]);
-        g.fillStyle = alpha(th.void, 0.55);
+        g.fillStyle = alpha(th.void, 0.3);
         g.fill();
         for (const [z0] of LANE.slice(1)) line3([MX, 0, z0 - 0.006], [1 - MX, 0, z0 - 0.006], alpha(th.text, 0.12));
         let sm = 1, lo = Infinity, hi = -Infinity;
@@ -1125,10 +1170,23 @@ export class TrainTerrain extends AxCanvas {
           const grad = g.createLinearGradient(a[0], a[1], b[0], b[1]);
           grad.addColorStop(0, alpha(th.text, 0.9));
           grad.addColorStop(1, alpha(th.text, 0.08));
-          const bars = new Path2D();
-          for (let c = 0; c <= up; c++) cell(bars, c, LANE[0][0], span(0, Math.sqrt(F.slow[c] / sm)), 0.3);
+          // slow GPUs in modules of 25 samples with a gap between them, each framed by ticks at its corners
+          const bars = new Path2D(), ticks = new Path2D(), M = 25, tz = 0.012;
+          for (let c = 0; c <= up; c++) if (c % M !== M - 1) cell(bars, c, LANE[0][0], span(0, Math.sqrt(F.slow[c] / sm)), 0.3);
           g.fillStyle = grad;
           g.fill(bars);
+          for (let m = 0; m * M <= up; m++) {
+            const xa = xs(m * M) - hw, xb = xs(Math.min(up, m * M + M - 2)) + hw, tx = Math.min(0.006, (xb - xa) / 3);
+            for (const [x, dx] of [[xa, 1], [xb, -1]] as const)
+              for (const [z, dz] of [[LANE[0][0], 1], [LANE[0][1], -1]] as const) {
+                ticks.moveTo(...P(x + dx * tx, 0, z));
+                ticks.lineTo(...P(x, 0, z));
+                ticks.lineTo(...P(x, 0, z + dz * tz));
+              }
+          }
+          g.lineWidth = 1;
+          g.strokeStyle = alpha(wall, 0.7);
+          g.stroke(ticks);
         }
         {
           const area = new Path2D(), ln = new Path2D();
@@ -1152,16 +1210,24 @@ export class TrainTerrain extends AxCanvas {
             g.fill(p);
           });
         }
+        // each evaluation and checkpoint as a small module of its own: evaluations narrow, checkpoints wider and lower
         g.lineWidth = 1;
         for (const kind of ["eval", "ckpt"] as const) {
-          g.strokeStyle = kind === "eval" ? alpha(th.s3, 0.9) : alpha(th.text, 0.6);
-          g.beginPath();
+          const ink = kind === "eval" ? th.s3 : th.text, w = kind === "eval" ? 0.0035 : 0.008;
+          const z1 = kind === "eval" ? LANE[3][1] : (LANE[3][0] + LANE[3][1]) / 2, p = new Path2D();
           for (const e of d.events) {
             if (e.kind !== kind || e.step > run.cursor) continue;
-            g.moveTo(...P(SX(e.step), 0, LANE[3][0]));
-            g.lineTo(...P(SX(e.step), 0, kind === "eval" ? LANE[3][1] : (LANE[3][0] + LANE[3][1]) / 2));
+            const x = SX(e.step);
+            p.moveTo(...P(x - w, 0, LANE[3][0]));
+            p.lineTo(...P(x + w, 0, LANE[3][0]));
+            p.lineTo(...P(x + w, 0, z1));
+            p.lineTo(...P(x - w, 0, z1));
+            p.closePath();
           }
-          g.stroke();
+          g.fillStyle = alpha(ink, 0.25);
+          g.fill(p);
+          g.strokeStyle = alpha(ink, 0.85);
+          g.stroke(p);
         }
 
         // the front's callouts stand beside its corner on the side facing away, where the side carries no tags or pods
@@ -1233,26 +1299,57 @@ export class TrainTerrain extends AxCanvas {
       this.label(`${G.fmt(at)} · S${pc * EVERY}`, bx + 6, by + 6, alpha(th.text, 0.55), 6.5);
     });
 
-    // axes: steps along the front, pods down the left
+    // the floor ring: steps under its ruler, the cause legend after the last step, and pods along the side facing
+    // the camera
+    const ry0 = -RING / BY - 0.03;
     for (let s = 0; s < steps; s += 500) {
-      const [lx, ly] = P(SX(s), 0, 0);
-      if (Math.abs(s - run.cursor) > 150) this.label(String(s), lx, ly + 10, alpha(th.text, 0.45), 7, "center");
+      const [lx, ly] = P(SX(s), ry0, 0);
+      if (Math.abs(s - run.cursor) > 150) this.label(String(s), lx, ly + 8, alpha(th.text, 0.45), 7, "center");
     }
-    const [cx, cy] = P(xs(up), 0, 0);
-    this.label(`S${run.cursor}`, cx, cy + 10, th.accent, 7.5, "center");
-    // pods along whichever side faces the camera, under its foot, outside the floor
+    const [cx, cy] = P(xs(up), ry0, 0);
+    this.label(`S${run.cursor}`, cx, cy + 8, th.accent, 7.5, "center");
     for (let p = 0; p < 8 && Math.abs(this.yaw) >= 0.25; p++) {
-      const near = sy0 < 0 ? 1 : 0, [lx, ly] = P(near, ys(p * 16 + 8), 0);
-      this.label(`P${p}`, lx + (near ? 8 : -8), ly + 8, alpha(th.text, 0.55), 7, near ? "left" : "right");
+      const near = sy0 < 0 ? 1 : 0, [lx, ly] = P(near ? 1 + RING / BX : -RING / BX, ys(p * 16 + 8), 0);
+      this.label(`P${p}`, lx + (near ? 6 : -6), ly + 6, alpha(th.text, 0.55), 7, near ? "left" : "right");
+    }
+    {
+      const [lx, ly] = P(SX(steps - 1), ry0, 0);
+      let x = Math.min(this.w - 8, lx), y = Math.min(this.h - 8 - 22, ly + 20);
+      CAUSE.forEach((s, i) => {
+        g.fillStyle = tones[i];
+        g.fillRect(x - 6, y - 3, 5, 5);
+        this.label(s, x - 9, y, alpha(th.text, 0.5), 6.5, "right");
+        y += 11;
+      });
     }
 
-    const lx0 = this.w - 78;
-    CAUSE.forEach((s, i) => {
-      const y = this.h - 12 - (CAUSE.length - 1 - i) * 11;
-      g.fillStyle = tones[i];
-      g.fillRect(lx0, y - 3, 5, 5);
-      this.label(s, lx0 + 10, y, alpha(th.text, 0.5), 6.5);
-    });
+    // the open finding's emblem, standing out of the front of the border wall at its step
+    const f = hub.inspect;
+    this.emblem = null;
+    if (f) {
+      const id = f.evidence.find((e) => /^(step|eval|gnorm):\d+$/.test(e)), st = id ? Number(id.split(":")[1]) : f.range?.[0];
+      if (st != null) {
+        const ink = f.severity === "alert" ? th.alert : f.severity === "warn" ? th.warn : th.accent;
+        this.emblem = st;
+        const zm = EMBLEM[1], x = SX(Math.min(steps - 1, st)), [ex, ey] = P(x, EMBLEM[0], zm), hx = new Path2D(), inner = new Path2D(), stem = new Path2D();
+        stem.moveTo(...P(x, 0, zm));
+        stem.lineTo(ex, ey);
+        this.glow(stem, ink, 1, 0.8);
+        for (let q = 0; q < 6; q++) {
+          const a = Math.PI / 6 + (q * Math.PI) / 3;
+          q ? hx.lineTo(ex + 11 * Math.cos(a), ey + 11 * Math.sin(a)) : hx.moveTo(ex + 11 * Math.cos(a), ey + 11 * Math.sin(a));
+          q ? inner.lineTo(ex + 4 * Math.cos(a), ey + 4 * Math.sin(a)) : inner.moveTo(ex + 4 * Math.cos(a), ey + 4 * Math.sin(a));
+        }
+        hx.closePath();
+        inner.closePath();
+        g.fillStyle = alpha(th.void, 0.85);
+        g.fill(hx);
+        this.glow(hx, ink, 1.2);
+        g.fillStyle = ink;
+        g.fill(inner);
+        this.tag(th, ex + 16, ey, 1, f.metric ?? f.title.toUpperCase(), `S${st}`, ink);
+      }
+    }
 
     // hover card
     const h = this.hover;
