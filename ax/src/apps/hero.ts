@@ -537,6 +537,30 @@ export class TrainTerrain extends AxCanvas {
     this.label(val, left + wn + 5, y, alpha(th.text, 0.55), 6, "left");
   }
 
+  /**
+   * Draws a column of callouts beside a corner of the border wall at (cx, cy), on the side away from `mid`, the
+   * floor's centre on screen. Each item joins its anchor on a band by an elbow to its tag. The column sorts by the
+   * anchors' heights on screen, so no two elbows cross.
+   */
+  private callouts(th: Theme, cx: number, cy: number, mid: number, items: { ax: number; ay: number; name: string; val: string; ink: string }[]) {
+    const g = this.g, dir = cx < mid ? -1 : 1, x0 = cx + dir * 18;
+    items.sort((a, b) => a.ay - b.ay);
+    const y0 = Math.max(10, Math.min(this.h - 10 - (items.length - 1) * 13, cy - ((items.length - 1) * 13) / 2));
+    items.forEach((it, n) => {
+      const ty = y0 + n * 13;
+      g.strokeStyle = alpha(it.ink, 0.6);
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(it.ax, it.ay);
+      g.lineTo(x0 - dir * 7, ty);
+      g.lineTo(x0 - dir * 2, ty);
+      g.stroke();
+      g.fillStyle = it.ink;
+      g.fillRect(it.ax - 1.5, it.ay - 1.5, 3, 3);
+      this.tag(th, x0, ty, dir, it.name, it.val, it.ink);
+    });
+  }
+
   /** Strokes `p` with a soft additive halo under it, for the marks meant to glow. */
   private glow(p: Path2D, ink: string, w: number, a = 1) {
     const g = this.g;
@@ -647,7 +671,7 @@ export class TrainTerrain extends AxCanvas {
     //   - right: the terrain seen from the side at the replay step as bars, slow GPUs as a strip brighter with more
     //     of the rack's 32 GPUs more than 3% slower than the median, and blame as a comb of ticks
     //   - left: power as bars under one gradient over temperature as a heat strip, and all-reduce wait as a line
-    // A column of tags names each side's bands, each joined by an elbow to its band, with the
+    // A column of tags beside each side's far corner names its bands, each joined by an elbow to its band, with the
     // band's highest rack and its value. Both sides draw over the terrain, even the one behind it, so that their
     // bands stay legible from every camera.
     const rackSide = (x: 0 | 1) => {
@@ -725,32 +749,14 @@ export class TrainTerrain extends AxCanvas {
         ];
       }
       if (Math.abs(this.yaw) < 0.25) return;
-      // the right side's tags stand above its far end; the left side's stack above the front's tags, beside the
-      // front-left corner, with the left side's front end as their anchor
-      const end = x ? 1 - MY : MY, dir = x ? 1 : -1;
-      let x0: number, y0: number;
-      if (x) {
-        const [ex, ey] = P(1, end, RIM);
-        (x0 = ex + 22), (y0 = ey - 8 - (tags.length - 1) * 13);
-      } else {
-        const [ex, ey] = P(0, 0, RIM), [, fy] = P(0, 0, 0);
-        (x0 = ex - 16), (y0 = (ey + fy) / 2 - 1.5 * 13 - 18 - (tags.length - 1) * 13);
-      }
-      tags.forEach(([q, name, ink, vals, fmt], n) => {
+      // each side's tags stand beside its far corner
+      const [cx, cy] = P(x, 1, RIM / 2);
+      this.callouts(th, cx, cy, P(0.5, 0.5, 0)[0], tags.map(([q, name, ink, vals, fmt]) => {
         let best = 0;
         for (let r = 1; r < R; r++) if (vals[r] > vals[best]) best = r;
-        const [ax, ay] = P(x, end, (B[q][0] + B[q][1]) / 2), ty = y0 + n * 13;
-        g.strokeStyle = alpha(ink, 0.5);
-        g.lineWidth = 1;
-        g.beginPath();
-        g.moveTo(ax, ay);
-        g.lineTo(x0 - dir * 8, ty);
-        g.lineTo(x0 - dir * 3, ty);
-        g.stroke();
-        g.fillStyle = ink;
-        g.fillRect(ax - 1, ay - 1, 2, 2);
-        this.tag(th, x0, ty, x ? 1 : -1, name, `${fmt(vals[best])} · R${best}`, ink);
-      });
+        const [ax, ay] = P(x, 1 - MY, (B[q][0] + B[q][1]) / 2);
+        return { ax, ay, name, val: `${fmt(vals[best])} · R${best}`, ink };
+      }));
     };
 
     const geo = this.geometry(G, up);
@@ -1117,7 +1123,7 @@ export class TrainTerrain extends AxCanvas {
           g.stroke();
         }
 
-        // the front's callouts stack beside the wall's left end, right-aligned
+        // the front's callouts stand beside its left corner
         {
           const tags: [number, string, string, string][] = [
             [3, "EVENTS", th.s3, `${d.events.filter((e) => e.step <= run.cursor).length}`],
@@ -1125,20 +1131,11 @@ export class TrainTerrain extends AxCanvas {
             [1, "STEP", th.s1, `${F.step[up].toFixed(0)} ms`],
             [0, "SLOW", th.text, `${F.slow[up]} GPU`],
           ];
-          const [ex, ey] = P(0, 0, RIM), [, fy] = P(0, 0, 0), x0 = ex - 16, y0 = (ey + fy) / 2 - ((tags.length - 1) * 13) / 2;
-          tags.forEach(([q, name, ink, val], n) => {
-            const [ax, ay] = P(MX, 0, (LANE[q][0] + LANE[q][1]) / 2), ty = y0 + n * 13;
-            g.strokeStyle = alpha(ink, 0.5);
-            g.lineWidth = 1;
-            g.beginPath();
-            g.moveTo(ax, ay);
-            g.lineTo(x0 + 8, ty);
-            g.lineTo(x0 + 3, ty);
-            g.stroke();
-            g.fillStyle = ink;
-            g.fillRect(ax - 1, ay - 1, 2, 2);
-            this.tag(th, x0, ty, -1, name, val, ink);
-          });
+          const [cx, cy] = P(0, 0, RIM / 2);
+          this.callouts(th, cx, cy, P(0.5, 0.5, 0)[0], tags.map(([q, name, ink, val]) => {
+            const [ax, ay] = P(MX, 0, (LANE[q][0] + LANE[q][1]) / 2);
+            return { ax, ay, name, val, ink };
+          }));
         }
       }
 
