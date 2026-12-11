@@ -44,7 +44,7 @@ function drawTok(g: CanvasRenderingContext2D, s: string, x: number, y: number, c
 }
 
 function changed() {
-  for (const n of document.querySelectorAll("ip-lens, ip-thumbs, ip-pattern, ip-grid, ip-scatter")) (n as AxCanvas).invalidate();
+  for (const n of document.querySelectorAll("ip-lens, ip-thumbs, ip-pattern, ip-grid, ip-scatter, ip-stack")) (n as AxCanvas).invalidate();
 }
 
 /* motion ------------------------------------------------------------------------------------------------------- */
@@ -1198,31 +1198,348 @@ export async function loadInterp() {
 }
 
 export function defineInterp() {
-  for (const [n, c] of [["ip-lens", LensGrid], ["ip-thumbs", HeadThumbs], ["ip-pattern", PatternView], ["ip-grid", HeadGrid], ["ip-scatter", HeadScatter]] as [string, CustomElementConstructor][])
+  for (const [n, c] of [["ip-lens", LensGrid], ["ip-thumbs", HeadThumbs], ["ip-pattern", PatternView], ["ip-grid", HeadGrid], ["ip-scatter", HeadScatter], ["ip-stack", LayerStack]] as [string, CustomElementConstructor][])
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
 /** Interp in orbit: the prompt across the top, the lens on the left, the thumbnails beside it, the pattern in the middle, findings on the right and the score grids along the bottom. */
+/* the model as a volume ------------------------------------------------------------------------------------- */
+
+export type StackView = "front" | "iso" | "side";
+const STACK_CAMS: Record<StackView, { yaw: number; pitch: number }> = {
+  front: { yaw: 0, pitch: 0 },
+  iso: { yaw: -0.62, pitch: 0.36 },
+  side: { yaw: -Math.PI / 2, pitch: 0 },
+};
+/** The box's size across (tokens), up (layers) and in depth (heads), and the height of each layer's slab. */
+const SX = 2.4, SY = 0.95, SZ = 0.9;
+const slabY = (l: number) => 0.07 + l * 0.078;
+
+/**
+ * GPT-2 as a volume: tokens across, layers up, heads in depth. Each layer is a slab of dots, one per head and key
+ * token, lit by how much that head attends from the query token to the key. The heads that move the answer most arc
+ * from the query to the tokens they read, white when they push toward the answer and orange when they push toward
+ * the foil. The slab's front edge carries the logit lens at each position, so the front camera reads as the lens
+ * grid. Its right edge carries each head's direct logit attribution as a bar, so the side camera reads as the
+ * attribution map. The query is the last token, unless a row of the selected head's pattern is hovered or pinned.
+ */
+export class LayerStack extends AxCanvas {
+  private yaw = 0;
+  private pitch = 0;
+  private from = { yaw: 0, pitch: 0 };
+  private shown: StackView = "front";
+  private dragged = false;
+  private P: ((x: number, y: number, z: number) => [number, number]) | null = null;
+
+  setView(v: StackView) {
+    this.from = { yaw: this.yaw, pitch: this.pitch };
+    this.shown = v;
+    this.dragged = false;
+    this.tween("cam", 550);
+  }
+
+  private q() {
+    const T = P().tokens.length;
+    return ip.query >= 0 ? ip.query : ip.pin >= 0 ? ip.pin : T - 1;
+  }
+
+  private tx(i: number) {
+    return (i + 0.5) / P().tokens.length;
+  }
+
+  private hz(h: number) {
+    return (h + 0.5) / ip.d!.heads;
+  }
+
+  /** The heads to draw arcs for: the largest by attribution and ablation together, the selected head and any lit. */
+  private loud() {
+    const d = ip.d!, p = P(), all: [number, number, number][] = [];
+    for (let l = 0; l < d.layers; l++) for (let h = 0; h < d.heads; h++) all.push([l, h, Math.abs(p.dla[l][h]) + 0.5 * Math.abs(p.ablate[l][h])]);
+    all.sort((a, b) => b[2] - a[2]);
+    const set = new Set(all.slice(0, 10).map(([l, h]) => `${l}:${h}`));
+    set.add(`${ip.head[0]}:${ip.head[1]}`);
+    for (let l = 0; l < d.layers; l++) for (let h = 0; h < d.heads; h++) if (hub.isLit(`head:${l}:${h}`)) set.add(`${l}:${h}`);
+    return [...set].map((k) => k.split(":").map(Number) as [number, number]);
+  }
+
+  private pick(x: number, y: number): [number, number] | null {
+    if (!this.P || !ip.d) return null;
+    const d = ip.d, q = this.q();
+    let best: [number, number] | null = null, bd = 64;
+    for (let l = 0; l < d.layers; l++)
+      for (let h = 0; h < d.heads; h++)
+        for (let i = 0; i <= q; i++) {
+          const [px, py] = this.P(this.tx(i), slabY(l), this.hz(h));
+          const dd = (px - x) ** 2 + (py - y) ** 2;
+          if (dd < bd) (bd = dd), (best = [l, h]);
+        }
+    return best;
+  }
+
+  protected setup() {
+    this.listen(hub, "change", () => this.invalidate());
+    let drag: { x: number; y: number; yaw: number; pitch: number; moved: boolean } | null = null;
+    this.cv.addEventListener("pointerdown", (e) => {
+      drag = { x: e.clientX, y: e.clientY, yaw: this.yaw, pitch: this.pitch, moved: false };
+      this.cv.setPointerCapture(e.pointerId);
+    });
+    this.cv.addEventListener("pointermove", (e) => {
+      if (drag) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+        if (!drag.moved) {
+          drag.moved = true;
+          this.dragged = true;
+          this.dispatchEvent(new Event("orbit"));
+        }
+        this.yaw = drag.yaw + dx * 0.008;
+        this.pitch = clamp(drag.pitch + dy * 0.008, 0, 1.45);
+        this.invalidate();
+        return;
+      }
+      const hd = this.pick(e.offsetX, e.offsetY);
+      hub.setHover(hd ? `head:${hd[0]}:${hd[1]}` : null);
+    });
+    this.cv.addEventListener("pointerup", (e) => {
+      const was = drag;
+      drag = null;
+      if (!was || was.moved) return;
+      const hd = this.pick(e.offsetX, e.offsetY);
+      if (!hd) return;
+      ip.head = hd;
+      hub.select([`head:${hd[0]}:${hd[1]}`]);
+      changed();
+      this.dispatchEvent(new Event("head", { bubbles: true }));
+    });
+    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
+    hub.anchor((id) => {
+      if (!ip.d || !this.isConnected || !this.P) return null;
+      const rc = this.cv.getBoundingClientRect(), T = P().tokens.length;
+      const at = (x: number, y: number, z: number, kind: Spot["kind"] = "point"): Spot | null => {
+        const [sx, sy] = this.P!(x, y, z);
+        const p: Spot = { x: rc.left + sx, y: rc.top + sy, kind };
+        return within(this, p) ? p : null;
+      };
+      if (id.startsWith("head:")) {
+        const [l, h] = id.slice(5).split(":").map(Number);
+        return at(this.tx(this.q()), slabY(l), this.hz(h));
+      }
+      if (id.startsWith("lens:")) {
+        const [l, t] = id.slice(5).split(":").map(Number);
+        return at(this.tx(t < 0 ? T - 1 : t), slabY(l), 0);
+      }
+      if (id.startsWith("layer:")) return at(0, slabY(Number(id.slice(6))), 0);
+      if (id.startsWith("tok:")) return at(this.tx(Number(id.slice(4))), 0, 0, "text");
+      return null;
+    });
+  }
+
+  protected draw(th: Theme) {
+    const d = ip.d;
+    if (!d) return;
+    const g = this.g, p = P(), T = p.tokens.length, L = d.layers, H = d.heads, q = this.q();
+    if (!this.dragged) {
+      const k = this.eased("cam"), to = STACK_CAMS[this.shown];
+      this.yaw = this.from.yaw + (to.yaw - this.from.yaw) * k;
+      this.pitch = this.from.pitch + (to.pitch - this.from.pitch) * k;
+    }
+    const cy = Math.cos(this.yaw), sy = Math.sin(this.yaw), cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const raw = (x: number, y: number, z: number): [number, number] => {
+      const X = (x - 0.5) * SX, U = y * SY, D = (z - 0.5) * SZ;
+      return [X * cy - D * sy, -((X * sy + D * cy) * sp + U * cp)];
+    };
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const x of [0, 1.06]) for (const y of [0, 1.02]) for (const z of [0, 1]) {
+      const [a, b] = raw(x, y, z);
+      (x0 = Math.min(x0, a)), (x1 = Math.max(x1, a)), (y0 = Math.min(y0, b)), (y1 = Math.max(y1, b));
+    }
+    const ml = 70, mr = 40, mt = 58, mb = 34;
+    const k = Math.min((this.w - ml - mr) / (x1 - x0), (this.h - mt - mb) / (y1 - y0));
+    const ox = ml + (this.w - ml - mr - (x1 - x0) * k) / 2 - x0 * k, oy = mt + (this.h - mt - mb - (y1 - y0) * k) / 2 - y0 * k;
+    const Pj = (this.P = (x: number, y: number, z: number): [number, number] => {
+      const [a, b] = raw(x, y, z);
+      return [ox + a * k, oy + b * k];
+    });
+    const line = (pts: [number, number, number][], ink: string, w = 1) => {
+      g.beginPath();
+      pts.forEach((v, i) => (i ? g.lineTo(...Pj(...v)) : g.moveTo(...Pj(...v))));
+      g.strokeStyle = ink;
+      g.lineWidth = w;
+      g.stroke();
+    };
+    const front = Math.abs(this.yaw) < 0.3 && this.pitch < 0.3, side = Math.abs(this.yaw) > 1.2;
+    const cw = Math.abs(Pj(1, 0, 0)[0] - Pj(0, 0, 0)[0]) / T;
+    const xq = this.tx(q), sel = (l: number, h: number) => ip.head[0] === l && ip.head[1] === h;
+    const dscale = Math.max(0.3, ...p.dla.flat().map(Math.abs));
+    const nextOf = (i: number) => (i < T - 1 ? p.tokens[i + 1] : p.answer);
+
+    // the residual stream of each token, rising through the slabs: brighter where its norm is larger
+    let rmax = 1;
+    for (const row of p.resid) for (const v of row) rmax = Math.max(rmax, v);
+    for (let i = 0; i < T; i++)
+      for (let l = 0; l < L; l++) {
+        const a = i === q ? 0.75 : 0.05 + 0.25 * Math.sqrt(p.resid[l + 1][i] / rmax);
+        line([[this.tx(i), l ? slabY(l - 1) : 0, 0], [this.tx(i), slabY(l), 0]], alpha(i === q ? th.accent : th.text, a), i === q ? 1.2 : 1);
+      }
+    line([[xq, slabY(L - 1), 0], [xq, 1.02, 0]], alpha(th.accent, 0.75), 1.2);
+
+    const loud = this.loud();
+    for (let l = 0; l < L; l++) {
+      const y = slabY(l);
+      // the slab as a faint plate, its outline, and the query's line through it in depth
+      g.beginPath();
+      for (const [x, z] of [[0, 0], [1, 0], [1, 1], [0, 1]]) g.lineTo(...Pj(x, y, z));
+      g.closePath();
+      g.fillStyle = alpha(th.text, 0.025);
+      g.fill();
+      line([[0, y, 0], [1, y, 0], [1, y, 1], [0, y, 1], [0, y, 0]], alpha(th.text, front ? 0.1 : 0.16));
+      line([[xq, y, 0], [xq, y, 1]], alpha(th.accent, 0.22));
+      // one dot per head and key, its size and ink by the attention from the query to that key
+      const bins = Array.from({ length: 6 }, () => new Path2D());
+      for (let h = 0; h < H; h++)
+        for (let i = 0; i <= q; i++) {
+          const v = p.attn[l][h][q][i];
+          if (v < 0.02 && !side) continue;
+          const [sx, sy2] = Pj(this.tx(i), y, this.hz(h)), r = 0.6 + 2.4 * Math.sqrt(v);
+          bins[Math.min(5, Math.floor(v * 6))].rect(sx - r / 2, sy2 - r / 2, r, r);
+        }
+      bins.forEach((b, n) => {
+        g.fillStyle = alpha(th.text, 0.12 + 0.17 * n);
+        g.fill(b);
+      });
+      // the lens along the front edge: each position's top token, lit by its probability, green where it is the
+      // token that comes next
+      for (let i = 0; i < T; i++) {
+        const [tok, pr] = p.lens[l][i][0], hit = tok === nextOf(i);
+        const [sx, sy2] = Pj(this.tx(i), y, 0), w = Math.max(3, Math.min(cw - 3, 44)), hh = 11;
+        // a chip standing on the slab's front edge, in the plane of the tokens and layers
+        const xa = this.tx(i) - w / cw / T / 2, xb = 2 * this.tx(i) - xa, ya = y - 0.012, yb = y + 0.012;
+        g.beginPath();
+        for (const [x, yy] of [[xa, ya], [xb, ya], [xb, yb], [xa, yb]] as const) g.lineTo(...Pj(x, yy, 0));
+        g.closePath();
+        g.fillStyle = alpha(hit ? th.ok : th.text, 0.06 + 0.55 * pr);
+        g.fill();
+        if (front && (cw > 30 || i === q)) {
+          this.font(7);
+          g.save();
+          g.beginPath();
+          g.rect(sx - w / 2, sy2 - hh / 2 - 4, w, hh + 8);
+          g.clip();
+          drawTok(g, tok, sx - w / 2 + 2, sy2, alpha(hit ? th.ok : th.text, 0.5 + 0.5 * Math.min(1, pr * 2)), alpha(th.text, 0.25));
+          g.restore();
+        }
+      }
+      // attribution bars standing on the slab's right edge, up for the answer and down for the foil
+      for (let h = 0; h < H; h++) {
+        const v = p.dla[l][h] / dscale, z = this.hz(h);
+        if (Math.abs(v) < 0.04) continue;
+        line([[1.03, y, z], [1.03, y + v * 0.07, z]], alpha(v > 0 ? th.s1 : th.s4, 0.35 + 0.6 * Math.min(1, Math.abs(v))), 2);
+      }
+      line([[1.03, y, 0], [1.03, y, 1]], alpha(th.text, 0.12));
+      this.label(`L${l}`, Pj(0, y, 0)[0] - 8, Pj(0, y, 0)[1], alpha(th.text, l === q ? 1 : 0.5), 7, "right");
+      const rk = p.answer_rank[l];
+      this.label(rk === 0 ? "TOP" : `#${rk + 1}`, Pj(0, y, 0)[0] - 26, Pj(0, y, 0)[1], rk === 0 ? th.ok : alpha(th.text, 0.3), 6.5, "right");
+    }
+
+    // the loudest heads: a node on the query's line at the head's depth, and an arc to each key it reads. A lit or
+    // selected head's row runs across its slab.
+    for (const [l, h] of loud) {
+      if (hub.isLit(`head:${l}:${h}`) || sel(l, h)) line([[0, slabY(l), this.hz(h)], [1, slabY(l), this.hz(h)]], alpha(sel(l, h) ? th.accent : th.text, 0.35));
+      const y = slabY(l), z = this.hz(h), v = p.dla[l][h], lit = hub.isLit(`head:${l}:${h}`) || sel(l, h);
+      const ink = sel(l, h) ? th.accent : v >= 0 ? th.s1 : th.s4;
+      for (let i = 0; i < q; i++) {
+        const a = p.attn[l][h][q][i];
+        if (a < 0.12) continue;
+        const xi = this.tx(i), lift = 0.02 + 0.06 * Math.abs(xq - xi);
+        const path = new Path2D(), N = 16;
+        for (let n = 0; n <= N; n++) {
+          const u = n / N, [sx, sy2] = Pj(xq + (xi - xq) * u, y + lift * 4 * u * (1 - u), z);
+          n ? path.lineTo(sx, sy2) : path.moveTo(sx, sy2);
+        }
+        if (lit) {
+          this.blend(() => {
+            g.lineWidth = 4;
+            g.strokeStyle = alpha(ink, 0.12);
+            g.stroke(path);
+          });
+        }
+        g.lineWidth = 0.6 + 1.8 * a;
+        g.strokeStyle = alpha(ink, ((lit ? 0.5 : 0.25) + 0.5 * a) * (front && !lit ? 0.5 : 1));
+        g.stroke(path);
+        const [ex, ey] = Pj(xi, y, z);
+        g.fillStyle = alpha(ink, 0.9);
+        g.fillRect(ex - 1.5, ey - 1.5, 3, 3);
+      }
+      const [nx, ny] = Pj(xq, y, z);
+      g.fillStyle = th.void;
+      g.strokeStyle = ink;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(nx, ny - 3.5);
+      g.lineTo(nx + 3.5, ny);
+      g.lineTo(nx, ny + 3.5);
+      g.lineTo(nx - 3.5, ny);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      if (lit || !front) this.label(`${l}.${h}`, nx + 6, ny - 5, alpha(ink, lit ? 1 : 0.6), 6.5);
+      const mk = hub.mark(`head:${l}:${h}`);
+      if (mk && lit) noteTag(g, th, mk.notes.join(" "), nx + 6, ny + 8, mk.sev);
+    }
+
+    // the tokens on the floor, and the prediction above the query's line
+    for (let i = 0; i < T && !side; i++) {
+      const [sx, sy2] = Pj(this.tx(i), 0, 0);
+      this.font(i === q ? 7.5 : 7, true, i === q ? 600 : 500);
+      g.save();
+      g.translate(sx, sy2 + 6);
+      if (cw < 34) g.rotate(-Math.PI / 4);
+      drawTok(g, p.tokens[i], 0, 0, i === q ? th.accent : hub.isLit(`tok:${i}`) ? th.text : alpha(th.text, 0.6), alpha(th.text, 0.25), cw < 34 ? "right" : "left");
+      g.restore();
+    }
+    if (q === T - 1) {
+      const [tx, ty] = Pj(xq, 1.02, 0);
+      p.top.slice(0, 4).forEach(([t, v], n) => {
+        const y = ty - 10 - (3 - n) * 11, ink = t === p.answer ? th.ok : t === p.foil ? th.s4 : alpha(th.text, 0.55);
+        this.font(n ? 7 : 8, true, n ? 500 : 600);
+        drawTok(g, t, tx + 6, y, ink, alpha(th.text, 0.25));
+        this.label(pct(v), tx - 6, y, alpha(th.text, 0.45), 6.5, "right");
+      });
+    }
+    if (!front)
+      for (let h = 0; h < H; h += side ? 1 : H - 1) {
+        const [hx, hy] = Pj(1.03, 0, this.hz(h));
+        this.label(`H${h}`, hx + (side ? 0 : 6), hy + 10, alpha(th.text, 0.45), 6.5, side ? "center" : "left");
+      }
+  }
+}
+
 const ORBIT: Record<string, Slot> = {
   I1: [0.345, 0, 0.655, 0.19],
-  I2: [0, 0, 0.32, 0.64],
-  I3: [0.345, 0.235, 0.18, 0.33],
+  I9: [0, 0, 0.32, 0.64],
+  I2: [0.345, 0.235, 0.18, 0.33],
   I5: [0.545, 0.235, 0.25, 0.43, "bare"],
   I4: [0.815, 0.235, 0.185, 0.43],
-  I6: [0, 0.72, 0.2, 0.28],
-  I7: [0.4, 0.72, 0.2, 0.28],
-  I8: [0.8, 0.72, 0.2, 0.28],
+  I3: [0, 0.72, 0.2, 0.28],
+  I6: [0.4, 0.72, 0.2, 0.28],
 };
 
 export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = ip.d!;
   stage.innerHTML = `
-    <ax-split id="ip-left" dir="col" sizes="11,52,37">
+    <ax-split id="ip-left2" dir="col" sizes="10,56,34">
       <ax-panel code="I1" title="Prompt" sub="Tokens" class="ip-prompt">
         <ax-segment slot="head" id="ip-prompt"></ax-segment>
         <div class="ip-toks" id="ip-toks"></div>
       </ax-panel>
-      <ax-split id="ip-mid2" dir="row" sizes="44,28,28">
+      <ax-split id="ip-mid3" dir="row" sizes="64,36">
+        <ax-panel code="I9" title="Model" sub="Tokens × layers × heads">
+          <ax-segment slot="meta" id="ip-view" options="front=Front,iso=Iso,side=Side"></ax-segment>
+          <ip-stack class="fill"></ip-stack>
+        </ax-panel>
+        <ax-panel code="I4" id="ip-side"></ax-panel>
+      </ax-split>
+      <ax-split id="ip-bot2" dir="row" sizes="34,22,22,22">
         <ax-panel code="I2" title="Logit" sub="Lens" foldable>
         <ax-segment slot="head" id="ip-mode" options="lens=LENS,mlp=MLP"></ax-segment>
           <ip-lens class="fill"></ip-lens>
@@ -1230,21 +1547,10 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
         <ax-panel code="I3" title="Attention" sub="All heads" foldable stacked>
           <ip-thumbs class="fill"></ip-thumbs>
         </ax-panel>
-        <ax-panel code="I4" id="ip-side"></ax-panel>
-      </ax-split>
-      <ax-split id="ip-bot" dir="row" sizes="40,20,20,20">
         <ax-panel code="I5" title="Pattern" sub="Selected head">
           <ip-pattern class="fill"></ip-pattern>
         </ax-panel>
-        <ax-panel code="I6" title="Direct" sub="Attribution" foldable>
-          <ip-grid metric="dla" class="fill"></ip-grid>
-        </ax-panel>
-        <ax-panel code="I7" title="Ablation" sub="Sweep" foldable>
-          <ip-grid metric="ablate" class="fill"></ip-grid>
-        </ax-panel>
-        <ax-panel code="I8" title="Induction" sub="Score" foldable>
-          <ip-grid metric="induction" class="fill"></ip-grid>
-        </ax-panel>
+        <ax-panel code="I6" id="ip-heads"></ax-panel>
       </ax-split>
     </ax-split>`;
   const scatter = document.createElement("ip-scatter");
@@ -1253,7 +1559,23 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     { key: "findings", label: "Findings", node: document.createElement("ax-issues"), count: true },
     { key: "scores", label: "Head scores", node: scatter },
   ]);
-  new Orbit(stage.querySelector<HTMLElement>("#ip-left")!, "interp", ORBIT);
+  const grid = (m: string) => {
+    const n = document.createElement("ip-grid");
+    n.setAttribute("metric", m);
+    n.className = "fill";
+    return n;
+  };
+  panelTabs(stage.querySelector<HTMLElement>("#ip-heads")!, [
+    { key: "dla", label: "Attribution", node: grid("dla") },
+    { key: "ablate", label: "Ablation", node: grid("ablate") },
+    { key: "induction", label: "Induction", node: grid("induction") },
+  ]);
+  const stack = stage.querySelector<LayerStack>("ip-stack")!;
+  const view = stage.querySelector("#ip-view") as HTMLElement & { value: string };
+  view.setAttribute("value", "front");
+  view.addEventListener("change", () => view.value && stack.setView(view.value as StackView));
+  stack.addEventListener("orbit", () => (view.value = ""));
+  new Orbit(stage.querySelector<HTMLElement>("#ip-left2")!, "interp", ORBIT);
   ctx.innerHTML = "";
   for (const [k, v] of [["MODEL", "GPT-2 small"], ["PARAMS", `${fmt(d.params / 1e6, 1)}M`], ["SHAPE", `${d.layers}L · ${d.heads}H · d${d.d_model}`], ["VOCAB", fmt(d.vocab)]]) {
     const w = el("span");
