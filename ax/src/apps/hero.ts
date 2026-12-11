@@ -10,17 +10,18 @@ import { CAUSE, CAUSE_TONE, EVERY, N, S, getFleet, gpuCard, pod } from "./fleet"
  *   - data, compute, network: the lateness in one cause
  *   - blame: the rack's share of the steps so far in which it held the critical path
  * A second value can hang below the floor. The loss stands on the back wall and the current step's cross-section
- * on the right wall, under four more lanes of per-rack values at that step. An alert plane cuts through the volume, and each region of the terrain standing above it gets
- * a bracketed box with a pinned label.
+ * on the right wall, under lanes of per-rack values at that step. Each region of the terrain standing above a
+ * threshold gets a bracketed box with a pinned label.
  */
 
 export type Height = "slow" | "blame" | "data" | "compute" | "network";
 export type Down = "off" | "blame" | "spread";
-export type View = "front" | "iso";
+export type View = "flat" | "front" | "iso";
 
 export const terrain = { height: "slow" as Height, down: "off" as Down, view: "iso" as View };
 
 const CAMS: Record<View, { yaw: number; pitch: number }> = {
+  flat: { yaw: 0, pitch: 0 },
   front: { yaw: 0, pitch: 0.24 },
   iso: { yaw: -0.72, pitch: 0.19 },
 };
@@ -35,14 +36,16 @@ const SCALE: Record<Height, number> = { slow: 0.15, data: 0.3, compute: 0.15, ne
 const R = 128, PER = N / R;
 /** The margin between the data and the walls, as a share of the floor across and back to front. */
 const MX = 0.035, MY = 0.06;
-/** Heights of the alert plane, the cell labels and the deepest value below the floor, in terrain units. */
+/** The height a region must rise above to get a box, the height of the box labels, and the deepest value below the floor, in terrain units. */
 const PLANE = 0.56, PIN = 1.45, DZ = 0.8;
 /** The height of the right wall: the section up to 1, then four lanes of per-rack values. */
-const WALL = 1.07;
+const WALL = 0.78;
 /** The side section's height on the right wall as a share of the terrain's. */
-const SEC = 0.5;
+const SEC = 0.35;
+/** The corner radius of the floor and the height of the rim around it, in the box's units. */
+const ROUND = 0.06, RIM = 0.12;
 /** The lanes' floors and tops on the right wall: power over temperature, slow GPUs, blame under all-reduce wait. */
-const LANE: [number, number][] = [[0.56, 0.74], [0.77, 0.81], [0.85, 1.03]];
+const LANE: [number, number][] = [[0.39, 0.52], [0.55, 0.58], [0.61, 0.75]];
 
 interface Grid {
   /** Height from 0 to 1, the raw value, the tone index and the GPU behind each cell, at [r * S + c]. */
@@ -295,11 +298,14 @@ export class TrainTerrain extends AxCanvas {
   private from = { ...CAMS.iso };
   private shown: View = "iso";
   private dragged = false;
+  /** True while a drag turns the camera; the terrain then draws every other ridge and leaves out its glow and bands. */
+  private moving = false;
+  private span: { of: ArrayLike<number>; lo: number; hi: number } | null = null;
   private cache: { key: string; grid: Grid } | null = null;
   private below: { key: string; u: Under | null } | null = null;
   private floor = { cv: document.createElement("canvas"), key: "" };
   private lane: { at: number; l: Lanes } | null = null;
-  private geo: { key: string; floor: number[]; rows: number[][][]; cut: number[]; cells: Cell[]; band: Uint8Array } | null = null;
+  private geo: { key: string; floor: number[]; rows: number[][][]; cells: Cell[]; band: Uint8Array } | null = null;
   private pts = new Float32Array(R * S * 2);
   private ledger: { x0: number; y0: number; x1: number; y1: number; r: number }[] = [];
   /** The pinned rack, drawn in the accent across the terrain. */
@@ -318,6 +324,7 @@ export class TrainTerrain extends AxCanvas {
       if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 3) {
         d.moved = true;
         this.dragged = true;
+        this.moving = true;
         this.yaw = Math.max(-1.2, Math.min(1.2, d.yaw + (e.clientX - d.x) * 0.006));
         this.pitch = Math.max(0, Math.min(1.55, d.pitch + (e.clientY - d.y) * 0.005));
         this.invalidate();
@@ -328,6 +335,7 @@ export class TrainTerrain extends AxCanvas {
     });
     this.cv.addEventListener("pointerup", (e) => {
       const moved = d?.moved;
+      if (this.moving) (this.moving = false), this.invalidate();
       d = null;
       if (moved) return;
       const r = this.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -400,13 +408,12 @@ export class TrainTerrain extends AxCanvas {
         if (li !== 1) rows[Math.floor(Math.min(r0, r1))][li >> 1].push(r0, c0, r1, c1);
       }
     });
-    const cut = contours(G.z, up, PLANE).flat();
     const band = new Uint8Array(R);
     if (G.parts)
       for (let r = 0; r < R; r++)
         for (let c = 0; c <= up; c++) if (G.parts[0][r * C + c] > 0.08 || G.parts[2][r * C + c] > 0.08) band[r] = 1;
     const found = cells(G.z, G.tone, terrain.height === "blame" ? 20 : 0, up, PLANE);
-    this.geo = { key, floor, rows, cut, cells: found, band };
+    this.geo = { key, floor, rows, cells: found, band };
     return this.geo;
   }
 
@@ -435,7 +442,7 @@ export class TrainTerrain extends AxCanvas {
       const s = Number(id.slice(5)), e = run.d.events.find((x) => x.kind === "eval" && x.step === s);
       return e ? at(X(s), 1, this.lossZ(e.val!)) : null;
     }
-    if (id.startsWith("gnorm:")) return at(X(Number(id.slice(6))), 1, 0.1);
+    if (id.startsWith("gnorm:")) return at(X(Number(id.slice(6))), 1, this.gnZ(run.d.ranks[0].gnorm[Number(id.slice(6))] ?? 1));
     if (id === "forecast") return at(X(steps - 1), 1, this.lossZ(run.fit ? run.fit.a + run.fit.b * Math.pow(steps - 1, -run.fit.c) : run.ewma[steps - 1]));
     return null;
   }
@@ -454,9 +461,18 @@ export class TrainTerrain extends AxCanvas {
 
   /** Loss on the back wall, from the lowest EWMA loss at 0.7 up to the highest at 1.9 terrain units. */
   private lossZ(v: number) {
-    let lo = Infinity, hi = -Infinity;
-    for (let i = 20; i < run.ewma.length; i++) (lo = Math.min(lo, run.ewma[i])), (hi = Math.max(hi, run.ewma[i]));
+    if (this.span?.of !== run.ewma) {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 20; i < run.ewma.length; i++) (lo = Math.min(lo, run.ewma[i])), (hi = Math.max(hi, run.ewma[i]));
+      this.span = { of: run.ewma, lo, hi };
+    }
+    const { lo, hi } = this.span;
     return 0.7 + 1.2 * ((v - lo) / Math.max(1e-6, hi - lo));
+  }
+
+  /** Grad norm on the back wall, in a band above where the loss settles, so the terrain never hides it. */
+  private gnZ(v: number) {
+    return 1.3 + 0.2 * Math.min(2, v);
   }
 
   protected describe() {
@@ -530,14 +546,51 @@ export class TrainTerrain extends AxCanvas {
       g.setLineDash([]);
     };
 
+    // the floor's rounded outline, counterclockwise from the front left, as fractions of the floor; the corners
+    // are round in the box's units, so they stretch across the floor's fractions
+    const rx = ROUND / BX, ry = ROUND / BY, rim: [number, number][] = [];
+    for (const [cx, cy, a0] of [[1 - rx, ry, -Math.PI / 2], [1 - rx, 1 - ry, 0], [rx, 1 - ry, Math.PI / 2], [rx, ry, Math.PI]])
+      for (let q = 0; q <= 6; q++) rim.push([cx + rx * Math.cos(a0 + (q / 12) * Math.PI), cy + ry * Math.sin(a0 + (q / 12) * Math.PI)]);
+    // a band of the rim between two outline points faces away from the camera when its outward normal points the
+    // way the camera looks; those bands draw before the terrain and the rest after it
+    const far = (i: number) => {
+      const [ax, ay] = rim[i], [bx, by] = rim[(i + 1) % rim.length];
+      const tx = (bx - ax) * BX, ty = (by - ay) * BY;
+      return ty * sy0 - tx * cy0 > 0;
+    };
+    const band = (side: boolean, a: number) => {
+      g.beginPath();
+      for (let i = 0; i < rim.length; i++) {
+        if (far(i) !== side) continue;
+        const [ax, ay] = rim[i], [bx, by] = rim[(i + 1) % rim.length];
+        g.moveTo(...P(ax, ay, 0));
+        g.lineTo(...P(bx, by, 0));
+        g.lineTo(...P(bx, by, RIM));
+        g.lineTo(...P(ax, ay, RIM));
+        g.closePath();
+      }
+      g.fillStyle = alpha(th.text, a);
+      g.fill();
+      g.beginPath();
+      for (let i = 0; i < rim.length; i++) {
+        if (far(i) !== side) continue;
+        const [ax, ay] = rim[i], [bx, by] = rim[(i + 1) % rim.length];
+        g.moveTo(...P(ax, ay, RIM));
+        g.lineTo(...P(bx, by, RIM));
+      }
+      g.strokeStyle = alpha(th.text, 0.3);
+      g.lineWidth = 1;
+      g.stroke();
+    };
+
     const geo = this.geometry(G, up);
     // P is affine, so the hot loops below project with these coefficients instead of calling it
     const [A0, B0] = P(0, 0, 0), [A1, B1] = P(1, 0, 0), [A2, B2] = P(0, 1, 0), [, B3] = P(0, 0, 1);
     const Ax = A1 - A0, Bx = B1 - B0, Ay = A2 - A0, By = B2 - B0, Bz = B3 - B0;
     const XC = Float32Array.from({ length: C }, (_, c) => xs(c));
-    const hov = this.hover ? this.pick(this.hover.x, this.hover.y) : null;
+    const hov = this.hover && !this.moving ? this.pick(this.hover.x, this.hover.y) : null;
     const lit = (r: number) => r === this.sel || r === hov?.r;
-    const cam = `${this.yaw.toFixed(4)}|${this.pitch.toFixed(4)}|${this.w}|${this.h}|${terrain.height}|${terrain.down}|${up}`;
+    const cam = `${this.yaw.toFixed(4)}|${this.pitch.toFixed(4)}|${this.w}|${this.h}|${terrain.height}|${terrain.down}|${up}|${this.moving}`;
 
     // the floor, the back wall and the left rim change with the camera and the replay column, not every step
     this.layer("back", cam, () => {
@@ -594,7 +647,9 @@ export class TrainTerrain extends AxCanvas {
       g.drawImage(this.floor.cv, 0, 0);
       g.restore();
       g.lineWidth = 1;
-      quad([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]]);
+      g.beginPath();
+      rim.forEach(([x, y], i) => (i ? g.lineTo(...P(x, y, 0)) : g.moveTo(...P(x, y, 0))));
+      g.closePath();
       g.strokeStyle = alpha(th.text, 0.3);
       g.stroke();
       quad([[MX, MY, 0], [1 - MX, MY, 0], [1 - MX, 1 - MY, 0], [MX, 1 - MY, 0]]);
@@ -605,42 +660,43 @@ export class TrainTerrain extends AxCanvas {
       for (let p = 0; p <= 8; p++) line3([0, ys(p * 16 - 0.5), 0], [MX * 0.6, ys(p * 16 - 0.5), 0], alpha(th.text, 0.3));
 
       g.beginPath();
-      for (let q = 0; q < geo.floor.length; q += 4) {
+      for (let q = 0; q < (this.moving ? 0 : geo.floor.length); q += 4) {
         g.moveTo(...P(xs(geo.floor[q + 1]), ys(geo.floor[q]), 0));
         g.lineTo(...P(xs(geo.floor[q + 3]), ys(geo.floor[q + 2]), 0));
       }
       g.strokeStyle = alpha(th.text, 0.18);
       g.stroke();
 
-      // the far walls, each with a grid: the back wall every 500 steps and every half unit, the left rim low
-      quad([[0, 1, 0], [1, 1, 0], [1, 1, TOP], [0, 1, TOP]]);
+      // the back wall along the floor's straight back edge, with a grid every 500 steps and every half unit, and the
+      // far side of the rim
+      quad([[rx, 1, 0], [1 - rx, 1, 0], [1 - rx, 1, TOP], [rx, 1, TOP]]);
       g.fillStyle = alpha(th.text, 0.02);
       g.fill();
       g.strokeStyle = alpha(th.text, 0.22);
       g.stroke();
       for (let s = 250; s < steps; s += 250) line3([SX(s), 1, 0], [SX(s), 1, TOP], alpha(th.text, s % 500 ? 0.05 : 0.11));
-      for (let z = 0.25; z < TOP; z += 0.25) line3([0, 1, z], [1, 1, z], alpha(th.text, z % 0.5 ? 0.05 : 0.11));
-      quad([[0, 0, 0], [0, 1, 0], [0, 1, 0.12], [0, 0, 0.12]]);
-      g.fillStyle = alpha(th.text, 0.04);
-      g.fill();
-      g.strokeStyle = alpha(th.text, 0.22);
-      g.stroke();
+      for (let z = 0.25; z < TOP; z += 0.25) line3([rx, 1, z], [1 - rx, 1, z], alpha(th.text, z % 0.5 ? 0.05 : 0.11));
+      band(true, 0.04);
 
     });
     g = this.g;
 
-    // the back wall: loss with a halo, its forecast, validation points, and grad norm low on the wall
+    // the back wall: loss with a halo, its forecast, validation points, and grad norm above it
     {
       const gp = new Path2D(), lp = new Path2D();
+      let gm = d.ranks[0].gnorm[0];
       for (let s = 0; s <= run.cursor; s += 4) {
+        for (let j = Math.max(1, s - 3); j <= s; j++) gm += (d.ranks[0].gnorm[j] - gm) * 0.08;
         const [lx, ly] = P(SX(s), 1, this.lossZ(run.ewma[s]));
         s ? lp.lineTo(lx, ly) : lp.moveTo(lx, ly);
-        const [gx, gy] = P(SX(s), 1, 0.12 * Math.min(2, d.ranks[0].gnorm[s]));
+        const [gx, gy] = P(SX(s), 1, this.gnZ(gm));
         s ? gp.lineTo(gx, gy) : gp.moveTo(gx, gy);
       }
       g.lineWidth = 1;
-      g.strokeStyle = alpha(th.s4, 0.45);
+      g.strokeStyle = alpha(th.s4, 0.7);
       g.stroke(gp);
+      const [gx0, gy0] = P(MX, 1, this.gnZ(1));
+      this.label("GRAD NORM", gx0, gy0 - 10, alpha(th.s4, 0.8), 6.5);
       this.glow(lp, th.s1, 1.3);
       if (run.fit && run.cursor > 600) {
         const fit = run.fit, fp = new Path2D();
@@ -671,14 +727,13 @@ export class TrainTerrain extends AxCanvas {
       g = this.g;
       // the right wall stands behind the terrain from every preset camera, so it is drawn first. Its lower part shows
       // the terrain from the side at the replay step over a grid every pod and every eighth unit, with the profile
-      // glowing, a dashed line at the alert plane and dotted rays from the three highest racks.
-      quad([[1, 0, 0], [1, 1, 0], [1, 1, WALL], [1, 0, WALL]]);
-      g.fillStyle = alpha(th.text, 0.03);
+      // glowing and dotted rays from the three highest racks.
+      quad([[1, ry, 0], [1, 1 - ry, 0], [1, 1 - ry, WALL], [1, ry, WALL]]);
+      g.fillStyle = alpha(th.panel, 0.85);
       g.fill();
       g.strokeStyle = alpha(th.text, 0.25);
       g.stroke();
-      for (let q = 1; q < 4; q++) line3([1, 0, (q / 4) * SEC], [1, 1, (q / 4) * SEC], alpha(th.text, q === 2 ? 0.1 : 0.05));
-      line3([1, 0, PLANE * SEC], [1, 1, PLANE * SEC], alpha(th.accent, 0.5), [3, 3]);
+      for (let q = 1; q < 4; q++) line3([1, ry, (q / 4) * SEC], [1, 1 - ry, (q / 4) * SEC], alpha(th.text, q === 2 ? 0.1 : 0.05));
       for (let r = 0; r <= R; r += 16) line3([1, ys(r - 0.5), 0], [1, ys(r - 0.5), WALL], alpha(th.text, 0.1));
       {
         // the profile averages each rack with its neighbours, and its fill fades toward the floor, so the section
@@ -817,7 +872,7 @@ export class TrainTerrain extends AxCanvas {
       // the terrain, back row first. Each ridge is filled part way so the ridges behind show through, its cause bands
       // stack inside it, and the high stretches glow.
       const hot = new Map<number, Path2D>();
-      for (let r = 0; r < R; r++) {
+      for (let r = 0; r < R; r += this.moving ? 2 : 1) {
         const y = ys(r), rx = A0 + Ay * y, ry = B0 + By * y, base = new Path2D(), lines = new Map<number, Path2D>();
         base.moveTo(rx + Ax * XC[0], ry + Bx * XC[0]);
         let px = 0, py = 0;
@@ -834,7 +889,7 @@ export class TrainTerrain extends AxCanvas {
             if (!p) lines.set(key, (p = new Path2D()));
             p.moveTo(px, py);
             p.lineTo(sx, sy);
-            if (t >= 0 && t !== QUIET && zz > 0.35) {
+            if (t >= 0 && t !== QUIET && zz > 0.35 && !this.moving) {
               let h = hot.get(t);
               if (!h) hot.set(t, (h = new Path2D()));
               h.moveTo(px, py);
@@ -849,7 +904,7 @@ export class TrainTerrain extends AxCanvas {
         g.fill(base);
         // data and network bands, on the rows where either rises; compute stays a plain ridge, since its near-white
         // ink at any strength greys over every ridge
-        if (G.parts && geo.band[r]) {
+        if (G.parts && geo.band[r] && !this.moving) {
           const acc = new Float32Array(up + 1);
           G.parts.forEach((part, j) => {
             if (j === 1) {
@@ -878,7 +933,7 @@ export class TrainTerrain extends AxCanvas {
         }
       }
       // the contours lifted to their height, in a stroke per level for the whole terrain
-      [0, 1].forEach((li) => {
+      (this.moving ? [] : [0, 1]).forEach((li) => {
         const z = li ? 0.75 : 0.33;
         g.strokeStyle = alpha(th.text, 0.25 + li * 0.4);
         g.lineWidth = 1;
@@ -908,8 +963,8 @@ export class TrainTerrain extends AxCanvas {
         g.lineWidth = 1;
         g.strokeStyle = alpha(th.text, 0.06);
         g.beginPath();
-        for (let c = 0; c <= up; c += 3) {
-          for (let r = 0; r < R; r++) {
+        for (let c = 0; c <= up; c += this.moving ? 6 : 3) {
+          for (let r = 0; r < R; r += this.moving ? 2 : 1) {
             const q = (r * C + c) * 2;
             r ? g.lineTo(this.pts[q], this.pts[q + 1]) : g.moveTo(this.pts[q], this.pts[q + 1]);
           }
@@ -917,27 +972,7 @@ export class TrainTerrain extends AxCanvas {
         g.stroke();
       });
 
-      // the alert plane, with a grid, and the line where the terrain breaks through it glowing
-      quad([[MX, MY, PLANE], [1 - MX, MY, PLANE], [1 - MX, 1 - MY, PLANE], [MX, 1 - MY, PLANE]]);
-      g.fillStyle = alpha(th.accent, 0.03);
-      g.fill();
-      g.strokeStyle = alpha(th.accent, 0.35);
-      g.lineWidth = 1;
-      g.stroke();
-      for (let s = 500; s < steps; s += 500) line3([SX(s), MY, PLANE], [SX(s), 1 - MY, PLANE], alpha(th.accent, 0.08));
-      for (let p = 1; p < 8; p++) line3([MX, ys(p * 16 - 0.5), PLANE], [1 - MX, ys(p * 16 - 0.5), PLANE], alpha(th.accent, 0.08));
-      {
-        const cut = new Path2D();
-        for (let q = 0; q < geo.cut.length; q += 4) {
-          cut.moveTo(...P(xs(geo.cut[q + 1]), ys(geo.cut[q]), PLANE));
-          cut.lineTo(...P(xs(geo.cut[q + 3]), ys(geo.cut[q + 2]), PLANE));
-        }
-        this.glow(cut, th.accent, 1, 0.9);
-        const [lx, ly] = P(0, 1 - MY, PLANE);
-        this.label(G.fmt(PLANE * SCALE[terrain.height]), lx - 6, ly, alpha(th.accent, 0.7), 6.5, "right");
-      }
-
-      // a bracketed box over each region above the alert plane, from the plane to its peak, and a pin above its
+      // a bracketed box over each region above the threshold, from the threshold to its peak, and a pin above its
       // highest point carrying the rack and the value there
       geo.cells.slice(0, 5).forEach((cl, n) => {
         const ink = tones[cl.tone === QUIET ? 1 : cl.tone];
@@ -984,11 +1019,7 @@ export class TrainTerrain extends AxCanvas {
         line3([xc, 0, 0], [xc, 1, 0], alpha(th.accent, 0.45), [2, 3]);
       }
 
-      quad([[0, 0, 0], [1, 0, 0], [1, 0, 0.12], [0, 0, 0.12]]);
-      g.fillStyle = alpha(th.text, 0.05);
-      g.fill();
-      g.strokeStyle = alpha(th.text, 0.25);
-      g.stroke();
+      band(false, 0.05);
 
       // below-floor profiles again over the terrain, faint, since the terrain hides most of them from above
       if (U && this.pitch > 0.35) {
@@ -1029,7 +1060,7 @@ export class TrainTerrain extends AxCanvas {
     }
     const [cx, cy] = P(xs(up), 0, 0);
     this.label(`S${run.cursor}`, cx, cy + 10, th.accent, 7.5, "center");
-    for (let p = 0; p < 8; p++) {
+    for (let p = 0; p < 8 && this.pitch > 0.08; p++) {
       const [lx, ly] = P(0, ys(p * 16 + 8), 0);
       this.label(`P${p}`, lx - 8, ly, alpha(th.text, 0.55), 7, "right");
     }

@@ -590,7 +590,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
         <div class="terrain-ctl">
           <ax-segment id="tt-height" label="Up" options="slow=Slow,blame=Blame,data=Data,compute=Compute,network=Network"></ax-segment>
           <ax-segment id="tt-down" label="Down" options="off=Off,blame=Blame,spread=Spread"></ax-segment>
-          <ax-segment id="tt-view" label="View" options="front=Front,iso=Iso"></ax-segment>
+          <ax-segment id="tt-view" label="View" options="flat=Flat,front=Front,iso=Iso"></ax-segment>
         </div>
         <tr-terrain class="fill"></tr-terrain>
       </ax-panel>
