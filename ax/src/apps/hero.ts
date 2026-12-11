@@ -37,9 +37,9 @@ const MX = 0.035, MY = 0.06;
 /** Heights of the alert plane, the cell labels and the deepest value below the floor, in terrain units. */
 const PLANE = 0.56, PIN = 1.45, DZ = 0.8;
 /** The height of the right wall: the section up to 1, then four lanes of per-rack values. */
-const WALL = 2.45;
-/** The lanes' floors and tops on the right wall: temperature, power, all-reduce wait, slow GPUs, blame. */
-const LANE: [number, number][] = [[1.08, 1.22], [1.28, 1.56], [1.62, 1.86], [1.92, 2.14], [2.2, 2.4]];
+const WALL = 2.14;
+/** The lanes' floors and tops on the right wall: power over temperature, slow GPUs, blame under all-reduce wait. */
+const LANE: [number, number][] = [[1.08, 1.56], [1.62, 1.7], [1.76, 2.08]];
 
 interface Grid {
   /** Height from 0 to 1, the raw value, the tone index and the GPU behind each cell, at [r * S + c]. */
@@ -670,12 +670,10 @@ export class TrainTerrain extends AxCanvas {
         this.label(s, lx + 6, ly, alpha(th.text, 0.5), 6.5, "left");
       });
     }
-    // five lanes above the section, one value per rack, each drawn with its own gradation:
-    //   - TEMP: a heat strip, one cell per rack
-    //   - POWER: bars under one gradient for the lane, so a bar brightens as it rises
-    //   - ALL-RED WAIT: an area under a line, with a marker every pod
-    //   - SLOW GPUS: a segment per 4 of the rack's 32 GPUs
-    //   - BLAME: a comb of ticks under a stepped line
+    // three lanes of uneven height above the section, one value per rack in each series:
+    //   - power as bars under one gradient, over temperature as a heat strip filling the lane behind them
+    //   - slow GPUs as a thin row of segments, one per 8 of the rack's 32 GPUs
+    //   - blame as a comb of ticks, under all-reduce wait as a glowing line
     {
       if (this.lane?.at !== up) this.lane = { at: up, l: lanes(up) };
       const L = this.lane.l, hw = (1 - 2 * MY) / R / 2;
@@ -686,77 +684,62 @@ export class TrainTerrain extends AxCanvas {
         g.fillStyle = ink;
         g.fill();
       };
-      const lane = (q: number, name: string, vals: Float32Array, fmt: (v: number) => string, ink: string) => {
+      const lane = (q: number, series: [string, Float32Array, (v: number) => string, string][]) => {
         line3([1, MY, LANE[q][0]], [1, 1 - MY, LANE[q][0]], alpha(th.text, 0.18));
-        let best = 0;
-        for (let r = 1; r < R; r++) if (vals[r] > vals[best]) best = r;
         if (this.pitch > 1.2) return;
         const [lx, ly] = P(1, 1, (LANE[q][0] + LANE[q][1]) / 2);
-        this.label(name, lx + 6, ly - 4, alpha(ink, 0.9), 6.5, "left");
-        this.label(`R${best} ${fmt(vals[best])}`, lx + 6, ly + 5, alpha(th.text, 0.45), 6, "left");
+        series.forEach(([name, vals, fmt, ink], n) => {
+          let best = 0;
+          for (let r = 1; r < R; r++) if (vals[r] > vals[best]) best = r;
+          const y = ly + (n - (series.length - 1) / 2) * 20;
+          this.label(name, lx + 6, y - 4, alpha(ink, 0.9), 6.5, "left");
+          this.label(`R${best} ${fmt(vals[best])}`, lx + 6, y + 5, alpha(th.text, 0.45), 6, "left");
+        });
       };
       for (const [z0, z1] of LANE) {
         quad([[1, MY, z0], [1, 1 - MY, z0], [1, 1 - MY, z1], [1, MY, z1]]);
         g.fillStyle = alpha(th.void, 0.35);
         g.fill();
       }
-      for (let r = 0; r < R; r++) cell(r, ...LANE[0], alpha(th.s4, Math.max(0.04, Math.min(1, (L.temp[r] - 58) / 24) ** 1.5)));
-      lane(0, "TEMP", L.temp, (v) => `${v.toFixed(0)}°C`, th.s4);
+      for (let r = 0; r < R; r++) cell(r, ...LANE[0], alpha(th.s4, 0.03 + 0.5 * Math.max(0, Math.min(1, (L.temp[r] - 58) / 24)) ** 1.5));
       {
-        const [a, b] = [P(1, 0.5, LANE[1][1]), P(1, 0.5, LANE[1][0])];
+        const [a, b] = [P(1, 0.5, LANE[0][1]), P(1, 0.5, LANE[0][0])];
         const grad = g.createLinearGradient(a[0], a[1], b[0], b[1]);
         grad.addColorStop(0, alpha(th.s1, 0.95));
-        grad.addColorStop(1, alpha(th.s1, 0.08));
-        for (let r = 0; r < R; r++) cell(r, LANE[1][0], span(1, (L.power[r] - 560) / 160), grad, 0.2);
+        grad.addColorStop(1, alpha(th.s1, 0.05));
+        for (let r = 0; r < R; r++) cell(r, LANE[0][0], span(0, (L.power[r] - 540) / 200), grad, 0.35);
       }
-      lane(1, "POWER", L.power, (v) => `${v.toFixed(0)} W`, th.s1);
+      lane(0, [["POWER", L.power, (v) => `${v.toFixed(0)} W`, th.s1], ["TEMP", L.temp, (v) => `${v.toFixed(0)}°C`, th.s4]]);
+      for (let r = 0; r < R; r++) {
+        const lit = Math.round(L.slow[r] / 8), z0 = LANE[1][0], dz = (LANE[1][1] - z0) / 4;
+        for (let q = 0; q < 4; q++) cell(r, z0 + q * dz, z0 + q * dz + dz * 0.7, q < lit ? alpha(th.text, 0.85) : alpha(th.text, 0.07), 0.2);
+      }
+      lane(1, [["SLOW GPUS", L.slow, (v) => `${v}/32`, th.text]]);
       {
+        let bm = 1e-6;
+        for (let r = 0; r < R; r++) bm = Math.max(bm, L.blame[r]);
+        g.lineWidth = 1;
+        g.strokeStyle = alpha(th.accent, 0.45);
+        g.beginPath();
+        for (let r = 0; r < R; r++) {
+          if (!L.blame[r]) continue;
+          g.moveTo(...P(1, ys(r), LANE[2][0]));
+          g.lineTo(...P(1, ys(r), span(2, L.blame[r] / bm)));
+        }
+        g.stroke();
         let lo = Infinity, hi = -Infinity;
         for (const v of L.wait) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
-        const zw = (r: number) => span(2, 0.08 + (0.9 * (L.wait[r] - lo)) / Math.max(1e-6, hi - lo));
-        const area = new Path2D(), ln = new Path2D();
-        area.moveTo(...P(1, ys(0), LANE[2][0]));
-        for (let r = 0; r < R; r++) {
-          const pt = P(1, ys(r), zw(r));
-          area.lineTo(...pt);
-          r ? ln.lineTo(...pt) : ln.moveTo(...pt);
-        }
-        area.lineTo(...P(1, ys(R - 1), LANE[2][0]));
-        area.closePath();
-        g.fillStyle = alpha(th.s3, 0.14);
-        g.fill(area);
-        this.glow(ln, th.s3, 1, 0.85);
+        const zw = (r: number) => span(2, 0.1 + (0.85 * (L.wait[r] - lo)) / Math.max(1e-6, hi - lo));
+        const ln = new Path2D();
+        for (let r = 0; r < R; r++) r ? ln.lineTo(...P(1, ys(r), zw(r))) : ln.moveTo(...P(1, ys(r), zw(r)));
+        this.glow(ln, th.s3, 1, 0.9);
         g.fillStyle = th.s3;
         for (let r = 8; r < R; r += 16) {
           const [mx, my] = P(1, ys(r), zw(r));
           g.fillRect(mx - 1.5, my - 1.5, 3, 3);
         }
       }
-      lane(2, "ALL-RED WAIT", L.wait, (v) => `${v.toFixed(1)} ms`, th.s3);
-      for (let r = 0; r < R; r++) {
-        const lit = Math.round(L.slow[r] / 4), z0 = LANE[3][0], dz = (LANE[3][1] - z0) / 8;
-        for (let q = 0; q < 8; q++) cell(r, z0 + q * dz, z0 + q * dz + dz * 0.7, q < lit ? alpha(th.text, 0.85) : alpha(th.text, 0.07), 0.2);
-      }
-      lane(3, "SLOW GPUS", L.slow, (v) => `${v}/32`, th.text);
-      let bm = 1e-6;
-      for (let r = 0; r < R; r++) bm = Math.max(bm, L.blame[r]);
-      const step = new Path2D();
-      g.lineWidth = 1;
-      g.strokeStyle = alpha(th.accent, 0.35);
-      g.beginPath();
-      for (let r = 0; r < R; r++) {
-        const zz = span(4, L.blame[r] / bm);
-        if (L.blame[r] > 0) {
-          g.moveTo(...P(1, ys(r), LANE[4][0]));
-          g.lineTo(...P(1, ys(r), zz));
-        }
-        const a = P(1, ys(r) + hw, zz), b = P(1, ys(r) - hw, zz);
-        r ? step.lineTo(...a) : step.moveTo(...a);
-        step.lineTo(...b);
-      }
-      g.stroke();
-      this.glow(step, th.accent, 1, 0.8);
-      lane(4, "BLAME", L.blame, share, th.accent);
+      lane(2, [["ALL-RED WAIT", L.wait, (v) => `${v.toFixed(1)} ms`, th.s3], ["BLAME", L.blame, share, th.accent]]);
       const [wx, wy] = P(1, 1, WALL);
       this.label(`S${run.cursor}`, wx + 6, wy, th.accent, 7);
     }
