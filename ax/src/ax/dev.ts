@@ -24,7 +24,6 @@ const BODY = `
     <ax-rule>Motion</ax-rule>
     <ax-segment label="Dialect" data-key="dialect" options="snap=Snap,stepped=Stepped,glide=Glide" tip="Easing and pace for all motion. Snap settles fast, stepped moves in quantized steps, glide decelerates slowly." tip-code="--ax-mease"></ax-segment>
     <ax-segment label="Updates" data-key="updates" options="tail=Tail,roll=Roll,off=Off" tip="Changed digits in readouts. Tail: a tint and underline that decay over four data ticks. Roll: digits drop in. Segment bars light new cells in sequence either way." tip-code=".ax-d"></ax-segment>
-    <ax-toggle label="Live heads" data-key="heads" tip="Pen point on the newest sample of each live line." tip-code="ax-line[live]"></ax-toggle>
     <ax-segment label="Tab change" data-key="tabs" options="crossfade=Crossfade,entry=Entry,none=None" tip="Crossfade: the old and new stages crossfade. Entry: the old stage fades out quickly while the new one assembles row by row, as frames trace, bands wipe open, titles decode and plots reveal. Any click or key ends the assembly, and with live data off the stages crossfade instead. None: a cut." tip-code="swap()"></ax-segment>
     <ax-segment label="Alert" data-key="alert" options="off=Still,blink=Blink,pulse=Pulse" tip="Motion on alert cells, rows, tags and pips. Blink: a short dip every 1.3 s. Pulse: opacity breathes between full and 40% over 1.6 s." tip-code=".is-blink"></ax-segment>
     <ax-rule>Data</ax-rule>

@@ -385,7 +385,7 @@ export class AxLine extends AxCanvas {
     g.restore();
 
     // live heads: the newest sample of each series as a pen point, so an arriving sample reads as the pen moving
-    if (re >= 1 && this.store.s.heads && this.hasAttribute("live") && this.store.s.live && i1 === n - 1) {
+    if (re >= 1 && this.hasAttribute("live") && this.store.s.live && i1 === n - 1) {
       S.forEach((s, si) => {
         const x = X(i1), y = Y(at(s, i1 - off));
         g.fillStyle = alpha(th.void, 0.9);

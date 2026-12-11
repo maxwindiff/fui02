@@ -60,7 +60,6 @@ export interface Settings {
   live: boolean;
   dialect: string;
   updates: string;
-  heads: boolean;
   alert: string;
   tabs: string;
   sceneLidar: boolean;
@@ -93,7 +92,6 @@ export const DEFAULTS: Settings = {
   live: true,
   dialect: "snap",
   updates: "roll",
-  heads: true,
   alert: "off",
   tabs: "entry",
   sceneTrail: true,
