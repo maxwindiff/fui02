@@ -687,10 +687,12 @@ export class TrainTerrain extends AxCanvas {
     //   - right: the terrain seen from the side at the replay step as bars, slow GPUs as a strip brighter with more
     //     of the rack's 32 GPUs more than 3% slower than the median, and blame as a comb of ticks
     //   - left: power as bars under one gradient over temperature as a heat strip, and all-reduce wait as a line
-    // A column of tags beside each side's far corner names its bands, each joined by an elbow to its band, with the
-    // band's highest rack and its value. Both sides draw over the terrain, even the one behind it, so that their
-    // bands stay legible from every camera.
+    // A side facing the camera draws over the terrain, with a column of tags beside its far corner naming its bands,
+    // each joined by an elbow to its band, with the band's highest rack and its value. A side facing away draws
+    // before the terrain, on a lighter backing and without tags, so the terrain covers it the way it stands.
+    const farSide = (x: 0 | 1) => (x ? sy0 > 0 : sy0 < 0);
     const rackSide = (x: 0 | 1) => {
+      const away = farSide(x);
       if (this.lane?.at !== up) this.lane = { at: up, l: lanes(up) };
       const L = this.lane.l, hw = (1 - 2 * MY) / R / 2, B = SIDE[x], X0 = A0 + Ax * x, Y0 = B0 + Bx * x;
       const span = (q: number, v: number) => B[q][0] + (B[q][1] - B[q][0]) * Math.max(0, Math.min(1, v));
@@ -722,7 +724,7 @@ export class TrainTerrain extends AxCanvas {
         g.fill(p);
       };
       quad([[x, MY, B[0][0]], [x, 1 - MY, B[0][0]], [x, 1 - MY, RIM - 0.008], [x, MY, RIM - 0.008]]);
-      g.fillStyle = alpha(th.void, 0.6);
+      g.fillStyle = alpha(th.void, away ? 0.3 : 0.6);
       g.fill();
       for (const [z0] of B.slice(1)) line3([x, MY, z0 - 0.007], [x, 1 - MY, z0 - 0.007], alpha(th.text, 0.14));
       type Tag = [number, string, string, Float32Array, (v: number) => string];
@@ -764,7 +766,7 @@ export class TrainTerrain extends AxCanvas {
           [0, "TEMP", th.s4, L.temp, (v) => `${v.toFixed(0)}°C`],
         ];
       }
-      if (Math.abs(this.yaw) < 0.25) return;
+      if (away || Math.abs(this.yaw) < 0.25) return;
       // each side's tags stand beside its far corner
       const [cx, cy] = P(x, 1, RIM / 2);
       this.callouts(th, cx, cy, P(0.5, 0.5, 0)[0], tags.map(([q, name, ink, vals, fmt]) => {
@@ -944,6 +946,8 @@ export class TrainTerrain extends AxCanvas {
     // everything from the right wall to the front rim, again redrawn only when the camera, column or highlight changes
     this.layer("terrain", cam, () => {
       g = this.g;
+      for (const x of [0, 1] as const) if (farSide(x)) rackSide(x);
+
       // the terrain, back row first. Each ridge is filled part way so the ridges behind show through, its cause bands
       // stack inside it, and the high stretches glow.
       const hot = new Map<number, Path2D>();
@@ -1082,8 +1086,7 @@ export class TrainTerrain extends AxCanvas {
 
       band(false, 0.05);
 
-      rackSide(0);
-      rackSide(1);
+      for (const x of [0, 1] as const) if (!farSide(x)) rackSide(x);
 
       // the border wall's front carries the fleet over the run, one value per sample in each band:
       //   - slow GPUs as bars
@@ -1151,7 +1154,7 @@ export class TrainTerrain extends AxCanvas {
           g.stroke();
         }
 
-        // the front's callouts stand beside its left corner
+        // the front's callouts stand beside its corner on the side facing away, where the side carries no tags or pods
         {
           const tags: [number, string, string, string][] = [
             [3, "EVENTS", th.s3, `${d.events.filter((e) => e.step <= run.cursor).length}`],
@@ -1159,9 +1162,9 @@ export class TrainTerrain extends AxCanvas {
             [1, "STEP", th.s1, `${F.step[up].toFixed(0)} ms`],
             [0, "SLOW", th.text, `${F.slow[up]} GPU`],
           ];
-          const [cx, cy] = P(0, 0, RIM / 2);
+          const fx = sy0 > 0.05 ? 1 : 0, [cx, cy] = P(fx, 0, RIM / 2);
           this.callouts(th, cx, cy, P(0.5, 0.5, 0)[0], tags.map(([q, name, ink, val]) => {
-            const [ax, ay] = P(MX, 0, (LANE[q][0] + LANE[q][1]) / 2);
+            const [ax, ay] = P(fx ? 1 - MX : MX, 0, (LANE[q][0] + LANE[q][1]) / 2);
             return { ax, ay, name, val, ink };
           }));
         }
@@ -1225,10 +1228,10 @@ export class TrainTerrain extends AxCanvas {
     }
     const [cx, cy] = P(xs(up), 0, 0);
     this.label(`S${run.cursor}`, cx, cy + 10, th.accent, 7.5, "center");
-    // pods along the border wall's right side, under its foot, where no callout stands
+    // pods along whichever side faces the camera, under its foot, outside the floor
     for (let p = 0; p < 8 && Math.abs(this.yaw) >= 0.25; p++) {
-      const [lx, ly] = P(1, ys(p * 16 + 8), 0);
-      this.label(`P${p}`, lx + (sy0 < 0 ? 8 : -8), ly + 8, alpha(th.text, 0.55), 7, sy0 < 0 ? "left" : "right");
+      const near = sy0 < 0 ? 1 : 0, [lx, ly] = P(near, ys(p * 16 + 8), 0);
+      this.label(`P${p}`, lx + (near ? 8 : -8), ly + 8, alpha(th.text, 0.55), 7, near ? "left" : "right");
     }
 
     const lx0 = this.w - 78;
