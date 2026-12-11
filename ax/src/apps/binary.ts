@@ -319,6 +319,9 @@ export class Listing extends AxCanvas {
     const f = bin.d.functions.find((x) => x.name === bin.fn);
     let lane = 0;
     const lanes = 6;
+    // branch lines add up where they share a target or run side by side
+    g.save();
+    g.globalCompositeOperation = th.light ? "multiply" : "lighter";
     for (const ins of f?.insns ?? []) {
       if (ins.t == null) continue;
       const y0 = pos.get(ins.a), y1 = pos.get(ins.t);
@@ -343,6 +346,7 @@ export class Listing extends AxCanvas {
         g.fill();
       }
     }
+    g.restore();
     const k = this.top / Math.max(1, bin.lines.length);
     g.fillStyle = alpha(th.text, 0.18);
     g.fillRect(this.w - 2, k * this.h, 2, Math.max(10, (rows / bin.lines.length) * this.h));
@@ -909,6 +913,8 @@ export class CfgView extends AxCanvas {
     const lw = 1 / this.pan.k + 0.3;
     const inRipple = (n: Node) => n === sel || this.ripple.has(n.b.id);
     g.save();
+    // edges add up where they run together or meet, so the blocks many edges enter stand out
+    g.globalCompositeOperation = th.light ? "multiply" : "lighter";
     g.translate(this.pan.x, this.pan.y);
     g.scale(this.pan.k, this.pan.k);
     for (const e of this.edges) {

@@ -308,6 +308,7 @@ export class Store extends EventTarget {
     root.classList.toggle("ax-fill-graded", this.s.fill === "graded");
     root.classList.toggle("ax-depth-lifted", this.s.depth === "lifted");
     root.classList.toggle("ax-print", !!PALETTES[this.s.palette].print);
+    root.classList.toggle("ax-light", isLight(PALETTES[this.s.palette].void));
     for (const k of ["dialect", "updates"] as const)
       for (const v of CHOICES[k]) root.classList.toggle(`ax-${k}-${v}`, this.s[k] === v);
   }
@@ -324,6 +325,17 @@ export function scope(screen: HTMLElement, st: Store) {
   st.apply(screen);
   AxCanvas.rescope();
   st.addEventListener("change", () => AxCanvas.invalidateAll());
+}
+
+/** Runs `draw` on `g` with overlaps adding up, as `AxCanvas.blend()` describes, for code that draws outside a view. */
+export function additive(g: CanvasRenderingContext2D, th: Theme, draw: () => void) {
+  g.save();
+  g.globalCompositeOperation = th.light ? "multiply" : "lighter";
+  try {
+    draw();
+  } finally {
+    g.restore();
+  }
 }
 
 /** The store that styles `node`: the one scoped to its nearest `ax-screen`, or the page-wide store. */
@@ -1075,6 +1087,14 @@ export abstract class AxCanvas extends AxElement {
   protected font(px: number, mono = true, weight = 500) {
     const th = this.theme();
     this.g.font = `${weight} ${this.fs(px)}px ${mono ? th.mono : th.font}`;
+  }
+
+  /**
+   * Runs `draw` so that its strokes and fills add up where they overlap: toward white on a dark palette, and darker
+   * on a light one, as overprinted ink does. Marks drawn at partial strength then show how many of them meet.
+   */
+  protected blend(draw: () => void) {
+    additive(this.g, this.theme(), draw);
   }
 
   /** A data line with an optional soft additive halo from the glow setting. */

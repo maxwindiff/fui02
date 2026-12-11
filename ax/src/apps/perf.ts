@@ -676,7 +676,8 @@ export class TraceOverview extends AxCanvas {
     if (!t || !this.dens.length) return;
     const g = this.g;
     const n = this.n;
-    const rh = (this.h - 6) / t.ranks.length;
+    // the ranks take a row each, and a sum row under them overlays all of them
+    const sh = 10, rh = (this.h - 7 - sh) / t.ranks.length, sy = 2 + t.ranks.length * rh;
     const tones = [th.s4, th.s1, th.accent, th.s2, th.s3];
     // the minimap is a recessed well with scanline bars, so it reads as an instrument above the tracks, not as one
     g.fillStyle = alpha(th.void, 0.55);
@@ -693,6 +694,19 @@ export class TraceOverview extends AxCanvas {
         else continue;
         g.fillRect(LEFT + x, y + 1, 1, rh - 2);
       }
+    });
+    // each rank's phases at a third of full strength, adding up where the ranks run the same phase at the same time,
+    // so the steps where all of them agree reach full ink and a rank out of step leaves a fainter smear
+    this.label("Σ", 4, sy + sh / 2, alpha(th.text, 0.5), 7.5);
+    this.blend(() => {
+      for (const d of this.dens)
+        for (let x = 0; x < n; x++) {
+          let c = -1;
+          for (let k = 0; k < 5; k++) if (d[x * 6 + k]) c = k;
+          if (c < 0) continue;
+          g.fillStyle = alpha(tones[c], 0.3);
+          g.fillRect(LEFT + x, sy + 1, 1, sh - 2);
+        }
     });
     g.fillStyle = alpha(th.void, 0.45);
     for (let y = 2; y < this.h - 4; y += 2) g.fillRect(LEFT, y, n, 1);
@@ -1050,7 +1064,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   stage.innerHTML = `
     <ax-split id="pf-left" dir="col" sizes="62,38">
       <ax-panel code="P1" title="Trace" sub="Timeline" id="pf-trace-panel">
-        <pf-overview style="flex:0 0 34px"></pf-overview>
+        <pf-overview style="flex:0 0 46px"></pf-overview>
         <pf-trace class="fill"></pf-trace>
       </ax-panel>
       <ax-split id="pf-bottom" dir="row" sizes="40,28,32">
