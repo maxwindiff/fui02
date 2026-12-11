@@ -630,6 +630,8 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   segs.height.addEventListener("change", () => ((terrain.height = segs.height.value as Height), hero.refresh()));
   segs.down.addEventListener("change", () => ((terrain.down = segs.down.value as Down), hero.refresh()));
   segs.view.addEventListener("change", () => hero.setView(segs.view.value as View));
+  // a drag leaves every preset camera, so none of them stays selected
+  hero.addEventListener("orbit", () => (segs.view.value = ""));
   const kpis = stage.querySelector("#tr-kpis")!;
   const stat = (label: string, tip: string, tone?: string) => {
     const s = document.createElement("ax-stat") as AxStat;

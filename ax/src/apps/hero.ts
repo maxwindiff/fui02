@@ -323,6 +323,7 @@ export class TrainTerrain extends AxCanvas {
     this.cv.addEventListener("pointermove", (e) => {
       if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 3) {
         d.moved = true;
+        if (!this.moving) this.dispatchEvent(new Event("orbit"));
         this.dragged = true;
         this.moving = true;
         this.yaw = Math.max(-1.2, Math.min(1.2, d.yaw + (e.clientX - d.x) * 0.006));
