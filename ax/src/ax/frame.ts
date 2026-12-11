@@ -1,6 +1,6 @@
 import { AxElement, el, scope, store, storeOf, type Store } from "./core";
 import { morph } from "./layout";
-import { heartbeat, watchAlerts } from "./motion";
+import { watchAlerts } from "./motion";
 
 /**
  * The root of an AX surface. Without its own store a screen follows the page-wide `store`, which styles the
@@ -64,7 +64,6 @@ export class AxPanel extends AxElement {
     if (!this.hasAttribute("title") && !this.hasAttribute("code") && !head.querySelector("[slot]")) head.hidden = true;
     this.append(head, body);
     this.attributeChangedCallback();
-    this.whileConnected(() => heartbeat(this, this.codeEl));
   }
 
   attributeChangedCallback() {

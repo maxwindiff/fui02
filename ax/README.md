@@ -184,7 +184,7 @@ All motion runs from two clocks in `core.ts`:
 - `ticker` runs once per animation frame, capped by the frame-rate setting, and scales `dt` by the data-speed setting.
 - `onData()` runs a 10 Hz data clock on top of the ticker. Every feed on a page updates on the same tick, so the browser composites one frame per tick. Separate timers would each force their own frame, and on a 120 Hz display that adds up to a composite on nearly every vsync.
 
-No CSS animation loops. Each one is finite and starts when data or the view changes, so a screen of static charts uses no GPU time between updates. The heartbeat is the one motion that runs at rest, and it steps on the data clock.
+No CSS animation loops. Each one is finite and starts when data or the view changes, so a screen of static charts uses no GPU time between updates.
 
 The dialect setting (snap, stepped, glide) sets `--ax-mdur` and `--ax-mease`, the duration multiplier and easing for every motion rule in `ax.css`. Script-driven motion reads the same multiplier from `DIALECTS`.
 
@@ -271,7 +271,6 @@ With `entry`, after an app mounts, `assemble(stage)` in `layout.ts` builds its p
 
 The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its reveal from `arrival()`. By default a canvas wipes on from the left behind short ticks at the edge, and the 3D views fade up instead, since a wipe would slice their solids. `ax-line` draws on from the left, axes and all, behind a pen head on its first series. `ax-bars` raises its bins from the left, and `ax-heat` lands its columns one after another, each lifted toward the text ink while it lands. A view with an entry sequence of its own sets `arrive = "own"` and listens for `assemble` on the stage, whose `detail.at(node)` gives the time the contents of the node's panel start. Interp plays its prompt sequence from then, and RE starts its CFG ignition then. A pointer press, key or wheel ends the assembly on its final state, through `endAssembly()`. It does not run under reduced motion or with live data off, since live off asks for the still document.
 
-**Heartbeat** (`beat`). While live data is on, a short dash at 70% ink runs along the foot of the header band of each titled top-level panel. It leaves the code chip once every 8 s, each panel at its own phase, steps 32 px on each tick of the data clock, and goes out of sight before it would pass the panel's right edge. The chip inverts for the first two ticks. While the panel holds content in the alert state, the dash is red. `heartbeat()` in `motion.ts` writes one transform per moving dash per tick, so the heartbeat adds no frames of its own. Like the table sparkline highlight, it keeps running at rest, and it stops under reduced motion and with live data off.
 
 ### Layout changes
 
@@ -287,7 +286,6 @@ The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its rev
 `Orbit` gives a stage of split panes a second layout, after the holo-tablet in Ender's Game. An app builds one with `new Orbit(root, key, slots)`, where `root` is the outermost split and `slots` maps each panel's index code to its place as fractions of the stage, `[x, y, w, h, frame?]`. In orbit mode:
 
 - The splits step aside, and each panel floats at its slot as a rail panel without fill, or as a bare one where the slot says so.
-- The heartbeat dash of a rail panel runs along its rail.
 - Dragging a panel by its head moves it, snapped to 1/400 of the stage, and the place persists under `key`. The panel takes a fill while it moves. A drop that covers more than a quarter of another panel puts the panel back where it was.
 - Panel heads take keyboard focus. The arrow keys move the focused panel, in finer steps with Shift, and Home puts it back in its slot. A double click on the empty stage puts every panel back.
 - `ax-links` keeps faint leaders between the views that show the selection. They run from the view whose panel sits nearest the middle of the screen, so they converge on the work.
@@ -315,7 +313,7 @@ Every canvas is an image to screen readers. The toolkit plots label it with a su
 The table, overview track, strip, timeline, network view and findings list take keyboard focus. Arrow keys move the selection, window or playhead, as each entry in COMPONENTS.md describes. A focus ring in the accent ink appears on keyboard focus only.
 
 With reduced motion, data still updates, and all of this motion stops:
-- the tab-entry assembly, the heartbeat and the view transitions
+- the tab-entry assembly and the view transitions
 - alert loops, rolling digits, segment fills and canvas tweens
 - text decodes, table row moves, and log and findings entrances
 - finding diagram draw-ins

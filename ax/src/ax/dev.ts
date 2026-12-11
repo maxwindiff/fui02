@@ -7,7 +7,8 @@ const BODY = `
   <div class="dev__body">
     <ax-rule>Palette</ax-rule>
     <ax-segment class="dev__pal" data-key="palette" tip="Color preset: void, panel, band, hairline, text, accent, four series inks and three status inks." tip-code="--ax-*"></ax-segment>
-    <ax-rule data-fold>Density</ax-rule>
+    <ax-rule data-fold>Type · Density</ax-rule>
+    <ax-slider label="Text size" data-key="scale" min="0.85" max="1.6" step="0.01" unit="x" tip="Multiplier on every type tier, row height and plot label." tip-code="--ax-scale"></ax-slider>
     <ax-segment label="Row density" data-key="density" options="dense=Dense,compact=Compact,cozy=Cozy" tip="Height of table rows, key/value rows and log lines: 15, 18 or 22 px at scale 1." tip-code="--ax-row"></ax-segment>
     <ax-toggle label="Zebra rows" data-key="zebra" tip="Alternate row tint in tables. Off leaves only the header rule, as in the references." tip-code=".ax-zebra"></ax-toggle>
     <ax-rule data-fold>Surface</ax-rule>
@@ -25,7 +26,6 @@ const BODY = `
     <ax-segment label="Updates" data-key="updates" options="tail=Tail,roll=Roll,off=Off" tip="Changed digits in readouts. Tail: a tint and underline that decay over four data ticks. Roll: digits drop in. Segment bars light new cells in sequence either way." tip-code=".ax-d"></ax-segment>
     <ax-toggle label="Live heads" data-key="heads" tip="Pen point on the newest sample of each live line." tip-code="ax-line[live]"></ax-toggle>
     <ax-segment label="Tab change" data-key="tabs" options="crossfade=Crossfade,entry=Entry,none=None" tip="Crossfade: the old and new stages crossfade. Entry: the old stage fades out quickly while the new one assembles row by row, as frames trace, bands wipe open, titles decode and plots reveal. Any click or key ends the assembly, and with live data off the stages crossfade instead. None: a cut." tip-code="swap()"></ax-segment>
-    <ax-toggle label="Heartbeat" data-key="beat" tip="Every 8 s a dash leaves each panel's code chip and runs along the foot of its header band, stepping on the data clock. The chip inverts as it leaves. Red on panels with alerts. Live data only." tip-code=".ax-panel__beat"></ax-toggle>
     <ax-segment label="Alert" data-key="alert" options="off=Still,blink=Blink,pulse=Pulse" tip="Motion on alert cells, rows, tags and pips. Blink: a short dip every 1.3 s. Pulse: opacity breathes between full and 40% over 1.6 s." tip-code=".is-blink"></ax-segment>
     <ax-rule>Data</ax-rule>
     <ax-toggle label="Live data" data-key="live" tip="Feeds and replays push new samples. Off freezes them." tip-code=".ax-still"></ax-toggle>

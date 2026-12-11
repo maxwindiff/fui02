@@ -62,7 +62,6 @@ export interface Settings {
   heads: boolean;
   alert: string;
   tabs: string;
-  beat: boolean;
   sceneLidar: boolean;
   sceneCuts: boolean;
   sceneRing: boolean;
@@ -96,7 +95,6 @@ export const DEFAULTS: Settings = {
   heads: true,
   alert: "off",
   tabs: "entry",
-  beat: false,
   sceneTrail: true,
   sceneLidar: true,
   sceneCuts: true,

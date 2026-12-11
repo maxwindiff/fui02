@@ -211,15 +211,7 @@ ax-panel[variant="bare"] .ax-panel__code { background: none; color: var(--ax-ton
   color: var(--ax-text);
 }
 .ax-panel__title b { font-weight: 600; color: var(--ax-text); }
-/* heartbeat (motion.ts): a dash along the foot of the header band, stepped along by the data clock */
 .ax-panel__head { position: relative; }
-.ax-panel__beat { position: absolute; left: 0; bottom: 0; width: 24px; height: 2px; background: var(--ax-t70); pointer-events: none; visibility: hidden; will-change: transform; }
-.ax-panel__beat.is-on { visibility: visible; }
-.ax-panel__beat.is-alert { background: var(--ax-alert); }
-.ax-panel__code.is-beat { background: var(--ax-tone); color: var(--ax-void); }
-/* a rail panel has no band, so its dash runs along the rail; a bare panel has neither */
-ax-panel[variant="rail"] .ax-panel__beat { bottom: auto; top: -3px; }
-ax-panel[variant="bare"] .ax-panel__beat { display: none; }
 /* badge is always muted; the active panel keeps the solid chip */
 ax-panel[active] .ax-panel__code { background: var(--ax-tone); color: var(--ax-void); box-shadow: none; }
 ax-panel[variant="rail"] .ax-panel__code,
@@ -839,8 +831,20 @@ html.ax-swap-asm::view-transition-new(ax-swap) { animation: none; }
 
 .dev { display: none; width: calc(268px * var(--ax-scale)); padding: 10px 10px 10px 0; overflow: auto; user-select: none; scrollbar-width: thin; scrollbar-color: var(--ax-line) transparent; }
 .dev__body { display: flex; flex-direction: column; gap: 7px; padding-top: 4px; }
-.dev__body ax-rule { margin-top: 6px; }
-.dev__sec { display: flex; flex-direction: column; gap: 7px; }
+/* section heads sit on a band, like panel heads, so they stand apart from the control labels under them */
+.dev__body > ax-rule {
+  margin-top: 10px;
+  padding: 0 6px;
+  height: calc(19px * var(--ax-scale));
+  background: var(--ax-band);
+  color: var(--ax-text);
+  box-shadow: inset 2px 0 0 var(--ax-accent);
+}
+.dev__body > ax-rule:first-child { margin-top: 0; }
+.dev__body > ax-rule::after { display: none; }
+.dev__body > ax-rule .dev__chev { margin-left: auto; }
+.dev__body > ax-rule[aria-expanded="false"]:not(:hover, :focus-visible) { box-shadow: inset 2px 0 0 var(--ax-t45); color: var(--ax-t70); }
+.dev__sec { display: flex; flex-direction: column; gap: 7px; padding: 2px 2px 4px; }
 .dev__sec[hidden] { display: none; }
 .dev__fold { cursor: pointer; }
 .dev__fold:hover, .dev__fold:focus-visible { color: var(--ax-text); outline: none; }
