@@ -526,7 +526,7 @@ export class TrainTerrain extends AxCanvas {
     return 0.7 + 1.2 * ((v - lo) / Math.max(1e-6, hi - lo));
   }
 
-  /** Each rank's own loss, smoothed as the run's loss is, for the strip behind the loss curve. */
+  /** Each rank's own loss, smoothed as the run's loss is, for the back edge of the strip behind the loss curve. */
   private rankLoss() {
     const d = run.d!;
     if (this.rl?.of !== d) {
@@ -939,7 +939,7 @@ export class TrainTerrain extends AxCanvas {
         // how much a crossing at step st and height z fades, away from the chart's span
         const near = (st: number, z: number) => (st < 0 || st > steps ? 0.45 : 1) * (z > TOP ? 1 - (z - TOP) / (H - TOP) : 1);
         g.lineWidth = 1;
-        for (const [y, k] of [[1, 1], [BACK, 0.5]] as const) {
+        for (const [y, k] of [[1, 1], [BACK, 0.22]] as const) {
           for (let st = -500; st <= steps + 500; st += 250) {
             if (k < 1 && st % 500) continue;
             fade([SX(st), y, 0], [SX(st), y, H], (st % 500 ? 0.05 : 0.11) * k * near(st, 0), 0.02, 0.45);
@@ -952,8 +952,8 @@ export class TrainTerrain extends AxCanvas {
         for (let st = -500; st <= steps + 500; st += 500)
           for (let z = 0; z < H; z += 0.5) {
             const a = near(st, z);
-            fade([SX(st), 1, z], [SX(st), BACK + 0.35, z], 0.09 * a, 0, 0.3);
-            for (const [y, k] of [[1, 0.5], [BACK, 0.28]] as const) {
+            fade([SX(st), 1, z], [SX(st), BACK + 0.15, z], 0.08 * a, 0, 0.75);
+            for (const [y, k] of [[1, 0.5], [BACK, 0.12]] as const) {
               if (!z) continue;
               const [cx, cy] = P(SX(st), y, z);
               g.fillStyle = alpha(th.text, k * a);
@@ -973,27 +973,23 @@ export class TrainTerrain extends AxCanvas {
     const lossWall = () => {
       const gp = new Path2D(), lp = new Path2D();
       const gsm = this.gnorm();
-      // Behind the loss, a strip runs back in depth with each rank's own loss at its own depth, so the curve reads as
-      // a line from a flat camera and as a ribbon from a raised one, twisting where one rank's loss leaves the rest.
+      // Behind the loss, a strip runs back in depth to the highest of the ranks' own losses, so the curve reads as a
+      // line from a flat camera and as a ribbon from a raised one, twisting where one rank's loss rises above the rest.
       {
-        const rl = this.rankLoss(), dep = (r: number) => 1 + 0.045 * (r + 1);
-        const edge = (r: number, back = false) => {
-          const pts: [number, number][] = [];
-          for (let s = 0; s <= run.cursor; s += 4) pts.push(P(SX(s), r < 0 ? 1 : dep(r), this.lossZ(r < 0 ? run.ewma[s] : rl[r][s])));
-          return back ? pts.reverse() : pts;
-        };
-        for (let r = 0; r < rl.length; r++) {
-          const band = new Path2D(), ln = new Path2D();
-          [...edge(r - 1), ...edge(r, true)].forEach((q, i) => (i ? band.lineTo(...q) : band.moveTo(...q)));
-          band.closePath();
-          g.fillStyle = alpha(th.s1, 0.07 - 0.012 * r);
-          g.fill(band);
-          edge(r).forEach((q, i) => (i ? ln.lineTo(...q) : ln.moveTo(...q)));
-          g.lineWidth = 1;
-          g.strokeStyle = alpha(th.s1, 0.28 - 0.05 * r);
-          g.stroke(ln);
-        }
-        const [ax, ay] = P(SX(run.cursor), 1, this.lossZ(run.ewma[run.cursor])), [bx, by] = P(SX(run.cursor), dep(rl.length - 1), this.lossZ(rl[rl.length - 1][run.cursor]));
+        const rl = this.rankLoss(), D = 1.14, hi = (s: number) => Math.max(...rl.map((v) => v[s]));
+        const band = new Path2D(), back = new Path2D(), pts: [number, number][] = [];
+        for (let s = 0; s <= run.cursor; s += 4) pts.push(P(SX(s), 1, this.lossZ(run.ewma[s])));
+        const far: [number, number][] = [];
+        for (let s = 0; s <= run.cursor; s += 4) far.push(P(SX(s), D, this.lossZ(hi(s))));
+        [...pts, ...far.reverse()].forEach((q, i) => (i ? band.lineTo(...q) : band.moveTo(...q)));
+        band.closePath();
+        g.fillStyle = alpha(th.s1, 0.1);
+        g.fill(band);
+        far.reverse().forEach((q, i) => (i ? back.lineTo(...q) : back.moveTo(...q)));
+        g.lineWidth = 1;
+        g.strokeStyle = alpha(th.s1, 0.3);
+        g.stroke(back);
+        const [ax, ay] = P(SX(run.cursor), 1, this.lossZ(run.ewma[run.cursor])), [bx, by] = P(SX(run.cursor), D, this.lossZ(hi(run.cursor)));
         this.hair(ax, ay, bx, by, alpha(th.s1, 0.5), 1);
       }
       for (let s = 0; s <= run.cursor; s += 4) {
