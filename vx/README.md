@@ -1,6 +1,6 @@
 # VX // vector-crt toolkit
 
-VX is a set of framework-free custom elements for building vector-CRT interfaces: phosphor strokes, chamfered plates, hazard bars, stamps and isometric wireframe instruments. The gallery in `index.html` shows every element and includes a dev panel, built from the same elements, for tuning the tube.
+VX is a set of framework-free custom elements for building vector-CRT interfaces: phosphor strokes, chamfered plates, hazard bars, stamps and isometric wireframe instruments. `index.html` opens three mock operations screens built with them and two demo tabs that show every element, with a dev panel, built from the same elements, for tuning the tube.
 
 The design brief is in `BRIEF.md`.
 
@@ -12,7 +12,7 @@ npm run dev       # http://localhost:5173
 npm run build     # static output in dist/
 ```
 
-The deployed gallery is at https://fui02.vercel.app/vx/, and the mock apps are at https://fui02.vercel.app/vx/apps.html. The root README describes how both toolkits get built and deployed together.
+The deployed page is at https://fui02.vercel.app/vx/. The root README describes how both toolkits get built and deployed together.
 
 ## Using the elements
 
@@ -48,11 +48,15 @@ Controls dispatch ordinary `input` and `change` events and expose `.value` or `.
 
 ## Building an app
 
-`apps.html` hosts three mock operations screens, each a module under `src/apps` that the router mounts by hash:
+The router in `src/apps/main.ts` mounts one tab at a time by hash, and the number keys switch tabs:
 
 - `#plant`: the control room of a 20 MW electrolysis plant, with an isometric plant view, an annunciator, alarm and event lists, a faceplate with an interlock rung and two-step setpoint changes, and a trend
 - `#ground`: a satellite ground station, with a dot-matrix globe, the antenna's sky plot, the receiver's spectrum and constellation, a pass plan and a command queue
 - `#seismic`: a volcano observatory, with a waveform stack, a 3D cut-away of the volcano with hypocentres and wavefronts, the network trigger vote, alert level and catalogue
+- `#components`: every DOM element once, from plates, stamps and readouts to controls and meters
+- `#instruments`: every canvas instrument, with the scope driven by a bank of controls
+
+The demo tabs come from `src/demo/sections.html`. Links to the old gallery's sections, such as `#signal`, open the demo tab that holds those elements.
 
 Each app keeps its state in a plain model object and steps it on the shared 10 Hz data clock, `onData()`. On every tick it writes the new values into the elements and calls `invalidate()` or `push()` on the canvases. Adding `?skip=N` to the URL runs the model N seconds ahead before the screen mounts, for reviewing later parts of a scenario.
 
@@ -83,4 +87,4 @@ A shared ticker drives every redraw. It runs at the frame rate setting (60 fps b
 2. Text decodes.
 3. Canvases reveal their geometry.
 
-The gallery calls it on load, when the section changes and from the Reboot button.
+The page calls it on load, when the tab changes and from the Reboot button.

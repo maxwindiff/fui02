@@ -1,0 +1,202 @@
+<section class="sec sec-grid sec-comp" data-sec="components">
+  <figure class="spec s-plate1">
+    <figcaption>VX-PLATE · VX-KV <i>jitter</i></figcaption>
+    <vx-plate label="Thermal Array" code="04" meta="CH 01-16 // 60HZ">
+      <vx-kv k="Azimuth" v="041.27" u="°" jitter="0.05"></vx-kv>
+      <vx-kv k="Elevation" v="12.004" u="°" jitter="0.004"></vx-kv>
+      <vx-kv tone="ink3" k="Delta-V" v="+0.042" u="m/s"></vx-kv>
+      <vx-kv tone="ink4" k="Batch" v="Q-40/7"></vx-kv>
+    </vx-plate>
+  </figure>
+  <figure class="spec s-plate2">
+    <figcaption>VX-PLATE <i>variant=double fill=hatch · fill=dots</i></figcaption>
+    <div class="plates">
+      <vx-plate tone="ink3" variant="double" fill="hatch" corners="tl tr br bl" cut="16" label="Containment" code="B2">
+        <vx-readout frame="none" label="Pressure" value="42.87" digits="3" decimals="2" unit="kPa" size="m" live="jitter" rate="0.4" align="left"></vx-readout>
+      </vx-plate>
+      <vx-plate fill="dots" tone="ink2" corners="tr bl" cut="18" label="Relay" code="C9" meta="SYNC">
+        <vx-kv k="Node" v="HX-9"></vx-kv>
+        <vx-kv k="Latency" v="004.12" u="ms" jitter="0.3"></vx-kv>
+      </vx-plate>
+    </div>
+  </figure>
+  <figure class="spec s-stamps">
+    <figcaption>VX-STAMP <i>variant · hazard · size</i></figcaption>
+    <div class="stamps">
+      <vx-stamp word="Target" sub="TGT // 01"></vx-stamp>
+      <vx-stamp word="Warning" sub="CODE 7" tone="alert" variant="solid" hazard="right"></vx-stamp>
+      <vx-stamp word="Analysis" sub="PASS 03" tone="ink4" hazard="right"></vx-stamp>
+      <vx-stamp word="Coolant" sub="C-9" size="s" tone="ink2" variant="solid" hazard="none"></vx-stamp>
+    </div>
+  </figure>
+  <figure class="spec s-readouts">
+    <figcaption>VX-READOUT <i>live</i></figcaption>
+    <div class="readouts">
+      <vx-readout label="Time remaining" value="223231" digits="6" group unit="sec." live="down"></vx-readout>
+      <vx-readout label="Mission clock" live="clock" size="m" unit="UTC" tone="ink3"></vx-readout>
+      <vx-readout label="Field" value="315.37" digits="3" decimals="2" unit="g/mol" size="m" live="jitter" rate="0.2" tone="alert"></vx-readout>
+    </div>
+  </figure>
+
+  <figure class="spec s-badges">
+    <figcaption>VX-BADGE · VX-PIP · VX-TAG</figcaption>
+    <div class="badges">
+      <vx-badge>SYNC</vx-badge><vx-badge solid>LOCK</vx-badge><vx-badge tone="ink2">SCM</vx-badge><vx-badge solid tone="ink4">NAV</vx-badge><vx-badge solid tone="alert" blink>WARN</vx-badge>
+    </div>
+    <div class="pips">
+      <span><vx-pip state="on"></vx-pip> PWR</span>
+      <span><vx-pip state="bus" tone="ink2"></vx-pip> BUS</span>
+      <span><vx-pip state="blink" tone="alert"></vx-pip> FLT</span>
+      <span><vx-pip shape="diamond" state="on" tone="ink2"></vx-pip> REF</span>
+      <span><vx-pip></vx-pip> AUX</span>
+    </div>
+    <div class="tags">
+      <vx-tag tone="ink3">Scan :: Tron</vx-tag>
+      <vx-tag solid tone="alert">Atronik</vx-tag>
+    </div>
+  </figure>
+  <figure class="spec s-bracket">
+    <figcaption>VX-BRACKET</figcaption>
+    <vx-bracket tone="ink4">
+      <vx-readout frame="none" label="Orbital lock" value="97.4" digits="2" decimals="1" unit="%" size="m" align="left"></vx-readout>
+    </vx-bracket>
+  </figure>
+  <figure class="spec s-hazard">
+    <figcaption>VX-HAZARD <i>size · crawl · orient</i></figcaption>
+    <div class="hz-demo">
+      <div class="hz-col">
+        <vx-hazard></vx-hazard>
+        <vx-hazard size="l" tone="ink2"></vx-hazard>
+        <vx-hazard crawl tone="alert"></vx-hazard>
+      </div>
+      <vx-hazard orient="v" size="l" crawl tone="ink4"></vx-hazard>
+    </div>
+  </figure>
+  <figure class="spec s-ruler">
+    <figcaption>VX-RULER <i>orient · flip</i></figcaption>
+    <div class="ruler-demo">
+      <vx-ruler from="-50" to="50" step="2" major="5"></vx-ruler>
+      <vx-ruler from="0" to="360" step="10" major="3" flip tone="ink2"></vx-ruler>
+    </div>
+  </figure>
+  <figure class="spec s-log">
+    <figcaption>VX-LOG <i>live</i></figcaption>
+    <vx-log live class="log-demo"></vx-log>
+  </figure>
+
+  <figure class="spec s-buttons">
+    <figcaption>VX-BUTTON <i>outline · solid · hazard · sub · active · disabled</i></figcaption>
+    <div class="cmd-grid">
+      <vx-button tone="ink3">Engage</vx-button>
+      <vx-button variant="solid">Commit</vx-button>
+      <vx-button variant="hazard" tone="alert">Purge</vx-button>
+      <vx-button disabled>Offline</vx-button>
+      <vx-button sub="X-01" tone="ink4">Boot</vx-button>
+      <vx-button sub="X-02" active>Sync</vx-button>
+      <vx-button sub="X-03" tone="ink2">Inject</vx-button>
+      <vx-button sub="X-04" tone="alert">Halt</vx-button>
+    </div>
+  </figure>
+  <figure class="spec s-toggles">
+    <figcaption>VX-TOGGLE</figcaption>
+    <div class="stack">
+      <vx-toggle label="Auto track" checked tone="ink4"></vx-toggle>
+      <vx-toggle label="Failsafe" tone="ink2"></vx-toggle>
+      <vx-toggle label="Arm" tone="alert" off="SAFE" on="ARM"></vx-toggle>
+    </div>
+  </figure>
+  <figure class="spec s-sliders">
+    <figcaption>VX-SLIDER</figcaption>
+    <div class="stack">
+      <vx-slider label="Gain" min="0" max="48" step="0.5" value="18" unit="dB" decimals="1" tone="ink3"></vx-slider>
+      <vx-slider label="Bearing" min="0" max="360" step="1" value="214" unit="°" decimals="0" tone="ink2"></vx-slider>
+      <vx-slider label="Threshold" min="0" max="1" step="0.01" value="0.82" tone="alert"></vx-slider>
+    </div>
+  </figure>
+  <figure class="spec s-segments">
+    <figcaption>VX-SEGMENT</figcaption>
+    <div class="stack">
+      <vx-segment label="Mode" options="SCAN,TRACK,LOCK,IDLE" value="TRACK" tone="ink4"></vx-segment>
+      <vx-segment label="Band" options="L,S,C,X,KU,KA" value="X" tone="ink2"></vx-segment>
+      <vx-segment label="Priority" options="lo=LOW,md=MED,hi=HIGH,cr=CRIT" value="hi" tone="alert"></vx-segment>
+    </div>
+  </figure>
+
+  <figure class="spec s-arcs">
+    <figcaption>VX-ARC <i>live · warn</i></figcaption>
+    <div class="arcs">
+      <vx-arc value="0.68" label="CORE TEMP" live></vx-arc>
+      <vx-arc value="0.35" label="SHIELD" live tone="ink2" amp="0.2"></vx-arc>
+      <vx-arc value="0.9" label="LOAD" live amp="0.08" warn="0.8" tone="ink4"></vx-arc>
+    </div>
+  </figure>
+  <figure class="spec s-bars">
+    <figcaption>VX-BAR <i>live</i></figcaption>
+    <div class="stack stack--tight">
+      <vx-bar label="Reactor" value="0.72" live></vx-bar>
+      <vx-bar label="Coolant" value="0.41" live tone="ink2"></vx-bar>
+      <vx-bar tone="ink3" label="Uplink" value="0.88" live amp="0.08"></vx-bar>
+      <vx-bar label="Drift" value="0.18" live tone="alert" amp="0.1"></vx-bar>
+    </div>
+  </figure>
+  <figure class="spec s-pips">
+    <figcaption>VX-PIPS <i>live</i></figcaption>
+    <vx-pips cols="24" rows="12" live tone="ink2" class="pips-wide"></vx-pips>
+  </figure>
+</section>
+
+<section class="sec sec-grid sec-inst" data-sec="instruments">
+  <figure class="spec s-wire">
+    <figcaption>VX-WIRE <i>mode</i></figcaption>
+    <vx-segment class="spec__mode" data-for="wire" options="station=STATION,terrain=TERRAIN,globe=GLOBE" value="station"></vx-segment>
+    <vx-wire mode="station" class="fill" id="wire" name="Asteria :: Station" labels="GRAV::MATRIX|ORBIT 03|PYLON B"></vx-wire>
+  </figure>
+  <figure class="spec s-radar">
+    <figcaption>VX-RADAR · VX-CALLOUT</figcaption>
+    <div class="callout-demo">
+      <vx-radar class="callout-radar" rings="8"></vx-radar>
+      <vx-callout style="left:40%;top:38%" dx="-110" dy="-40" label="NODE B-07" value="X:412.8 Y:088.1"></vx-callout>
+      <vx-callout style="left:62%;top:36%" dx="100" dy="-34" label="Δ 0.042" value="DRIFT" tone="alert"></vx-callout>
+      <vx-callout style="left:56%;top:66%" dx="90" dy="40" label="RIDGE 0.62" value="ALT 0412 M" tone="ink2"></vx-callout>
+    </div>
+  </figure>
+  <figure class="spec s-hexnet">
+    <figcaption>VX-HEXNET</figcaption>
+    <div class="hexnet-tags">
+      <vx-badge solid tone="ink3">NETWORK STATUS</vx-badge>
+      <vx-badge tone="alert" blink>3 DISCONNECTED</vx-badge>
+    </div>
+    <vx-hexnet class="fill"></vx-hexnet>
+  </figure>
+
+  <figure class="spec s-deck">
+    <figcaption>VX-SCOPE · CONTROLS</figcaption>
+    <div class="deck">
+      <vx-plate label="Emitter" code="E1" meta="BANK 2" fill="hatch" class="deck__ctl">
+        <div class="stack">
+          <vx-segment id="deck-mode" label="Waveform" options="wave=WAVE,lissajous=LISSAJOUS,pulse=PULSE" value="wave"></vx-segment>
+          <vx-slider id="deck-gain" label="Output" min="0" max="1" step="0.01" value="0.62" tone="ink3"></vx-slider>
+          <vx-slider id="deck-rate" label="Rate" min="0.2" max="3" step="0.05" value="1" unit="x" tone="ink2"></vx-slider>
+          <div class="deck__arm">
+            <vx-toggle id="deck-arm" label="Arm" tone="alert" off="SAFE" on="ARM"></vx-toggle>
+            <vx-button id="deck-fire" variant="hazard" tone="alert" disabled>Discharge</vx-button>
+          </div>
+          <vx-bar id="deck-bar" label="Charge" value="0" tone="alert"></vx-bar>
+        </div>
+      </vx-plate>
+      <vx-scope id="deck-scope" class="fill"></vx-scope>
+    </div>
+  </figure>
+  <figure class="spec s-spectrum">
+    <figcaption>VX-SPECTRUM</figcaption>
+    <div class="spectrum-head">
+      <span class="spectrum-title">CAFFEINE</span>
+      <span class="t5">C8H10N4O2 | 194.19 g/mol | m.p. 235 C</span>
+    </div>
+    <vx-spectrum class="fill"></vx-spectrum>
+  </figure>
+  <figure class="spec s-ribbon">
+    <figcaption>VX-RIBBON</figcaption>
+    <vx-ribbon class="fill"></vx-ribbon>
+  </figure>
+</section>
