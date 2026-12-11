@@ -212,6 +212,11 @@ Without `sample`, `seed` and the size attributes do nothing, and `live` only swi
 
 **`ax-ring`** is a ring gauge on a 0-100 scale. `label` sets its caption, and `value` (attribute or property) its level. With `sample` and `live`, the value drifts.
 
+**`ax-rings`** is a gauge of concentric arcs around a centre readout, outermost first, with a key of labels and readings beside it. Each arc starts at the top, runs clockwise, and ends on a short tick in the text ink. With the `updates` setting on, arcs and ticks sweep to new values over 350 ms.
+
+- `rings` (property): `{ value, label, text?, tone? }` per ring, `value` from 0 to 1. `text` replaces the percentage in the key. Rings without a `tone` step down from the text ink.
+- `value` and `sub`: the centre number and the line under it.
+
 **`ax-dump`** is a block of grouped numerals.
 
 - `data` (property): lines of `{ text, hot? }` groups. Hot groups keep full ink.

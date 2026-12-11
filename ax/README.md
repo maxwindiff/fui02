@@ -163,6 +163,13 @@ Glow is a second, wider stroke under a plotted line. `AxCanvas.line()` strokes t
 
 `hair()` snaps hairlines to device pixels, so a 1px rule covers one row of pixels instead of blurring across two.
 
+Marks drawn inside `AxCanvas.blend(draw)` add up where they overlap. On a dark palette the context composites with `lighter`, so crossings brighten toward white. On a light palette it composites with multiply, so they darken like overprinted ink. `additive(g, th, draw)` does the same for code drawing outside a view, such as the Sim scene. The apps draw many partial-strength marks this way, so brightness shows how many of them meet:
+- The Perf overview's sum row overlays every rank's phases at a third of full strength. Steps where all ranks run the same phase reach full ink.
+- The Sim Passes tab folds every pass of every truck onto one cycle, and the scene draws the bucket-tip paths of the last eight passes, each at two thirds of the strength of the one after it.
+- The Binary graph's edges and the listing's branch lines brighten where they converge, and the Train tower's rings where they cross.
+
+The leader overlay does the same in SVG, with `mix-blend-mode: screen` on its paths, or multiply on a light palette.
+
 ### Canvas and 3D views
 
 Plots draw on canvas through `AxCanvas`. Each plot has a dirty flag, and the shared ticker redraws only flagged plots, once per frame. A plot is flagged when a sample arrives, the pointer moves over it, it resizes, or a setting changes. Otherwise it stays idle. Backing stores run at the device pixel ratio, capped at 2.
