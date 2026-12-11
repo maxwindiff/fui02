@@ -820,3 +820,4 @@ vx-alarm-list { display: flex; flex-direction: column; overflow: hidden auto; sc
 .vx-al:hover,
 .vx-al.is-lit { background: var(--vx-hatch); }
 .vx-al.is-new { animation: vx-flash 0.6s linear; }
+vx-alarm-list.is-empty::before { content: "NO ACTIVE ALARMS"; margin: auto; font: 500 8.5px var(--vx-f-mono); letter-spacing: 0.2em; opacity: 0.4; }

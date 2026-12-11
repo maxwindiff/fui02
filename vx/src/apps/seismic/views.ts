@@ -14,6 +14,8 @@ const SPAN = 16;
 export class SsTerrain extends VxCanvas {
   obs: Obs | null = null;
   private cam = Object.assign(new Iso(), { yaw: 0.62, pitch: 0.5 });
+  private yaw0 = 0.62;
+  private idle = 0;
   private key = "";
   private drag: { x: number; yaw: number; moved: boolean } | null = null;
   private spots = new Map<string, [number, number]>();
@@ -28,7 +30,7 @@ export class SsTerrain extends VxCanvas {
       if (this.drag) {
         const dx = e.clientX - this.drag.x;
         if (Math.abs(dx) > 3) this.drag.moved = true;
-        if (this.drag.moved) return void (this.cam.yaw = this.drag.yaw - dx * 0.006);
+        if (this.drag.moved) return void (this.cam.yaw = this.yaw0 = this.drag.yaw - dx * 0.006);
       }
       const h = this.hover;
       let best: string | null = null, d = 12;
@@ -61,7 +63,11 @@ export class SsTerrain extends VxCanvas {
     if (!o) return;
     const { g, b, w, h } = this;
     const c = this.cam;
-    if (!this.drag) c.yaw += dt * 0.02;
+    // a slow sway about the operator's chosen heading keeps the depth cue without losing north
+    if (!this.drag) {
+      this.idle += dt;
+      c.yaw = this.yaw0 + Math.sin(this.idle * 0.12) * 0.08;
+    }
     const key = `${w}:${h}`;
     if (key !== this.key) {
       this.key = key;
@@ -106,7 +112,39 @@ export class SsTerrain extends VxCanvas {
         }
       }
     }
-    this.stroke(g, lines, th.ink, 0.8, 0.5, "trace");
+    // height bands: each grid cell filled by its height, then contour lines every 500 m
+    const cell = (2 * SPAN) / N;
+    const bands = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    const iso = new Path2D();
+    for (let i = 0; i < N; i++)
+      for (let j = 0; j < N * reveal; j++) {
+        const x = -SPAN + i * cell, z = -SPAN + j * cell;
+        const hs = [height(x, z), height(x + cell, z), height(x + cell, z + cell), height(x, z + cell)];
+        const m = (hs[0] + hs[1] + hs[2] + hs[3]) / 4;
+        const q = [P(x, hs[0], z), P(x + cell, hs[1], z), P(x + cell, hs[2], z + cell), P(x, hs[3], z + cell)];
+        const band = bands[Math.min(3, Math.floor(m / 0.7))];
+        band.moveTo(q[0][0], q[0][1]);
+        for (let k = 1; k < 4; k++) band.lineTo(q[k][0], q[k][1]);
+        band.closePath();
+        for (let lv = 0.5; lv < 3; lv += 0.5) {
+          const pts: [number, number][] = [];
+          const corners: [number, number, number][] = [[x, z, hs[0]], [x + cell, z, hs[1]], [x + cell, z + cell, hs[2]], [x, z + cell, hs[3]]];
+          for (let k = 0; k < 4; k++) {
+            const [ax, az, ah] = corners[k], [bx, bz, bh] = corners[(k + 1) % 4];
+            if ((ah - lv) * (bh - lv) < 0) {
+              const u = (lv - ah) / (bh - ah);
+              pts.push(P(ax + (bx - ax) * u, lv, az + (bz - az) * u));
+            }
+          }
+          if (pts.length >= 2) iso.moveTo(pts[0][0], pts[0][1]), iso.lineTo(pts[1][0], pts[1][1]);
+        }
+      }
+    bands.forEach((p, i) => {
+      g.fillStyle = rgba(th.ink, 0.03 + i * 0.045);
+      g.fill(p);
+    });
+    this.stroke(g, lines, th.ink, 0.7, 0.32, "trace");
+    this.stroke(g, iso, th.ink3, 1, 0.55);
     // hypocentres, older ones fainter
     this.spots.clear();
     const lit = hub.lit;
@@ -139,6 +177,16 @@ export class SsTerrain extends VxCanvas {
         g.setLineDash([]);
         this.text(g, `ML ${q.mag.toFixed(1)}  ${q.depth.toFixed(1)} KM`, x + r + 4, y, th.ink3, 8.5, "left", 1, "IBM Plex Mono", 600);
       }
+    }
+    const last = [...o.quakes].reverse().find((q) => q.declared != null);
+    if (last) {
+      const [x, y] = P(last.x, -last.depth, last.z);
+      const ph = (this.t * 0.5) % 1;
+      const R = 9 + ph * 10;
+      const ret = new Path2D();
+      ret.arc(x, y, R, 0, Math.PI * 2);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) ret.moveTo(x + dx * 6, y + dy * 6), ret.lineTo(x + dx * 14, y + dy * 14);
+      this.stroke(b, ret, th.ink4, 1.2, 1 - ph * 0.7);
     }
     // wavefronts of quakes still crossing the network
     for (const q of o.quakes) {
@@ -289,8 +337,10 @@ export class SsTraces extends VxCanvas {
         if (x < lx) continue;
         const c = p.kind === "P" ? th.ink2 : th.alert;
         g.fillStyle = c;
-        g.fillRect(Math.round(x), y - rh / 2 + 2, 1, rh - 4);
-        this.text(g, p.kind, x + 3, y - rh / 2 + 6, c, 7.5, "left", 1, "IBM Plex Mono", 600);
+        // P picks mark the upper half of the row and S picks the lower half
+        const up = p.kind === "P";
+        g.fillRect(Math.round(x) - 0.5, up ? y - rh / 2 + 1 : y, 2, rh / 2 - 1);
+        this.text(g, p.kind, x + 4, up ? y - rh / 2 + 6 : y + rh / 2 - 5, c, 7.5, "left", 1, "IBM Plex Mono", 600);
       }
     });
   }

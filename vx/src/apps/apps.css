@@ -251,3 +251,9 @@ body {
 .gs-prog__t { left: calc(var(--tca) * 100%); transform: translateX(-50%); color: var(--vx-ink-3); opacity: 1 !important; }
 .gs-prog__t::before { content: ""; position: absolute; left: 50%; top: -11px; height: 8px; border-left: 1px solid var(--vx-ink-3); }
 .gs-prog:not(.is-live) b { display: none; }
+.ss-vote__head b { font-size: 40px; }
+.ss-track { position: relative; display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; margin: -2px 0 10px; }
+.ss-track i { height: 7px; background: color-mix(in srgb, var(--vx-ink-2) 18%, transparent); }
+.ss-track i.is-on { background: var(--vx-ink-2); box-shadow: 0 0 calc(var(--vx-glow) * 6px) var(--vx-ink-2); }
+.ss-track i:nth-child(5) { position: relative; }
+.ss-track i:nth-child(5)::after { content: ""; position: absolute; right: -2px; top: -4px; bottom: -4px; border-right: 2px solid var(--vx-ink-3); }

@@ -56,6 +56,7 @@ export function mountSeismic(stage: HTMLElement, ctx: HTMLElement, foot: HTMLEle
         </vx-plate>
         <vx-plate class="ss-vote" label="Network trigger" code="N1" corners="tl br">
           <div class="ss-vote__head"><b class="ss-vote__n">00</b><span>/ 12 STATIONS</span><i>DECLARE AT 05</i></div>
+          <div class="ss-track">${"<i></i>".repeat(12)}</div>
           <div class="ss-cells"></div>
         </vx-plate>
         <vx-plate class="ss-event" label="Last event" code="E1" corners="tl br"></vx-plate>
@@ -100,7 +101,7 @@ export function mountSeismic(stage: HTMLElement, ctx: HTMLElement, foot: HTMLEle
     return r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2, r: 6 } : null;
   });
   const evPlate = $<HTMLElement>(".ss-event");
-  const evStamp = make("vx-stamp", { size: "s", variant: "solid", hazard: "right" });
+  const evStamp = make("vx-stamp", { size: "s", hazard: "none" });
   const evKv = ["ORIGIN", "DEPTH", "EPICENTRE", "PHASES", "RMS"].map((k) => make("vx-kv", { k }) as VxKv);
   const evBody = make("div", { class: "gs-target__body" });
   evBody.append(evStamp, ...evKv);
@@ -148,6 +149,7 @@ export function mountSeismic(stage: HTMLElement, ctx: HTMLElement, foot: HTMLEle
     if (o.events.length > 200) (o.events.splice(0, 100), (seen -= 100));
     const trig = o.stas.filter((s) => s.trig).length;
     $(".ss-vote__n").textContent = pad(trig, 2);
+    stage.querySelectorAll<HTMLElement>(".ss-track i").forEach((n, i) => n.classList.toggle("is-on", i < trig));
     $(".ss-vote").classList.toggle("is-hot", trig >= 5);
     o.stas.forEach((s, i) => {
       cellEls[i].classList.toggle("is-trig", s.trig);
