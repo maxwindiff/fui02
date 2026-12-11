@@ -310,6 +310,7 @@ export class TrainTerrain extends AxCanvas {
   private pan = { x: 0, y: 0 };
   private series: { slow: Float32Array; step: Float32Array; cause: Uint8Array; worst: Float32Array } | null = null;
   private span: { of: ArrayLike<number>; lo: number; hi: number } | null = null;
+  private gsm: { of: ArrayLike<number>; v: Float32Array } | null = null;
   private cache: { key: string; grid: Grid } | null = null;
   private below: { key: string; u: Under | null } | null = null;
   private floor = { cv: document.createElement("canvas"), key: "" };
@@ -479,12 +480,15 @@ export class TrainTerrain extends AxCanvas {
       return within(this, p) ? p : null;
     };
     const steps = run.d.meta.steps, X = (s: number) => this.colX(Math.min(1, s / (steps - 1)));
-    if (id.startsWith("step:")) return at(X(Number(id.slice(5))), 0, 0);
+    if (id.startsWith("step:")) return at(X(Number(id.slice(5))), 0, RIM);
     if (id.startsWith("eval:")) {
       const s = Number(id.slice(5)), e = run.d.events.find((x) => x.kind === "eval" && x.step === s);
       return e ? at(X(s), 1, this.lossZ(e.val!)) : null;
     }
-    if (id.startsWith("gnorm:")) return at(X(Number(id.slice(6))), 1, this.gnZ(run.d.ranks[0].gnorm[Number(id.slice(6))] ?? 1));
+    if (id.startsWith("gnorm:")) {
+      const s = Math.min(steps - 1, Number(id.slice(6)));
+      return at(X(s), 1, this.gnZ(this.gnorm()[s]));
+    }
     if (id === "forecast") return at(X(steps - 1), 1, this.lossZ(run.fit ? run.fit.a + run.fit.b * Math.pow(steps - 1, -run.fit.c) : run.ewma[steps - 1]));
     return null;
   }
@@ -510,6 +514,18 @@ export class TrainTerrain extends AxCanvas {
     }
     const { lo, hi } = this.span;
     return 0.7 + 1.2 * ((v - lo) / Math.max(1e-6, hi - lo));
+  }
+
+  /** Rank 0's grad norm, smoothed so the back wall shows its trend; the anchors point at the same curve. */
+  private gnorm() {
+    const raw = run.d!.ranks[0].gnorm;
+    if (this.gsm?.of !== raw) {
+      const v = new Float32Array(raw.length);
+      let m = raw[0];
+      for (let s = 0; s < raw.length; s++) v[s] = m += (raw[s] - m) * 0.08;
+      this.gsm = { of: raw, v };
+    }
+    return this.gsm.v;
   }
 
   /** Grad norm on the back wall, in a band above where the loss settles, so the terrain never hides it. */
@@ -859,12 +875,11 @@ export class TrainTerrain extends AxCanvas {
     // the back wall: loss with a halo, its forecast, validation points, and grad norm above it
     {
       const gp = new Path2D(), lp = new Path2D();
-      let gm = d.ranks[0].gnorm[0];
+      const gsm = this.gnorm();
       for (let s = 0; s <= run.cursor; s += 4) {
-        for (let j = Math.max(1, s - 3); j <= s; j++) gm += (d.ranks[0].gnorm[j] - gm) * 0.08;
         const [lx, ly] = P(SX(s), 1, this.lossZ(run.ewma[s]));
         s ? lp.lineTo(lx, ly) : lp.moveTo(lx, ly);
-        const [gx, gy] = P(SX(s), 1, this.gnZ(gm));
+        const [gx, gy] = P(SX(s), 1, this.gnZ(gsm[s]));
         s ? gp.lineTo(gx, gy) : gp.moveTo(gx, gy);
       }
       g.lineWidth = 1;
