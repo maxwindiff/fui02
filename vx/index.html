@@ -21,7 +21,6 @@
         <div class="rail-top__title">
           <span class="rail-top__code" id="sec-code">00</span>
           <span class="rail-top__name" id="sec-name">CONSOLE</span>
-          <span class="rail-top__jp" id="sec-jp" lang="ja">制御盤</span>
         </div>
         <div class="rail-top__right">
           <vx-kv k="UTC" class="clock"></vx-kv>
@@ -32,13 +31,13 @@
 
       <nav class="rail-index" id="index">
         <ol class="index" role="tablist">
-          <li role="tab" data-sec="console"><b>00</b><span>CONSOLE</span><i lang="ja">制御盤</i></li>
-          <li role="tab" data-sec="frame"><b>01</b><span>FRAME</span><i lang="ja">枠組</i></li>
-          <li role="tab" data-sec="type"><b>02</b><span>TYPE</span><i lang="ja">文字</i></li>
-          <li role="tab" data-sec="control"><b>03</b><span>CONTROL</span><i lang="ja">操作</i></li>
-          <li role="tab" data-sec="meter"><b>04</b><span>METER</span><i lang="ja">計器</i></li>
-          <li role="tab" data-sec="signal"><b>05</b><span>SIGNAL</span><i lang="ja">信号</i></li>
-          <li role="tab" data-sec="instrument"><b>06</b><span>INSTRUMENT</span><i lang="ja">観測</i></li>
+          <li role="tab" data-sec="console"><b>00</b><span>CONSOLE</span><i>OVERVIEW</i></li>
+          <li role="tab" data-sec="frame"><b>01</b><span>FRAME</span><i>6 ELEM</i></li>
+          <li role="tab" data-sec="type"><b>02</b><span>TYPE</span><i>6 ELEM</i></li>
+          <li role="tab" data-sec="control"><b>03</b><span>CONTROL</span><i>4 ELEM</i></li>
+          <li role="tab" data-sec="meter"><b>04</b><span>METER</span><i>3 ELEM</i></li>
+          <li role="tab" data-sec="signal"><b>05</b><span>SIGNAL</span><i>3 ELEM</i></li>
+          <li role="tab" data-sec="instrument"><b>06</b><span>INSTRUMENT</span><i>3 ELEM</i></li>
         </ol>
         <vx-hazard size="l" crawl class="index__hz"></vx-hazard>
         <div class="index__stats">
@@ -58,8 +57,8 @@
         <!-- 00 CONSOLE -->
         <section class="sec sec-console" data-sec="console">
           <div class="con-left">
-            <vx-stamp kanji="照準" romaji="Targeting" text="ink2"></vx-stamp>
-            <vx-stamp kanji="同期" romaji="Sync" hazard="right" tone="ink4" text="ink3"></vx-stamp>
+            <vx-stamp word="Targeting" sub="TGT // 04" text="ink2"></vx-stamp>
+            <vx-stamp word="Sync" sub="LINK 2/2" hazard="right" tone="ink4" text="ink3"></vx-stamp>
             <vx-plate label="Data Count" code="A1" meta="SRV RESP" class="con-data">
               <vx-kv k="Cyber" v="19505" jitter="3"></vx-kv>
               <vx-kv k="Ghost" v="59767" jitter="4"></vx-kv>
@@ -78,23 +77,23 @@
 
           <div class="con-center">
             <div class="con-head">
-              <span class="con-head__l" lang="ja">システム状態 <b>///</b></span>
-              <vx-badge solid tone="ink2">ネットの活力</vx-badge>
-              <span class="con-head__r"><b>\\\</b> <span lang="ja">データ状態</span></span>
+              <span class="con-head__l">SYSTEM STATE <b>///</b></span>
+              <vx-badge solid tone="ink2">NET VITALITY</vx-badge>
+              <span class="con-head__r"><b>\\\</b> DATA STATE</span>
             </div>
-            <div class="con-head__big" lang="ja">観測ステーション</div>
+            <div class="con-head__big">OBSERVATORY</div>
             <vx-hazard class="con-head__hz"></vx-hazard>
             <vx-wire mode="station" class="con-wire" name="Asteria :: Station" labels="GRAV::MATRIX|ORBIT 03|PYLON B"></vx-wire>
             <div class="con-cmd">
-              <vx-button jp sub="FIRE">発火</vx-button>
-              <vx-button jp sub="FAST" tone="ink3">速い</vx-button>
-              <vx-button jp sub="BREAK" tone="alert">壊す</vx-button>
-              <vx-button jp sub="RETREAT" active>退却</vx-button>
+              <vx-button sub="F-01">Fire</vx-button>
+              <vx-button sub="F-02" tone="ink3">Fast</vx-button>
+              <vx-button sub="F-03" tone="alert">Break</vx-button>
+              <vx-button sub="F-04" active>Retreat</vx-button>
             </div>
             <div class="con-big">
-              <vx-stamp kanji="機会" romaji="Scattered" size="l" variant="solid" hazard="none"></vx-stamp>
+              <vx-stamp word="Scattered" sub="FIELD 0.82" size="l" variant="solid" hazard="none"></vx-stamp>
               <vx-hazard size="l" orient="v" class="con-big__hz"></vx-hazard>
-              <vx-stamp kanji="電流" romaji="Insulated Volt" size="l" variant="solid" tone="ink2" hazard="none"></vx-stamp>
+              <vx-stamp word="Insulated" sub="VOLT 11.4 KV" size="l" variant="solid" tone="ink2" hazard="none"></vx-stamp>
             </div>
           </div>
 
@@ -210,12 +209,12 @@
           <figure class="spec s-stamps">
             <figcaption>VX-STAMP <i>variant · hazard · text</i></figcaption>
             <div class="stamps">
-              <vx-stamp kanji="照準" romaji="Target"></vx-stamp>
-              <vx-stamp kanji="同期" romaji="Sync" text="ink2"></vx-stamp>
-              <vx-stamp kanji="警告" romaji="Warning" tone="alert" variant="solid" hazard="right"></vx-stamp>
-              <vx-stamp kanji="解析" romaji="Analysis" tone="ink4" hazard="right"></vx-stamp>
-              <vx-stamp kanji="防壁" romaji="Barrier" size="s" tone="ink3"></vx-stamp>
-              <vx-stamp kanji="冷却" romaji="Coolant" size="s" tone="ink2" variant="solid" hazard="none"></vx-stamp>
+              <vx-stamp word="Target" sub="TGT // 01"></vx-stamp>
+              <vx-stamp word="Sync" sub="LINK 2/2" text="ink2"></vx-stamp>
+              <vx-stamp word="Warning" sub="CODE 7" tone="alert" variant="solid" hazard="right"></vx-stamp>
+              <vx-stamp word="Analysis" sub="PASS 03" tone="ink4" hazard="right"></vx-stamp>
+              <vx-stamp word="Barrier" sub="B-2" size="s" tone="ink3"></vx-stamp>
+              <vx-stamp word="Coolant" sub="C-9" size="s" tone="ink2" variant="solid" hazard="none"></vx-stamp>
             </div>
           </figure>
           <figure class="spec s-readouts">
@@ -269,16 +268,16 @@
             </div>
           </figure>
           <figure class="spec s-cmd">
-            <figcaption>VX-BUTTON <i>jp · sub · active</i></figcaption>
+            <figcaption>VX-BUTTON <i>sub · active · variant</i></figcaption>
             <div class="cmd-grid">
-              <vx-button jp sub="BOOT" tone="ink4">起動</vx-button>
-              <vx-button jp sub="SYNC" active>同期</vx-button>
-              <vx-button jp sub="SCAN" tone="ink3">解析</vx-button>
-              <vx-button jp sub="HALT" tone="alert">停止</vx-button>
-              <vx-button jp sub="INJECT" tone="ink2">注入</vx-button>
-              <vx-button jp sub="COOL" tone="ink2">冷却</vx-button>
-              <vx-button jp sub="SHIELD" tone="ink2" active>防壁</vx-button>
-              <vx-button jp sub="RETREAT" variant="hazard">退却</vx-button>
+              <vx-button sub="X-01" tone="ink4">Boot</vx-button>
+              <vx-button sub="X-02" active>Sync</vx-button>
+              <vx-button sub="X-03" tone="ink3">Scan</vx-button>
+              <vx-button sub="X-04" tone="alert">Halt</vx-button>
+              <vx-button sub="X-05" tone="ink2">Inject</vx-button>
+              <vx-button sub="X-06" tone="ink2">Cool</vx-button>
+              <vx-button sub="X-07" tone="ink2" active>Shield</vx-button>
+              <vx-button sub="X-08" variant="hazard">Retreat</vx-button>
             </div>
           </figure>
           <figure class="spec s-toggles">
@@ -416,7 +415,7 @@
       </main>
 
       <aside class="dev" id="dev" tip-at="left">
-        <vx-plate label="Dev" code="調整" meta="LIVE" class="dev__plate" corners="tl bl" cut="14">
+        <vx-plate label="Dev" code="DV" meta="LIVE" class="dev__plate" corners="tl bl" cut="14">
           <div class="dev__scroll">
             <vx-segment label="Palette" data-key="palette" tip="Phosphor set. Each palette is a void color plus a primary, a secondary, two accent inks and an alert ink." class="dev__pal"></vx-segment>
             <div class="dev__group"><span>BEAM</span><vx-hazard dim></vx-hazard></div>
@@ -436,7 +435,6 @@
             </div>
             <vx-segment label="Frame rate" data-key="rate" tip="Cap on redraws per second for canvases, meters and looping CSS animations. MAX follows the display, which costs the most GPU time on 120 Hz screens." tip-code="rate" options="30=30,60=60,max=MAX"></vx-segment>
             <vx-toggle label="Ambient life" data-key="ambient" tip="Live jitter on meters, readouts and logs. Off freezes them at rest values." tip-code=".vx-still"></vx-toggle>
-            <vx-toggle label="Kanji stamps" data-key="kanji" tip="Kanji on stamps. Off shows the romaji alone, at a larger size." tip-code=".vx-no-kanji"></vx-toggle>
             <div class="dev__group"><span>LINES</span><vx-hazard dim></vx-hazard></div>
             <vx-segment label="Texture" data-key="lineTex" tip="Surface texture on plotted traces and wireframes." tip-code="lineTex" options="none=OFF,beads=BEAD,dash=DASH,noise=NOISE,drop=DROP,echo=ECHO"></vx-segment>
             <vx-slider label="Amount" data-key="lineAmt" tip="Strength of the line texture: grain depth, gap size, bead size or ghost offset." tip-code="lineAmt" min="0" max="1" step="0.01"></vx-slider>

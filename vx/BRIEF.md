@@ -13,7 +13,7 @@ Sources: `library/themes/vector-crt.md`, with a second look at `references/theme
 
 - **Topology:** focal instrument with peripheral rails (the NERV board, tile 1) for the console view, and an isometric stage for the instruments.
 - **Framing:** chamfered plates drawn as SVG strokes, so the beam can trace them on mount. Open corner brackets for secondary zones. Hazard bars act as dividers.
-- **Type:** condensed heavy sans for T1/T2 and kanji stamps; IBM Plex Mono for T3 to T5. Kanji show up only as stamps paired with a romaji subtitle.
+- **Type:** condensed heavy sans for T1/T2 and stamps; IBM Plex Mono for T3 to T5. A stamp pairs a heavy word with a mono code line.
 - **Color:** palettes are swappable presets. Each one has a void, a primary ink for most structural strokes, a secondary ink, two accent inks and an alert hue. The accents go to secondary channels, mid-range meter segments, flags and markers, so that no screen reads as two-tone.
   - `NERV`: lime + orange on black
   - `SCAN::TRON`: red-orange + teal on plum

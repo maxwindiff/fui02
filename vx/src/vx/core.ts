@@ -34,7 +34,6 @@ export interface Settings {
   speed: number;
   rate: string;
   ambient: boolean;
-  kanji: boolean;
 }
 
 export const DEFAULTS: Settings = {
@@ -54,7 +53,6 @@ export const DEFAULTS: Settings = {
   speed: 1,
   rate: "60",
   ambient: true,
-  kanji: true,
 };
 
 /** Frame cap from the rate setting, or 0 for the display rate. */
@@ -133,7 +131,6 @@ class Store extends EventTarget {
 
   apply(root: HTMLElement = document.documentElement) {
     for (const [k, v] of Object.entries(this.cssVars())) root.style.setProperty(k, v);
-    root.classList.toggle("vx-no-kanji", !this.s.kanji);
     root.classList.toggle("vx-still", !this.s.ambient);
   }
 }

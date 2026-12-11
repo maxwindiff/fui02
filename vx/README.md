@@ -1,6 +1,6 @@
 # VX // vector-crt toolkit
 
-VX is a set of framework-free custom elements for building vector-CRT interfaces: phosphor strokes, chamfered plates, hazard bars, kanji stamps and isometric wireframe instruments. The gallery in `index.html` shows every element and includes a dev panel, built from the same elements, for tuning the tube.
+VX is a set of framework-free custom elements for building vector-CRT interfaces: phosphor strokes, chamfered plates, hazard bars, stamps and isometric wireframe instruments. The gallery in `index.html` shows every element and includes a dev panel, built from the same elements, for tuning the tube.
 
 The design brief is in `BRIEF.md`.
 
@@ -38,8 +38,8 @@ Most elements accept `tone="ink | ink2 | ink3 | ink4 | alert"`. Each palette is 
 | Group | Elements |
 |---|---|
 | frame | `vx-plate` (`variant=double`, `fill=hatch/dots/none`, `corners`, `cut`), `vx-bracket`, `vx-hazard` (`size=l`, `orient=v`, `crawl`), `vx-tag`, `vx-ruler`, `vx-callout` |
-| type | `vx-stamp` (`kanji`, `romaji`, `variant=solid`, `hazard`), `vx-readout` (`live=down/up/jitter/clock`), `vx-kv` (`jitter`), `vx-badge`, `vx-pip` (`state=on/blink/bus`), `vx-log` |
-| controls | `vx-button` (`variant=solid/hazard`, `active`, `sub`, `jp`), `vx-toggle`, `vx-slider`, `vx-segment` |
+| type | `vx-stamp` (`word`, `sub`, `variant=solid`, `hazard`), `vx-readout` (`live=down/up/jitter/clock`), `vx-kv` (`jitter`), `vx-badge`, `vx-pip` (`state=on/blink/bus`), `vx-log` |
+| controls | `vx-button` (`variant=solid/hazard`, `active`, `sub`), `vx-toggle`, `vx-slider`, `vx-segment` |
 | meters | `vx-arc`, `vx-bar`, `vx-pips` |
 | signals | `vx-scope` (`mode=wave/lissajous/pulse`), `vx-spectrum`, `vx-ribbon` |
 | instruments | `vx-wire` (`mode=station/terrain/globe`), `vx-radar`, `vx-hexnet` |

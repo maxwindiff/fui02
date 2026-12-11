@@ -49,7 +49,6 @@ body {
 .rail-top__title { display: flex; align-items: center; gap: 10px; white-space: nowrap; color: var(--vx-ink-2); }
 .rail-top__code { padding: 2px 5px 1px; background: var(--vx-ink-2); color: var(--vx-void); font: 600 11px/1 var(--vx-f-mono); text-shadow: none; }
 .rail-top__name { font: 700 19px/1 var(--vx-f-display); letter-spacing: 0.24em; }
-.rail-top__jp { font: 700 15px/1 var(--vx-f-jp); letter-spacing: 0.1em; opacity: 0.7; }
 .rail-top__right { display: flex; align-items: center; gap: 16px; }
 .rail-top__right vx-kv { min-width: 0; }
 .clock .vx-kv__lead,
@@ -86,7 +85,7 @@ body {
 }
 .index b { font: 500 9.5px var(--vx-f-mono); opacity: 0.55; }
 .index span { font: 600 15px/1.05 var(--vx-f-display); letter-spacing: 0.16em; }
-.index i { grid-column: 2; font: 700 9.5px/1.3 var(--vx-f-jp); font-style: normal; letter-spacing: 0.2em; opacity: 0.45; }
+.index i { grid-column: 2; font: 500 8.5px/1.5 var(--vx-f-mono); font-style: normal; letter-spacing: 0.16em; opacity: 0.45; }
 .index li:hover,
 .index li:focus-visible { background: var(--vx-hatch); }
 .index li.is-on { background: var(--vx-ink); color: var(--vx-void); }
@@ -155,13 +154,13 @@ body {
 .con-center { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .con-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--vx-ink); white-space: nowrap; }
 .con-head__l,
-.con-head__r { font: 700 15px/1 var(--vx-f-jp); letter-spacing: 0.08em; }
+.con-head__r { font: 700 15px/1 var(--vx-f-display); letter-spacing: 0.16em; }
 .con-head b { color: var(--vx-ink-2); letter-spacing: -0.1em; }
 .con-head__big {
   margin-top: 6px;
   color: var(--vx-ink-2);
-  font: 700 clamp(22px, 2.6vw, 36px)/1.1 var(--vx-f-jp);
-  letter-spacing: 0.32em;
+  font: 700 clamp(24px, 3vw, 42px)/1.05 var(--vx-f-display);
+  letter-spacing: 0.22em;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
@@ -173,7 +172,7 @@ body {
 .con-big { display: flex; align-items: stretch; gap: 10px; }
 .con-big vx-stamp { flex: 1; min-width: 0; }
 .con-big .vx-stamp__body { justify-items: center; }
-.con-big .vx-stamp__k { font-size: clamp(30px, 3.4vw, 48px); }
+.con-big .vx-stamp__w { font-size: clamp(30px, 3.2vw, 46px); }
 .con-big__hz { width: 26px; }
 
 .con-right { grid-column: 3; grid-row: 1 / 3; display: flex; flex-direction: column; gap: 14px; min-height: 0; }

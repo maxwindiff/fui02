@@ -4,7 +4,6 @@
 @import "@fontsource/ibm-plex-mono/400.css";
 @import "@fontsource/ibm-plex-mono/500.css";
 @import "@fontsource/ibm-plex-mono/600.css";
-@import "@fontsource/noto-sans-jp/700.css";
 
 :root {
   --vx-void: #1b1319;
@@ -22,9 +21,8 @@
   --vx-speed: 1;
   --vx-vec-filter: drop-shadow(0 0 0 transparent);
   --vx-tone: var(--vx-ink);
-  --vx-f-display: "Barlow Condensed", "Noto Sans JP", "Arial Narrow", sans-serif;
+  --vx-f-display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --vx-f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
-  --vx-f-jp: "Noto Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
   --vx-ease: cubic-bezier(0.16, 1, 0.3, 1);
   --vx-ts: calc(var(--vx-ab) * -1) 0 0 rgb(255 30 80 / 0.5), var(--vx-ab) 0 0 rgb(30 200 255 / 0.5),
     0 0 calc(var(--vx-glow) * 7px) color-mix(in srgb, currentColor 55%, transparent);
@@ -353,7 +351,7 @@ vx-stamp[hazard="right"] { flex-direction: row-reverse; }
 }
 vx-stamp[hazard="none"] .vx-stamp__hz { display: none; }
 .vx-stamp__body {
-  --r: 15px;
+  --r: 8.5px;
   flex: 1;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -364,21 +362,15 @@ vx-stamp[hazard="none"] .vx-stamp__hz { display: none; }
   line-height: 1;
   min-width: 0;
 }
-.vx-stamp__k { grid-area: 1 / 1; font: 700 32px/1.05 var(--vx-f-jp); letter-spacing: 0.02em; white-space: nowrap; }
-.vx-stamp__r { grid-area: 2 / 1; margin-top: 2px; font: 700 var(--r)/1 var(--vx-f-display); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
-vx-stamp[size="s"] .vx-stamp__body { --r: 11px; }
-vx-stamp[size="s"] .vx-stamp__k { font-size: 20px; }
+.vx-stamp__w { font: 700 26px/0.95 var(--vx-f-display); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
+.vx-stamp__s { margin-top: 3px; font: 500 var(--r)/1 var(--vx-f-mono); letter-spacing: 0.18em; opacity: 0.7; white-space: nowrap; font-variant-numeric: tabular-nums; }
+vx-stamp[size="s"] .vx-stamp__body { --r: 7.5px; }
+vx-stamp[size="s"] .vx-stamp__w { font-size: 16px; }
 vx-stamp[size="s"] .vx-stamp__hz { width: 12px; }
-vx-stamp[size="l"] .vx-stamp__body { --r: 20px; }
-vx-stamp[size="l"] .vx-stamp__k { font-size: 52px; }
+vx-stamp[size="l"] .vx-stamp__body { --r: 10px; }
+vx-stamp[size="l"] .vx-stamp__w { font-size: 40px; }
 vx-stamp[variant="solid"] .vx-stamp__body { background: var(--vx-tone); color: var(--vx-void); }
 vx-stamp[variant="solid"] .vx-stamp__body * { text-shadow: none; }
-/* without kanji the stamp keeps its kanji-on box: the hidden kanji and a spacer hold the height, and the romaji is centered over both rows */
-.vx-no-kanji .vx-stamp__k { visibility: hidden; }
-.vx-no-kanji .vx-stamp__body::after { content: ""; grid-area: 2 / 1; height: calc(var(--r) + 2px); }
-.vx-no-kanji .vx-stamp__r { grid-area: 1 / 1 / 3 / 2; align-self: center; margin: 0; font-size: 26px; }
-.vx-no-kanji vx-stamp[size="s"] .vx-stamp__r { font-size: 16px; }
-.vx-no-kanji vx-stamp[size="l"] .vx-stamp__r { font-size: 40px; }
 
 /* readout ------------------------------------------------------------ */
 
@@ -509,8 +501,6 @@ vx-button {
 .vx-btn__label,
 .vx-btn__sub { position: relative; z-index: 1; white-space: nowrap; }
 .vx-btn__label { font: 700 15px/1 var(--vx-f-display); letter-spacing: 0.14em; text-transform: uppercase; }
-.vx-btn__label:lang(ja),
-vx-button[jp] .vx-btn__label { font-family: var(--vx-f-jp); font-size: 17px; letter-spacing: 0.06em; }
 .vx-btn__sub { font: 500 8px/1 var(--vx-f-mono); letter-spacing: 0.16em; opacity: 0.6; }
 vx-button:hover .vx-btn__body::before {
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--vx-tone) 24%, var(--vx-void)) 0 1.5px, var(--vx-void) 1.5px 6px);

@@ -29,7 +29,6 @@ function show(name: string, boot = true) {
   }
   $("#sec-code").textContent = tab.querySelector("b")!.textContent;
   $("#sec-name").textContent = tab.querySelector("span")!.textContent;
-  $("#sec-jp").textContent = tab.querySelector("i")!.textContent;
   if (history.replaceState) history.replaceState(null, "", `#${name}`);
   if (boot && target) requestAnimationFrame(() => bootTree(target!, 60, 28, 1000));
   bootTree($(".rail-top__title"), 0, 40);

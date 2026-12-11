@@ -1,32 +1,33 @@
 import { VxElement, el, pad, setText, scramble, ticker, seeded, store } from "./core";
 
 export class VxStamp extends VxElement {
-  static observedAttributes = ["kanji", "romaji"];
-  private k!: HTMLElement;
-  private r!: HTMLElement;
+  static observedAttributes = ["word", "sub"];
+  private w!: HTMLElement;
+  private s!: HTMLElement;
 
   protected init() {
     const hz = el("span", "vx-stamp__hz");
     const body = el("span", "vx-stamp__body");
-    this.k = el("span", "vx-stamp__k");
-    this.r = el("span", "vx-stamp__r");
-    body.append(this.k, this.r);
+    this.w = el("span", "vx-stamp__w");
+    this.s = el("span", "vx-stamp__s");
+    body.append(this.w, this.s);
     this.append(hz, body);
     this.render();
   }
 
   attributeChangedCallback() {
-    if (this.k) this.render();
+    if (this.w) this.render();
   }
 
   private render() {
-    this.k.textContent = this.str("kanji");
-    this.r.textContent = this.str("romaji");
-    this.k.lang = "ja";
+    this.w.textContent = this.str("word");
+    this.s.textContent = this.str("sub");
+    this.s.hidden = !this.s.textContent;
   }
 
   boot(delay: number) {
-    scramble(this.r, this.str("romaji"), 300, delay + 120);
+    scramble(this.w, this.str("word"), 300, delay + 60);
+    scramble(this.s, this.str("sub"), 260, delay + 180);
   }
 }
 
