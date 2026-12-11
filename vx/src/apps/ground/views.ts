@@ -92,6 +92,17 @@ export class GsSky extends VxCanvas {
       const tca = look(p.sat, p.tca);
       const [tx, ty] = xy(tca.az, tca.el);
       this.text(g, `TCA ${pad(p.maxEl / D2R, 2, 0)}°`, tx + 7, ty, tone, 8, "left", 0.8);
+      g.fillStyle = tone;
+      g.fillRect(tx - 2.5, ty - 2.5, 5, 5);
+      for (const [t, s] of [[p.aos, "AOS"], [p.los, "LOS"]] as [number, string][]) {
+        const l = look(p.sat, t);
+        const [x, y] = xy(l.az, Math.max(0, l.el));
+        g.strokeStyle = tone;
+        g.beginPath();
+        g.arc(x, y, 3.5, 0, Math.PI * 2);
+        g.stroke();
+        this.text(g, `${s} ${pad(l.az / D2R, 3, 0)}`, x + (x > cx ? 6 : -6), y + (y > cy ? 8 : -8), tone, 7.5, x > cx ? "left" : "right", 0.85);
+      }
       if (st.target && st.target.el > 0) {
         const [x, y] = xy(st.target.az, st.target.el);
         const d = new Path2D();
@@ -168,6 +179,19 @@ export class GsLink extends VxCanvas {
       const x = x0 + (i / N) * (x1 - x0), y = y1 - v * (y1 - y0);
       i ? sig.lineTo(x, y) : sig.moveTo(x, y);
     }
+    const area = new Path2D(sig);
+    area.lineTo(x0 + (x1 - x0) * reveal, y1);
+    area.lineTo(x0, y1);
+    area.closePath();
+    this.fillArea(g, area, th.ink2, y0, y1);
+    const floor = Math.round(y1 - 0.105 * (y1 - y0)) + 0.5;
+    g.strokeStyle = rgba(th.ink3, 0.6);
+    g.setLineDash([2, 3]);
+    g.beginPath();
+    g.moveTo(x0, floor), g.lineTo(x1, floor);
+    g.stroke();
+    g.setLineDash([]);
+    this.text(g, "NF", x0 + 2, floor - 5, th.ink3, 7, "left", 0.7);
     this.stroke(b, sig, th.ink2, 1.1, 0.9, "trace");
     if (on) {
       const fx = x0 + (0.5 + st.doppler / 1000 / 800) * (x1 - x0);
@@ -283,21 +307,39 @@ export class GsSched extends VxCanvas {
       const i = sats.indexOf(p.sat);
       const y = top + (i + 1) * rh + 6;
       const tone = toneColor(p.sat.tone, th);
-      const hgt = 4 + (p.maxEl / (Math.PI / 2)) * 8;
       const hl = lit === p.sat.id;
       const past = p.los < st.t;
+      // each pass is drawn as its elevation profile, from the row's baseline up to its highest point
+      const base = y + rh * 0.4, tall = rh * 1.3;
+      const prof = new Path2D();
+      prof.moveTo(X(p.aos), base);
+      for (let j = 0; j <= 12; j++) {
+        const t = p.aos + ((p.los - p.aos) * j) / 12;
+        prof.lineTo(X(t), base - (Math.max(0, look(p.sat, t).el) / (Math.PI / 2)) * tall);
+      }
+      prof.lineTo(X(p.los), base);
+      g.save();
+      g.beginPath();
+      g.rect(x0, 0, x1 - x0, h);
+      g.clip();
       if (p.taken) {
-        g.fillStyle = rgba(tone, past ? 0.25 : hl ? 0.95 : 0.7);
-        g.fillRect(a, y - hgt / 2, Math.max(2, b - a), hgt);
+        g.fillStyle = rgba(tone, past ? 0.15 : hl ? 0.6 : 0.35);
+        g.fill(prof);
+        this.stroke(g, prof, tone, 1, past ? 0.35 : 1);
         g.fillStyle = rgba(th.ink2, past ? 0.15 : 0.5);
         g.fillRect(a, antY - 3, Math.max(2, b - a), 6);
       } else {
         g.setLineDash([2, 2]);
         g.strokeStyle = rgba(th.alert, 0.8);
-        g.strokeRect(a + 0.5, y - hgt / 2 + 0.5, Math.max(2, b - a), hgt);
+        g.stroke(prof);
         g.setLineDash([]);
+        g.fillStyle = this.hatch(th.alert, "diag", 4);
+        g.globalAlpha = 0.35;
+        g.fill(prof);
+        g.globalAlpha = 1;
       }
-      if (!past && b - a > 4) this.text(g, `${Math.round(p.maxEl / D2R)}°`, (a + b) / 2, y - hgt / 2 - 5, p.taken ? tone : th.alert, 7.5, "center", 0.8);
+      g.restore();
+      if (!past && b - a > 4) this.text(g, `${Math.round(p.maxEl / D2R)}°`, (a + b) / 2, base - (p.maxEl / (Math.PI / 2)) * tall - 6, p.taken ? tone : th.alert, 7.5, "center", 0.8);
       this.bars.push({ p, x0: a, x1: b, y });
     }
     const nx = Math.round(X(st.t)) + 0.5;

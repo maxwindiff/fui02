@@ -108,13 +108,19 @@ export class GsGlobe extends VxCanvas {
     // land as dots, lit by the sun
     const sunLon = -WE * st.t + 1.3;
     const sun: V = [Math.cos(sunLon) * Math.cos(0.3), Math.sin(sunLon) * Math.cos(0.3), Math.sin(0.3)];
-    const day = new Path2D(), night = new Path2D();
+    const day = new Path2D(), night = new Path2D(), far = new Path2D();
     const sz = Math.max(1.2, Rp / 130);
     for (const v of LAND_DOTS) {
       const [x, y, z] = P(v);
-      if (z <= 0.02) continue;
+      // the far hemisphere shows through faintly, for depth
+      if (z <= 0.02) {
+        if (z < -0.1) far.rect(x - 0.5, y - 0.5, 1, 1);
+        continue;
+      }
       (v[0] * sun[0] + v[1] * sun[1] + v[2] * sun[2] > 0 ? day : night).rect(x - sz / 2, y - sz / 2, sz, sz);
     }
+    g.fillStyle = rgba(th.ink4, 0.22);
+    g.fill(far);
     g.fillStyle = rgba(th.ink, 0.95);
     g.fill(day);
     g.fillStyle = rgba(th.ink4, 0.5);

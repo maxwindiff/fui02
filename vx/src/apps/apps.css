@@ -238,3 +238,16 @@ body {
 .ss-rsamp vx-trend { flex: 1; min-height: 0; }
 .ss-al { flex: 1; min-height: 60px; display: flex; flex-direction: column; }
 .ss-al vx-alarm-list { flex: 1; min-height: 0; }
+.gs-locks { gap: 12px; }
+.gs-locks span { position: relative; }
+.gs-locks span + span::before { content: ""; position: absolute; left: -11px; top: 50%; width: 9px; border-top: 1px solid currentColor; }
+.gs-locks span.is-on + span::before { border-color: var(--vx-ink-2); }
+.gs-prog { --k: 0; --tca: 0.5; position: relative; height: 22px; margin: 0 0 6px; }
+.gs-prog i { position: absolute; left: 0; right: 0; top: 4px; height: 6px; background: repeating-linear-gradient(to right, color-mix(in srgb, var(--vx-ink) 25%, transparent) 0 2px, transparent 2px 4px); }
+.gs-prog b { position: absolute; left: 0; top: 4px; height: 6px; width: calc(var(--k) * 100%); background: repeating-linear-gradient(to right, var(--vx-ink-2) 0 2px, transparent 2px 4px); }
+.gs-prog span { position: absolute; top: 13px; font: 500 7.5px var(--vx-f-mono); letter-spacing: 0.12em; opacity: 0.6; }
+.gs-prog__a { left: 0; }
+.gs-prog__l { right: 0; }
+.gs-prog__t { left: calc(var(--tca) * 100%); transform: translateX(-50%); color: var(--vx-ink-3); opacity: 1 !important; }
+.gs-prog__t::before { content: ""; position: absolute; left: 50%; top: -11px; height: 8px; border-left: 1px solid var(--vx-ink-3); }
+.gs-prog:not(.is-live) b { display: none; }

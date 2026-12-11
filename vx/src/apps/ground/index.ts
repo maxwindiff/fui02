@@ -98,7 +98,9 @@ export function mountGround(stage: HTMLElement, ctx: HTMLElement, foot: HTMLElem
   const tStamp = make("vx-stamp", { size: "s", variant: "solid", hazard: "right" });
   const tKv = ["ORBIT", "PERIOD", "RANGE", "RANGE RATE", "MAX EL", "AOS / LOS", "DOWNLINK"].map((k) => make("vx-kv", { k }) as VxKv);
   const tBody = make("div", { class: "gs-target__body" });
-  tBody.append(tStamp, ...tKv);
+  const prog = make("div", { class: "gs-prog" });
+  prog.append(make("i"), make("b"), make("span", { class: "gs-prog__a" }, "AOS"), make("span", { class: "gs-prog__t" }, "TCA"), make("span", { class: "gs-prog__l" }, "LOS"));
+  tBody.append(tStamp, prog, ...tKv);
   target.append(tBody);
   let focus = SATS[0].id;
 
@@ -120,6 +122,13 @@ export function mountGround(stage: HTMLElement, ctx: HTMLElement, foot: HTMLElem
       `${s.rate} MBPS`,
     ];
     tKv.forEach((n, i) => (n.value = vals[i]));
+    const pp = live ? st.pass! : next;
+    if (pp) {
+      const k = Math.min(1, Math.max(0, (st.t - pp.aos) / (pp.los - pp.aos)));
+      prog.style.setProperty("--k", k.toFixed(3));
+      prog.style.setProperty("--tca", ((pp.tca - pp.aos) / (pp.los - pp.aos)).toFixed(3));
+    }
+    prog.classList.toggle("is-live", live);
   }
 
   const cmdList = $<HTMLElement>(".gs-cmdlist");
