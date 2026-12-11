@@ -903,8 +903,9 @@ export class TrainTerrain extends AxCanvas {
     });
     g = this.g;
 
-    // the back wall: loss with a halo, its forecast, validation points, and grad norm above it
-    {
+    // the back wall: loss with a halo, its forecast, validation points, and grad norm above it. From a raised camera
+    // it draws behind the terrain; from a flat one the terrain stands over it in the same plane, so it draws on top.
+    const lossWall = () => {
       const gp = new Path2D(), lp = new Path2D();
       const gsm = this.gnorm();
       for (let s = 0; s <= run.cursor; s += 4) {
@@ -941,7 +942,9 @@ export class TrainTerrain extends AxCanvas {
       this.label("LOSS", tx, ty + 8, alpha(th.text, 0.55), 7);
       const [cx, cy] = P(SX(run.cursor), 1, this.lossZ(run.ewma[run.cursor]));
       this.label(run.ewma[run.cursor].toFixed(3), cx + 5, cy - 6, th.s1, 8);
-    }
+    };
+    const lossOnTop = this.pitch < 0.12;
+    if (!lossOnTop) lossWall();
 
     // everything from the right wall to the front rim, again redrawn only when the camera, column or highlight changes
     this.layer("terrain", cam, () => {
@@ -1189,6 +1192,8 @@ export class TrainTerrain extends AxCanvas {
 
     });
     g = this.g;
+
+    if (lossOnTop) lossWall();
 
     // the pinned and hovered racks, over the cached terrain so a hover never repaints it
     for (const r of new Set([this.sel, hov?.r])) {
