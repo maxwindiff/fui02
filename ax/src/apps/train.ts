@@ -1,7 +1,7 @@
 import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, panelTabs, type Analyzer, type Job, cellAt } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
-import { TrainTerrain, terrain, type Height, type View, type Down } from "./hero";
+import { TrainTerrain, terrain, type View } from "./hero";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -587,12 +587,10 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       <ax-panel code="T1" title="Run" sub="Terrain" id="tr-hero" foldable>
         <span slot="meta" id="tr-transport"></span>
         <span slot="fold" class="t5" id="tr-fold-loss"></span>
-        <div class="terrain-ctl">
-          <ax-segment id="tt-height" label="Up" options="slow=Slow,blame=Blame,data=Data,compute=Compute,network=Network"></ax-segment>
-          <ax-segment id="tt-down" label="Down" options="off=Off,blame=Blame,spread=Spread"></ax-segment>
-          <ax-segment id="tt-view" label="View" options="flat=Flat,front=Front,iso=Iso"></ax-segment>
+        <div class="terrain-wrap fill">
+          <tr-terrain class="fill"></tr-terrain>
+          <ax-segment id="tt-view" class="terrain-view" options="flat=Flat,front=Front,iso=Iso"></ax-segment>
         </div>
-        <tr-terrain class="fill"></tr-terrain>
       </ax-panel>
       <div class="col">
         <ax-panel code="T2" id="tr-side" class="fill"></ax-panel>
@@ -624,14 +622,11 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   stage.querySelector("#tr-transport")!.append(tr.root);
 
   const hero = stage.querySelector("tr-terrain") as TrainTerrain;
-  const keys = ["height", "down", "view"] as const;
-  const segs = Object.fromEntries(keys.map((k) => [k, stage.querySelector<HTMLElement & { value: string }>(`#tt-${k}`)!]));
-  for (const k of keys) segs[k].value = terrain[k];
-  segs.height.addEventListener("change", () => ((terrain.height = segs.height.value as Height), hero.refresh()));
-  segs.down.addEventListener("change", () => ((terrain.down = segs.down.value as Down), hero.refresh()));
-  segs.view.addEventListener("change", () => hero.setView(segs.view.value as View));
-  // a drag leaves every preset camera, so none of them stays selected
-  hero.addEventListener("orbit", () => (segs.view.value = ""));
+  const view = stage.querySelector<HTMLElement & { value: string }>("#tt-view")!;
+  view.value = terrain.view;
+  view.addEventListener("change", () => hero.setView(view.value as View));
+  // a drag or a zoom leaves every preset camera, so none of them stays selected
+  hero.addEventListener("orbit", () => (view.value = ""));
   const kpis = stage.querySelector("#tr-kpis")!;
   const stat = (label: string, tip: string, tone?: string) => {
     const s = document.createElement("ax-stat") as AxStat;
