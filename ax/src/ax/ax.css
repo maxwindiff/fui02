@@ -794,14 +794,14 @@ html.ax-swap-asm::view-transition-new(ax-swap) { animation: none; }
 ::view-transition-new(ax-swap-part1), ::view-transition-new(ax-swap-part2) { animation: ax-vt-in calc(0.3s * var(--ax-mdur)) linear both; }
 
 /* tab-entry assembly (layout.ts assemble). Each panel starts --ax-d0 after the first. Its frame's top edge traces
-   from the code corner, 2px and white, then the sides follow and the trace fades. The header band wipes open from
+   from the code corner at 45% ink, then the sides follow and the trace fades. The header band wipes open from
    the same corner, lit toward the text ink, and settles to its ink before the code chip blinks. The other contents
    switch on from 80 ms, and the first table rows slide in one after another. */
 @keyframes ax-asm-frame {
-  0% { clip-path: inset(0 100% calc(100% - 2px) 0); box-shadow: inset 0 2px 0 var(--ax-text), inset 0 0 0 1px var(--ax-text); }
-  40% { clip-path: inset(0 0 calc(100% - 2px) 0); box-shadow: inset 0 2px 0 var(--ax-text), inset 0 0 0 1px var(--ax-text); }
-  75% { clip-path: inset(0 0 0 0); box-shadow: inset 0 2px 0 var(--ax-t45), inset 0 0 0 1px var(--ax-t45); }
-  100% { clip-path: inset(0 0 0 0); box-shadow: inset 0 2px 0 transparent, inset 0 0 0 1px transparent; }
+  0% { clip-path: inset(0 100% calc(100% - 1px) 0); box-shadow: inset 0 0 0 1px var(--ax-t45); }
+  40% { clip-path: inset(0 0 calc(100% - 1px) 0); box-shadow: inset 0 0 0 1px var(--ax-t45); }
+  75% { clip-path: inset(0 0 0 0); box-shadow: inset 0 0 0 1px var(--ax-t22); }
+  100% { clip-path: inset(0 0 0 0); box-shadow: inset 0 0 0 1px transparent; }
 }
 @keyframes ax-asm-band { from { clip-path: inset(0 100% 0 0); background-color: color-mix(in srgb, var(--ax-text) 24%, var(--ax-band)); } 40% { clip-path: inset(0 0 0 0); background-color: color-mix(in srgb, var(--ax-text) 24%, var(--ax-band)); } }
 @keyframes ax-asm-chip { 0%, 99% { background: var(--ax-tone); color: var(--ax-void); } }

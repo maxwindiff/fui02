@@ -269,7 +269,7 @@ Two settings cover the motion when a tab opens and the motion on a screen at res
 
 With `entry`, after an app mounts, `assemble(stage)` in `layout.ts` builds its panels up in about 700 ms. It groups the top-level panels into rows by their top edge and starts the rows 60 ms apart, and the panels within a row 20 ms apart, left to right. For each panel:
 
-1. Its frame's top edge traces from the code corner, 2px and white, then the sides follow and the trace fades. The header band wipes open from the same corner, lit toward the text ink, and settles to its ink before the code chip blinks.
+1. Its frame's top edge traces from the code corner as a 1px line at 45% ink, then the sides follow and the trace fades. The header band wipes open from the same corner, lit toward the text ink, and settles to its ink before the code chip blinks.
 2. From 60 ms, its title decodes through `decode()`, with dim `=-/\` glyphs standing in for unresolved characters, so that a title never reads as another word on the way.
 3. From 80 ms, its canvases reveal, its first six table rows slide in one after another, and its other contents fade in.
 
