@@ -1020,16 +1020,14 @@ export class TrainTerrain extends AxCanvas {
         g.stroke();
       });
 
-      // a bracketed box over each region above the threshold, from the threshold to its peak, and a pin above its
-      // highest point carrying the rack and the value there
-      geo.cells.slice(0, 5).forEach((cl, n) => {
+      // short brackets at the corners of a box over each region above the threshold, from the threshold to its peak
+      geo.cells.slice(0, 5).forEach((cl) => {
         const ink = tones[cl.tone === QUIET ? 1 : cl.tone];
         const xa = xs(cl.c0 - 0.5), xb = xs(Math.min(up, cl.c1) + 0.5), ya = ys(cl.r1 + 0.5), yb = ys(cl.r0 - 0.5), zt = Math.min(1.05, cl.top + 0.06);
         const corner = (x: number, y: number, z: number, dx: number, dy: number, dz: number) => {
-          const L = 0.25;
-          line3([x, y, z], [x + dx * L * (xb - xa), y, z], alpha(ink, 0.8));
-          line3([x, y, z], [x, y + dy * L * (yb - ya), z], alpha(ink, 0.8));
-          line3([x, y, z], [x, y, z + dz * L * (zt - PLANE)], alpha(ink, 0.8));
+          line3([x, y, z], [x + dx * Math.min(0.25 * (xb - xa), 0.02), y, z], alpha(ink, 0.8));
+          line3([x, y, z], [x, y + dy * Math.min(0.25 * (yb - ya), 0.03), z], alpha(ink, 0.8));
+          line3([x, y, z], [x, y, z + dz * Math.min(0.25 * (zt - PLANE), 0.06)], alpha(ink, 0.8));
         };
         g.lineWidth = 1;
         for (const [x, dx] of [[xa, 1], [xb, -1]] as const)
@@ -1038,20 +1036,6 @@ export class TrainTerrain extends AxCanvas {
         quad([[xa, ya, zt], [xb, ya, zt], [xb, yb, zt], [xa, yb, zt]]);
         g.fillStyle = alpha(ink, 0.05);
         g.fill();
-        const pr = Math.floor(cl.peak / C), pc = cl.peak % C, top = PIN + n * 0.14;
-        line3([xs(pc), ys(pr), G.z[cl.peak]], [xs(pc), ys(pr), top], alpha(ink, 0.7));
-        const [bx, by] = P(xs(pc), ys(pr), top);
-        g.fillStyle = ink;
-        g.beginPath();
-        g.arc(bx, by, 2.5, 0, Math.PI * 2);
-        g.fill();
-        const name = cl.r0 === cl.r1 ? `RACK ${cl.r0}` : `RACKS ${cl.r0}–${cl.r1}`;
-        g.fillStyle = alpha(th.void, 0.75);
-        g.fillRect(bx + 3, by - 10, 74, 21);
-        this.hair(bx + 3, by - 10, bx + 3, by + 11, ink, 1);
-        this.label(name, bx + 6, by - 4, alpha(ink, 0.95), 7);
-        const at = terrain.height === "blame" ? G.v[cl.peak] : G.z[cl.peak] * SCALE[terrain.height];
-        this.label(`${G.fmt(at)} · S${pc * EVERY}`, bx + 6, by + 6, alpha(th.text, 0.55), 6.5);
       });
 
       // the replay position on the terrain: a thin profile over the column and a dashed line across the floor
@@ -1183,6 +1167,27 @@ export class TrainTerrain extends AxCanvas {
       g.strokeStyle = th.accent;
       g.stroke(p);
     }
+
+    // a pin above the peak of the region under the pointer, or holding the pinned rack, with the rack and its value
+    geo.cells.slice(0, 5).forEach((cl) => {
+      const on = (r: number | null | undefined, c?: number) => r != null && r >= cl.r0 && r <= cl.r1 && (c == null || (c >= cl.c0 - 3 && c <= cl.c1 + 3));
+      if (!on(hov?.r, hov?.c) && !on(this.sel)) return;
+      const ink = tones[cl.tone === QUIET ? 1 : cl.tone];
+      const pr = Math.floor(cl.peak / C), pc = cl.peak % C, top = PIN;
+      line3([xs(pc), ys(pr), G.z[cl.peak]], [xs(pc), ys(pr), top], alpha(ink, 0.7));
+      const [bx, by] = P(xs(pc), ys(pr), top);
+      g.fillStyle = ink;
+      g.beginPath();
+      g.arc(bx, by, 2.5, 0, Math.PI * 2);
+      g.fill();
+      const name = cl.r0 === cl.r1 ? `RACK ${cl.r0}` : `RACKS ${cl.r0}–${cl.r1}`;
+      g.fillStyle = alpha(th.void, 0.75);
+      g.fillRect(bx + 3, by - 10, 74, 21);
+      this.hair(bx + 3, by - 10, bx + 3, by + 11, ink, 1);
+      this.label(name, bx + 6, by - 4, alpha(ink, 0.95), 7);
+      const at = terrain.height === "blame" ? G.v[cl.peak] : G.z[cl.peak] * SCALE[terrain.height];
+      this.label(`${G.fmt(at)} · S${pc * EVERY}`, bx + 6, by + 6, alpha(th.text, 0.55), 6.5);
+    });
 
     // axes: steps along the front, pods down the left
     for (let s = 0; s < steps; s += 500) {
