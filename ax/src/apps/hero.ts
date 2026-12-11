@@ -727,7 +727,7 @@ export class TrainTerrain extends AxCanvas {
       g = this.g;
       // the right wall stands behind the terrain from every preset camera, so it is drawn first. Its lower part shows
       // the terrain from the side at the replay step over a grid every pod and every eighth unit, with the profile
-      // glowing and dotted rays from the three highest racks.
+      // glowing.
       quad([[1, ry, 0], [1, 1 - ry, 0], [1, 1 - ry, WALL], [1, ry, WALL]]);
       g.fillStyle = alpha(th.panel, 0.85);
       g.fill();
@@ -764,11 +764,6 @@ export class TrainTerrain extends AxCanvas {
         g.fillStyle = grad;
         g.fill(fillP);
         this.glow(prof, th.accent, 1.3);
-        const top = Array.from({ length: R }, (_, r) => r).sort((a, b) => G.z[b * C + up] - G.z[a * C + up]).slice(0, 3);
-        for (const r of top) {
-          const zz = G.z[r * C + up];
-          if (zz > 0.25) line3([xs(up), ys(r), zz], [1, ys(r), zz * SEC], alpha(th.accent, 0.6), [1, 3]);
-        }
         G.zl.forEach((s, i) => {
           if (!s) return;
           const [lx, ly] = P(1, 0, (i / 2) * SEC);
