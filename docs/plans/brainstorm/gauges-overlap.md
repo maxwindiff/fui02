@@ -1,8 +1,8 @@
 # Brainstorm: circular gauges, additive lines, and overlapping elements
 
-Sources: attached references an amber radial HUD reference (amber radial HUD — concentric arcs, satellite
+Sources: two references the author attached, an amber radial HUD (concentric arcs, satellite
 dials, tick scales, text on arcs, overlapping rules brightening where they cross) and
-a white/blue map reference (white/blue map — an opaque radar disc eating into the map panel and
+a white/blue map (an opaque radar disc eating into the map panel and
 occluding the buttons under it), plus all nine screens captured at 1440×900 on the current
 build and the toolkit code in `ax/src/ax/`.
 
