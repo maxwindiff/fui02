@@ -1,7 +1,7 @@
-import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
+import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, panelTabs, type Analyzer, type Job, cellAt } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
-import { FleetRaster, FleetDisc, FleetRidges, FleetCube, FleetMap, FleetScatter } from "./fleet";
+import { TrainTerrain, terrain, type Rows, type Height, type View, type Across } from "./hero";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -35,11 +35,6 @@ export const run = {
   sums: [] as { tot: Float64Array; wait: Float64Array; dat: Float64Array }[],
   fit: null as null | { a: number; b: number; c: number; sd: number; from: number },
 };
-
-/** Visible step domain: zoomed to observed data (300-step floor) until the replay cursor grows past it. */
-function domSteps(n: number) {
-  return Math.min(n, Math.max(300, run.at + 1));
-}
 
 function stepTime(r: RankCols, i: number) {
   return r.t1[i] - r.t0[i];
@@ -94,505 +89,6 @@ function hoverStep(): number | null {
   return Number(h.slice(5));
 }
 
-/* loss, grad norm and learning rate on one shared step axis --------------------------------------------------- */
-
-export class TrainLoss extends AxCanvas {
-  private pad = { l: 34, r: 46, t: 8, b: 16 };
-  private loupeAt: { x: number; y: number; t: number } | null = null;
-  private dwell = 0;
-  private lastHover: string | null = null;
-
-  protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
-    hub.anchor((id) => this.anchorOf(id));
-    this.whileConnected(() => onData((dt) => {
-      if (this.hover) {
-        const k = `${Math.round(this.hover.x)}:${Math.round(this.hover.y)}`;
-        if (k === this.lastHover) this.dwell += dt;
-        else (this.dwell = 0), (this.lastHover = k);
-        const want = this.dwell > 0.45 && this.inPlot(this.hover);
-        if (want && !this.loupeAt) (this.loupeAt = { ...this.hover, t: 0 }), this.invalidate();
-        if (!want && this.loupeAt && this.dwell === 0) (this.loupeAt = null), this.invalidate();
-      } else if (this.loupeAt) (this.loupeAt = null), this.invalidate();
-    }));
-    this.cv.addEventListener("pointermove", () => {
-      const s = this.stepAt(this.hover!.x);
-      hub.setHover(s == null ? null : `step:${s}`);
-    });
-    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
-    this.cv.addEventListener("click", () => {
-      const s = this.stepAt(this.hover?.x ?? -1);
-      if (s != null) hub.select([`step:${s}`]);
-    });
-  }
-
-  private get bands() {
-    const h = this.h - this.pad.t - this.pad.b;
-    const lossH = h * 0.62;
-    const gH = h * 0.2;
-    const top = this.pad.t;
-    return { loss: [top, top + lossH], g: [top + lossH + 8, top + lossH + 8 + gH - 8], lr: [top + lossH + gH + 6, this.h - this.pad.b] } as Record<string, [number, number]>;
-  }
-
-  private x(s: number) {
-    const dom = domSteps(run.d!.meta.steps);
-    return this.pad.l + (s / Math.max(1, dom - 1)) * (this.w - this.pad.l - this.pad.r);
-  }
-
-  private stepAt(px: number) {
-    const n = run.d?.meta.steps ?? 0;
-    if (!n || px < this.pad.l || px > this.w - this.pad.r) return null;
-    const s = Math.round(((px - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (domSteps(n) - 1));
-    return Math.min(run.cursor, Math.max(0, s));
-  }
-
-  private inPlot(p: { x: number; y: number }) {
-    const b = this.bands.loss;
-    return p.x > this.pad.l && p.x < this.w - this.pad.r && p.y > b[0] && p.y < b[1];
-  }
-
-  private yLoss(v: number) {
-    const [t, b] = this.bands.loss;
-    const lo = 0.75, hi = 3.2;
-    const k = (Math.log(v) - Math.log(lo)) / (Math.log(hi) - Math.log(lo));
-    return b - Math.max(-0.05, Math.min(1.05, k)) * (b - t);
-  }
-
-  private anchorOf(id: string) {
-    if (!run.d || !this.isConnected) return null;
-    const r = this.cv.getBoundingClientRect();
-    let p: Spot | null = null;
-    if (id.startsWith("step:")) {
-      const s = Number(id.slice(5));
-      if (s > run.cursor) return null;
-      p = { x: r.left + this.x(s), y: r.top + this.yLoss(run.d.ranks[0].gloss[s]) };
-    } else if (id.startsWith("gnorm:")) {
-      const s = Number(id.slice(6));
-      if (s > run.cursor) return null;
-      const [t, b] = this.bands.g;
-      p = { x: r.left + this.x(s), y: r.top + b - Math.min(1, Math.log1p(Math.max(...run.d.ranks.map((k) => k.gnorm[s]))) / Math.log1p(8)) * (b - t) };
-    } else if (id === "forecast" && run.fit) {
-      const s = run.d.meta.steps - 1;
-      p = { x: r.left + this.x(s), y: r.top + this.yLoss(fitAt(s)) };
-    } else if (id.startsWith("eval:")) {
-      const s = Number(id.slice(5));
-      const e = run.d.events.find((x) => x.kind === "eval" && x.step === s);
-      if (!e || s > run.cursor) return null;
-      p = { x: r.left + this.x(s), y: r.top + this.yLoss(e.val!) };
-    }
-    if (p) p.kind = "point";
-    return p && within(this, p) ? p : null;
-  }
-
-  protected draw(th: Theme) {
-    const d = run.d;
-    if (!d) return;
-    const g = this.g;
-    const n = d.meta.steps;
-    const cur = run.cursor;
-    const dom = domSteps(n);
-    const B = this.bands;
-    const L = this.pad.l, R = this.w - this.pad.r;
-
-    for (const v of [0.8, 1, 1.5, 2, 3]) {
-      const y = this.yLoss(v);
-      this.hair(L, y, R, y, th.line, 0.7, [2, 3]);
-      this.label(v.toFixed(v < 1 ? 2 : 1), L - 4, y, alpha(th.text, 0.45), 8, "right");
-    }
-    for (let s = 0; s < dom; s += 250) {
-      const x = this.x(s);
-      this.hair(x, B.loss[0], x, this.h - this.pad.b, th.line, s % 500 ? 0.35 : 0.7);
-      this.label(String(s), x, this.h - 6, alpha(th.text, 0.45), 8, "center");
-    }
-    this.label("STEP", R + 6, this.h - 6, alpha(th.text, 0.35), 7.5);
-    this.label("LOSS", L - 30, B.loss[0] + 2, alpha(th.text, 0.35), 7.5);
-    this.label("GRAD", L - 30, B.g[0] + 3, alpha(th.text, 0.35), 7.5);
-    this.label("LR", L - 30, B.lr[0] + 3, alpha(th.text, 0.35), 7.5);
-
-    const warm = this.x(d.meta.warmup);
-    g.fillStyle = alpha(th.text, 0.03);
-    g.fillRect(L, B.loss[0], warm - L, this.h - this.pad.b - B.loss[0]);
-    this.label("WARMUP", L + 3, B.loss[0] + 6, alpha(th.text, 0.3), 7);
-
-    for (const e of d.events) {
-      if (e.step > cur || e.kind !== "ckpt") continue;
-      const x = this.x(e.step);
-      this.hair(x, B.loss[0], x, B.lr[1], th.s3, 0.35, [1, 2]);
-      this.label("CKPT", x + 3, B.loss[0] + 6, alpha(th.s3, 0.6), 7);
-    }
-
-    for (const f of hub.findings) {
-      if (!f.range || !f.tag || f.range[0] > cur) continue;
-      const tone = sevTone(th, f.severity);
-      const open = hub.inspect?.id === f.id;
-      const x0 = this.x(f.range[0]), x1 = Math.max(x0 + 2, this.x(Math.min(f.range[1], cur)));
-      g.fillStyle = alpha(tone, open ? 0.12 : 0.05);
-      g.fillRect(x0, B.loss[0], x1 - x0, B.lr[1] - B.loss[0]);
-      g.fillStyle = alpha(tone, open ? 1 : 0.75);
-      g.fillRect(x0, B.loss[0], x1 - x0, 2);
-      noteTag(g, th, f.tag, x0, B.loss[0] + 17, f.severity, "left", open);
-    }
-
-    if (dom < n) {
-      const fx0 = this.x(cur);
-      g.save();
-      g.beginPath();
-      g.rect(fx0, B.loss[0], R - fx0, B.lr[1] - B.loss[0]);
-      g.clip();
-      g.strokeStyle = alpha(th.text, 0.13);
-      g.lineWidth = 1;
-      g.beginPath();
-      for (let hx = fx0 - (B.lr[1] - B.loss[0]); hx < R; hx += 6) {
-        g.moveTo(hx, B.lr[1]);
-        g.lineTo(hx + (B.lr[1] - B.loss[0]), B.loss[0]);
-      }
-      g.stroke();
-      g.restore();
-      this.label("FORECAST →", R - 4, B.loss[0] + 6, alpha(th.text, 0.5), 7.5, "right");
-    }
-
-    if (run.fit && cur > 600) {
-      const f = run.fit;
-      const up = new Path2D(), dn = new Path2D(), mid = new Path2D();
-      const pts: number[] = [];
-      for (let s = f.from; s < dom; s += 10) pts.push(s);
-      pts.push(dom - 1);
-      pts.forEach((s, i) => {
-        const v = fitAt(s);
-        const spread = f.sd * (1 + Math.max(0, s - cur) / 700);
-        const x = this.x(s);
-        (i ? up.lineTo.bind(up) : up.moveTo.bind(up))(x, this.yLoss(v + spread * 2));
-        (i ? mid.lineTo.bind(mid) : mid.moveTo.bind(mid))(x, this.yLoss(v));
-      });
-      for (let i = pts.length - 1; i >= 0; i--) {
-        const s = pts[i];
-        const spread = f.sd * (1 + Math.max(0, s - cur) / 700);
-        up.lineTo(this.x(s), this.yLoss(fitAt(s) - spread * 2));
-      }
-      void dn;
-      up.closePath();
-      g.fillStyle = alpha(th.s2, 0.07);
-      g.fill(up);
-      g.setLineDash([3, 3]);
-      this.line(mid, alpha(th.s2, 0.8), 1, 0.7);
-      g.setLineDash([]);
-      if (dom === n) {
-        const lit = hub.isLit("forecast");
-        const fx = this.x(n - 1), fy = this.yLoss(fitAt(n - 1));
-        g.strokeStyle = th.s2;
-        g.lineWidth = lit ? 1.5 : 1;
-        g.strokeRect(fx - 3, fy - 3, 6, 6);
-        this.label(`FIT ${fitAt(n - 1).toFixed(3)}`, fx + 6, fy, th.s2, 8);
-      }
-    }
-
-    const raw = new Path2D();
-    const sm = new Path2D();
-    const step = Math.max(1, Math.floor(n / (R - L)));
-    for (let s = 0; s <= cur; s += step) {
-      const x = this.x(s);
-      let lo = Infinity, hi = -Infinity;
-      for (let k = s; k < Math.min(cur + 1, s + step); k++) {
-        lo = Math.min(lo, d.ranks[0].gloss[k]);
-        hi = Math.max(hi, d.ranks[0].gloss[k]);
-      }
-      raw.moveTo(x, this.yLoss(hi));
-      raw.lineTo(x, this.yLoss(lo) + 0.5);
-      s ? sm.lineTo(x, this.yLoss(run.ewma[s])) : sm.moveTo(x, this.yLoss(run.ewma[s]));
-    }
-    g.strokeStyle = alpha(th.s1, 0.28);
-    g.lineWidth = 1;
-    g.stroke(raw);
-    this.line(sm, th.s1, 1.4);
-
-    for (const e of d.events) {
-      if (e.kind !== "eval" || e.step > cur) continue;
-      const x = this.x(e.step), y = this.yLoss(e.val!);
-      const lit = hub.isLit(`eval:${e.step}`);
-      g.fillStyle = lit ? th.s3 : th.void;
-      g.strokeStyle = th.s3;
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(x, y - 3.5);
-      g.lineTo(x + 3.5, y);
-      g.lineTo(x, y + 3.5);
-      g.lineTo(x - 3.5, y);
-      g.closePath();
-      g.fill();
-      g.stroke();
-    }
-
-    const [gt, gb] = B.g;
-    const gy = (v: number) => gb - Math.min(1, Math.log1p(v) / Math.log1p(8)) * (gb - gt);
-    const env = new Path2D();
-    const med = new Path2D();
-    env.moveTo(L, gb);
-    let lastX = L;
-    for (let s = 0; s <= cur; s += step) {
-      let hi = 0, sum = 0, k = 0;
-      for (let q = s; q < Math.min(cur + 1, s + step); q++) {
-        hi = Math.max(hi, ...d.ranks.map((r) => r.gnorm[q]));
-        sum += d.ranks[0].gnorm[q];
-        k++;
-      }
-      lastX = this.x(s);
-      env.lineTo(lastX, gy(hi));
-      s ? med.lineTo(lastX, gy(sum / k)) : med.moveTo(lastX, gy(sum / k));
-    }
-    env.lineTo(lastX, gb);
-    env.closePath();
-    g.fillStyle = alpha(th.s4, 0.16);
-    g.fill(env);
-    this.line(med, alpha(th.s4, 0.85), 1, 0.9);
-    const clipY = gy(1);
-    this.hair(L, clipY, R, clipY, th.warn, 0.6, [3, 2]);
-    this.label("CLIP 1.0", R + 4, clipY, alpha(th.warn, 0.8), 7.5);
-    this.hair(L, gb, R, gb, th.line, 0.8);
-
-    const [lt, lb] = B.lr;
-    const lr = new Path2D();
-    for (let s = 0; s < dom; s += step) {
-      const y = lb - (d.ranks[0].lr[Math.min(s, cur)] / d.meta.lr) * (lb - lt);
-      const yy = s <= cur ? y : lb - (lrAt(d, s) / d.meta.lr) * (lb - lt);
-      s ? lr.lineTo(this.x(s), yy) : lr.moveTo(this.x(s), yy);
-    }
-    this.line(lr, alpha(th.s3, 0.7), 1, 0.8);
-    this.label(d.meta.lr.toExponential(0).toUpperCase(), R + 4, lt + 2, alpha(th.s3, 0.6), 7.5);
-
-    const cx = this.x(cur);
-    this.hair(cx, B.loss[0], cx, B.lr[1], th.accent, 0.9);
-    g.fillStyle = th.accent;
-    g.fillRect(cx - 2, this.yLoss(run.ewma[cur]) - 2, 4, 4);
-    this.label(run.ewma[cur].toFixed(3), cx + 5, this.yLoss(run.ewma[cur]) - 7, th.accent, 9);
-
-    for (const id of hub.selection) {
-      if (!id.startsWith("step:")) continue;
-      const s = Number(id.slice(5));
-      const x = this.x(s);
-      this.hair(x, B.loss[0], x, B.lr[1], th.warn, 0.9, [2, 2]);
-    }
-
-    const hs = hoverStep();
-    if (hs != null && hs <= cur) {
-      const x = this.x(hs);
-      this.hair(x, B.loss[0], x, B.lr[1], th.text, 0.45);
-      const v = d.ranks[0].gloss[hs];
-      const tag = `S${hs}  L ${v.toFixed(3)}  G ${d.ranks[0].gnorm[hs].toFixed(2)}  LR ${d.ranks[0].lr[hs].toExponential(1)}`;
-      this.font(8);
-      const tw = g.measureText(tag).width + 10;
-      const tx = Math.min(R - tw, x + 6);
-      g.fillStyle = alpha(th.void, 0.92);
-      g.fillRect(tx, B.loss[0] + 1, tw, 12);
-      this.label(tag, tx + 5, B.loss[0] + 7, th.text, 8);
-    }
-
-    if (this.loupeAt) this.loupe(th);
-  }
-
-  /** A magnified window of raw per-rank losses around the dwell point, at full step resolution. */
-  private loupe(th: Theme) {
-    const d = run.d!;
-    const g = this.g;
-    const p = this.loupeAt!;
-    const r = 62;
-    const cx = Math.min(this.w - r - 6, Math.max(r + 6, p.x));
-    const cy = Math.min(this.bands.loss[1] - r + 20, Math.max(r + 4, p.y - r - 14));
-    const s0 = this.stepAt(p.x) ?? 0;
-    const span = 40;
-    const a = Math.max(0, s0 - span), b = Math.min(run.cursor, s0 + span);
-    let lo = Infinity, hi = -Infinity;
-    for (let s = a; s <= b; s++) for (const rk of d.ranks) (lo = Math.min(lo, rk.loss[s])), (hi = Math.max(hi, rk.loss[s]));
-    if (!isFinite(lo)) return;
-    const padv = (hi - lo) * 0.1 + 1e-3;
-    lo -= padv;
-    hi += padv;
-    g.save();
-    g.beginPath();
-    g.arc(cx, cy, r, 0, Math.PI * 2);
-    g.fillStyle = alpha(th.void, 0.94);
-    g.fill();
-    g.clip();
-    const X = (s: number) => cx - r + 8 + ((s - (s0 - span)) / (2 * span)) * (2 * r - 16);
-    const Y = (v: number) => cy + r * 0.62 - ((v - lo) / (hi - lo)) * r * 1.24;
-    for (let k = 0; k <= 4; k++) {
-      const v = lo + ((hi - lo) * k) / 4;
-      this.hair(cx - r, Y(v), cx + r, Y(v), th.line, 0.6);
-    }
-    const tones = [th.s1, th.s2, th.s3, th.s4];
-    d.ranks.forEach((rk, ri) => {
-      const path = new Path2D();
-      for (let s = a; s <= b; s++) s === a ? path.moveTo(X(s), Y(rk.loss[s])) : path.lineTo(X(s), Y(rk.loss[s]));
-      this.line(path, tones[ri], 1, 0.85);
-    });
-    this.hair(X(s0), cy - r, X(s0), cy + r, th.accent, 0.8);
-    g.restore();
-    g.strokeStyle = alpha(th.accent, 0.8);
-    g.lineWidth = 1;
-    g.beginPath();
-    g.arc(cx, cy, r, 0, Math.PI * 2);
-    g.stroke();
-    for (let k = 0; k < 48; k++) {
-      const t = (k / 48) * Math.PI * 2;
-      const l = k % 6 ? 3 : 6;
-      g.beginPath();
-      g.moveTo(cx + Math.cos(t) * r, cy + Math.sin(t) * r);
-      g.lineTo(cx + Math.cos(t) * (r + l), cy + Math.sin(t) * (r + l));
-      g.strokeStyle = alpha(th.accent, k % 6 ? 0.35 : 0.8);
-      g.stroke();
-    }
-    this.label(`×${Math.round(((this.w - this.pad.l - this.pad.r) / d.meta.steps) ** -1 * ((2 * r - 16) / (2 * span)))}  S${a}–${b}`, cx, cy - r - 10, th.accent, 7.5, "center");
-    this.label(`${lo.toFixed(2)}–${hi.toFixed(2)}  ×4 RANKS`, cx, cy + r + 10, alpha(th.text, 0.6), 7.5, "center");
-  }
-}
-
-function fitAt(s: number) {
-  const f = run.fit!;
-  return f.a + f.b * Math.pow(s, -f.c);
-}
-
-function lrAt(d: TrainData, s: number) {
-  const { lr, warmup, steps } = d.meta;
-  if (s < warmup) return (lr * (s + 1)) / warmup;
-  const k = (s - warmup) / Math.max(1, steps - warmup);
-  return lr * (0.1 + 0.9 * 0.5 * (1 + Math.cos(Math.PI * k)));
-}
-
-/* per-rank step timing heatmap ------------------------------------------------------------------------------ */
-
-export class RankHeat extends AxCanvas {
-  private pad = { l: 40, r: 8, t: 4, b: 14 };
-
-  protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
-    hub.anchor((id) => this.anchorOf(id));
-    this.cv.addEventListener("pointermove", () => {
-      const c = this.cellAt(this.hover!);
-      hub.setHover(c ? `step:${c.s}` : null);
-    });
-    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
-    this.cv.addEventListener("click", () => {
-      const c = this.cellAt(this.hover!);
-      if (c) hub.select([`rank:${c.r}`, `step:${c.s}`]);
-    });
-  }
-
-  private rowH() {
-    const n = run.d!.meta.world;
-    return (this.h - this.pad.t - this.pad.b) / n;
-  }
-
-  private x(s: number) {
-    return this.pad.l + (s / Math.max(1, domSteps(run.d!.meta.steps) - 1)) * (this.w - this.pad.l - this.pad.r);
-  }
-
-  private cellAt(p: { x: number; y: number }) {
-    const d = run.d;
-    if (!d || p.x < this.pad.l) return null;
-    const s = Math.round(((p.x - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (domSteps(d.meta.steps) - 1));
-    const r = Math.floor((p.y - this.pad.t) / this.rowH());
-    if (r < 0 || r >= d.meta.world || s < 0 || s > run.cursor) return null;
-    return { r, s };
-  }
-
-  private anchorOf(id: string) {
-    if (!run.d || !this.isConnected) return null;
-    const rc = this.cv.getBoundingClientRect();
-    const rh = this.rowH();
-    let p: Spot | null = null;
-    // a rank's lock holds its label, since the view outlines the rank's row itself
-    if (id.startsWith("rank:")) {
-      const r = Number(id.slice(5));
-      p = { x: rc.left + this.pad.l / 2, y: rc.top + this.pad.t + rh * (r + 0.5), w: this.pad.l - 6, h: rh - 2, kind: "row" };
-    } else if (id.startsWith("rs:")) {
-      const [r, s] = id.slice(3).split(":").map(Number);
-      if (s > run.cursor) return null;
-      p = { x: rc.left + this.x(s), y: rc.top + this.pad.t + rh * (r + 0.3), w: 6, h: rh * 0.6 - 1, kind: "cell" };
-    }
-    return p && within(this, p) ? p : null;
-  }
-
-  protected draw(th: Theme) {
-    const d = run.d;
-    if (!d) return;
-    const g = this.g;
-    const rh = this.rowH();
-    const W = this.w - this.pad.l - this.pad.r;
-    const cols = Math.max(1, Math.floor(W / 2));
-    const per = domSteps(d.meta.steps) / cols;
-    const med = stepMedian(Math.max(1, run.cursor));
-    for (let r = 0; r < d.meta.world; r++) {
-      const rk = d.ranks[r];
-      const sum = run.sums[r];
-      const y0 = this.pad.t + r * rh;
-      const lit = hub.isLit(`rank:${r}`);
-      this.label(`R${r}`, 4, y0 + rh * 0.32, lit ? th.accent : alpha(th.text, 0.7), 9, "left", 1, true, 600);
-      this.label(`${fmt(median(rk.data.slice(Math.max(0, run.cursor - 50), run.cursor + 1)) * 1000, 1)}ms`, 4, y0 + rh * 0.72, alpha(th.text, 0.4), 7);
-      for (let c = 0; c < cols; c++) {
-        const s0 = Math.floor(c * per);
-        if (s0 > run.cursor) break;
-        const s1 = Math.min(run.cursor, Math.floor((c + 1) * per) - 1);
-        const e = Math.max(s0, s1) + 1, k = e - s0;
-        const tot = (sum.tot[e] - sum.tot[s0]) / k;
-        const wait = (sum.wait[e] - sum.wait[s0]) / k;
-        const dat = (sum.dat[e] - sum.dat[s0]) / k;
-        const x = this.pad.l + (c / cols) * W;
-        const v = Math.min(1, Math.max(0, (tot / med - 0.85) / 0.9));
-        g.fillStyle = heat(th, v);
-        g.fillRect(x, y0 + 1, W / cols + 0.5, rh * 0.6 - 1);
-        const wv = Math.min(1, wait / tot / 0.6);
-        g.fillStyle = alpha(th.s2, 0.1 + wv * 0.75);
-        g.fillRect(x, y0 + rh * 0.6 + 1, W / cols + 0.5, rh * 0.2 - 1);
-        const dv = Math.min(1, dat / tot / 0.4);
-        g.fillStyle = alpha(th.s4, 0.08 + dv * 0.85);
-        g.fillRect(x, y0 + rh * 0.8 + 1, W / cols + 0.5, rh * 0.2 - 2);
-      }
-      if (lit) {
-        g.strokeStyle = th.accent;
-        g.lineWidth = 1;
-        g.strokeRect(this.pad.l - 0.5, y0 + 0.5, W + 1, rh - 1);
-      }
-    }
-    for (const f of hub.findings) {
-      if (!f.range || f.range[0] > run.cursor) continue;
-      const open = hub.inspect?.id === f.id;
-      for (const id of f.evidence) {
-        if (!id.startsWith("rank:")) continue;
-        const y0 = this.pad.t + Number(id.slice(5)) * rh;
-        const x0 = this.x(f.range[0]), x1 = Math.max(x0 + 3, this.x(Math.min(f.range[1], run.cursor)));
-        g.strokeStyle = alpha(sevTone(th, f.severity), open ? 1 : 0.7);
-        g.lineWidth = open ? 1.5 : 1;
-        g.strokeRect(x0 - 0.5, y0 + 0.5, x1 - x0 + 1, rh - 1);
-      }
-    }
-    for (let s = 0; s < d.meta.steps; s += 500) this.label(String(s), this.x(s), this.h - 5, alpha(th.text, 0.4), 7.5, "center");
-    const cx = this.x(run.cursor);
-    this.hair(cx, this.pad.t, cx, this.h - this.pad.b, th.accent, 0.9);
-    const hs = hoverStep();
-    if (hs != null) this.hair(this.x(hs), this.pad.t, this.x(hs), this.h - this.pad.b, th.text, 0.6);
-    for (const id of hub.selection)
-      if (id.startsWith("step:")) this.hair(this.x(Number(id.slice(5))), this.pad.t, this.x(Number(id.slice(5))), this.h - this.pad.b, th.warn, 0.9, [2, 2]);
-    const c = this.hover && this.cellAt(this.hover);
-    if (!c) return cardAt(this, this.cv, null, null);
-    const rk = d.ranks[c.r], st = stepTime(rk, c.s), ar = run.arSum[c.r][c.s];
-    const v = Math.min(1, Math.max(0, (st / med - 0.85) / 0.9));
-    cardAt(this, this.cv, this.hover, {
-      tone: v > 0.8 ? th.alert : v > 0.5 ? th.warn : th.s1,
-      chip: `R${c.r}`,
-      right: `S${c.s}`,
-      title: "Step time",
-      rows: [
-        ["STEP", ms(st)],
-        ["VS MEDIAN", pct(st / med - 1)],
-        ["FWD + BWD", ms(rk.fwd[c.s] + rk.bwd[c.s])],
-        ["ALL-REDUCE", ms(ar)],
-        ["DATA", ms(rk.data[c.s])],
-      ],
-      share: ar / st,
-    });
-  }
-}
-
-/** Shows `c` at `hover`, a point on canvas `cv` of view `who`, or takes the card down when `c` is null. */
 function cardAt(who: object, cv: HTMLElement, hover: { x: number; y: number } | null, c: Card | null) {
   if (!c || !hover) return hideCard(who);
   const rc = cv.getBoundingClientRect();
@@ -601,12 +97,6 @@ function cardAt(who: object, cv: HTMLElement, hover: { x: number; y: number } | 
 
 const ms = (v: number) => `${fmt(v * 1000, 1)} ms`;
 const pct = (v: number) => `${v >= 0 ? "+" : ""}${Math.round(v * 100)}%`;
-
-function heat(th: Theme, v: number) {
-  if (v > 0.8) return alpha(th.alert, 0.5 + (v - 0.8) * 2.5);
-  if (v > 0.5) return alpha(th.warn, 0.35 + (v - 0.5) * 1.5);
-  return alpha(th.s1, 0.08 + v * 0.6);
-}
 
 function median(a: number[]) {
   if (!a.length) return 0;
@@ -760,207 +250,7 @@ function toneColor(th: Theme, p: string) {
   return th[PHASE_TONE[p]] as string;
 }
 
-/**
- * The update ratio at the replay step as a column of tilted rings beside the history, one ring on each row of it. Each
- * ring's arc covers a log scale from 1e-5 once around to 1e-1.5, in the warn ink above 1e-2, where a layer updates too
- * fast. A tick on every ring marks 1e-3, so the ticks line up into a rule and a layer that has stopped learning falls
- * short of it.
- *
- * Every sample up to the replay step also leaves a short dash along the ring at its own ratio. The ticks add up, so
- * the ring brightens where the layer spent most of the run, and the spread of ticks is the layer's range. Recent
- * samples draw brighter, so the last few form a tail behind the arc's end that shows which way the ratio is moving.
- * The rings overlap like stacked discs and add up where they cross. A drag turns them.
- */
-const TOWER = (ratio: number) => Math.max(0, Math.min(1, (Math.log10(ratio + 1e-12) + 5) / 3.5));
-
-export class LayerTower extends AxCanvas {
-  /** The arcs run counterclockwise from the back right, so the ratios most layers take lie along the near side. */
-  private yaw = -0.31;
-  /** The same top and bottom margins as the history, so each ring sits on its row. */
-  private pad = { t: 4, b: 14 };
-
-  protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
-    let d: { x: number; yaw: number } | null = null;
-    this.cv.addEventListener("pointerdown", (e) => {
-      d = { x: e.clientX, yaw: this.yaw };
-      this.cv.setPointerCapture(e.pointerId);
-    });
-    this.cv.addEventListener("pointerup", () => (d = null));
-    this.cv.addEventListener("pointermove", (e) => {
-      if (d) {
-        this.yaw = d.yaw - (e.clientX - d.x) * 0.01;
-        this.invalidate();
-        return;
-      }
-      const r = this.rowAt(this.hover!.y);
-      hub.setHover(r != null ? `layer:${run.d!.model.groups[r]}` : null);
-    });
-    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
-    this.cv.style.cursor = "grab";
-  }
-
-  private gap() {
-    return (this.h - this.pad.t - this.pad.b) / run.d!.model.groups.length;
-  }
-
-  private yOf(r: number) {
-    return this.pad.t + this.gap() * (r + 0.5);
-  }
-
-  private rowAt(y: number) {
-    const r = Math.floor((y - this.pad.t) / this.gap());
-    return r >= 0 && r < run.d!.model.groups.length ? r : null;
-  }
-
-  protected draw(th: Theme) {
-    const d = run.d;
-    if (!d) return;
-    const g = this.g, m = d.model, groups = m.groups, n = groups.length;
-    const last = m.steps.findIndex((s) => s > run.cursor);
-    const c = Math.max(0, (last < 0 ? m.steps.length : last) - 1);
-    const cx = this.w / 2, R = Math.max(8, Math.min(this.w / 2 - 8, 90)), gap = this.gap();
-    const ry = Math.min(R * 0.3, gap * 0.9);
-    // an arc of a ring in two strokes, the far half at 45% of the near half's strength, so the rings read as stacked
-    const ell = (y: number, a0: number, a1: number, ink: string, a: number) => {
-      const steps = Math.max(2, Math.ceil(((a1 - a0) / (Math.PI * 2)) * 72));
-      for (const near of [false, true]) {
-        g.strokeStyle = alpha(ink, near ? a : a * 0.45);
-        g.beginPath();
-        let on = false;
-        for (let k = 0; k <= steps; k++) {
-          const t = this.yaw - (a0 + ((a1 - a0) * k) / steps);
-          const x = cx + Math.cos(t) * R, yy = y + Math.sin(t) * ry;
-          if (Math.sin(t) >= 0 !== near) {
-            on = false;
-            continue;
-          }
-          if (on) g.lineTo(x, yy);
-          else g.moveTo(x, yy);
-          on = true;
-        }
-        g.stroke();
-      }
-    };
-    // the spine through the rings and their tracks, adding up where the rings cross
-    this.hair(cx, this.yOf(0) - ry, cx, this.yOf(n - 1) + ry, alpha(th.text, 0.2), 1);
-    this.blend(() => {
-      g.lineWidth = 1;
-      for (let r = 0; r < n; r++) ell(this.yOf(r), 0, Math.PI * 2, th.text, 0.16);
-      g.lineWidth = 2;
-      for (let r = 0; r < n; r++) {
-        const ratio = m.u[c][r] / (m.w[c][r] + 1e-9);
-        const v = TOWER(ratio);
-        if (v > 0.005) ell(this.yOf(r), 0, v * Math.PI * 2, ratio > 1e-2 ? th.warn : th.s1, hub.isLit(`layer:${groups[r]}`) ? 0.85 : 0.5);
-      }
-      // older samples share a fixed budget of ink, so a ring's history reads the same early and late in the replay
-      const base = Math.min(0.3, 6 / (c + 1));
-      g.lineWidth = 4;
-      for (let r = 0; r < n; r++) {
-        const y = this.yOf(r);
-        for (let k = 0; k <= c; k++) {
-          const ratio = m.u[k][r] / (m.w[k][r] + 1e-9), age = c - k, v = TOWER(ratio) * Math.PI * 2;
-          ell(y, v - 0.025, v + 0.025, ratio > 1e-2 ? th.warn : th.text, Math.min(1, base + 0.75 * Math.pow(0.6, age)));
-        }
-      }
-    });
-    // the 1e-3 mark on every ring, joined into a rule down the column
-    const ta = this.yaw - TOWER(1e-3) * Math.PI * 2, tx = cx + Math.cos(ta) * R, tz = Math.sin(ta) * ry, front = Math.sin(ta) >= 0;
-    this.hair(tx, this.yOf(0) + tz, tx, this.yOf(n - 1) + tz, alpha(th.text, front ? 0.6 : 0.3), 1, [2, 2]);
-    for (let r = 0; r < n; r++) this.hair(tx - 2.5, this.yOf(r) + tz, tx + 2.5, this.yOf(r) + tz, th.text, front ? 0.9 : 0.45);
-    this.label("1e-3", tx, this.h - 5, alpha(th.text, 0.5), 7, "center");
-  }
-}
-
-/* per-layer update ratio and attention entropy ---------------------------------------------------------------- */
-
-export class LayerHeat extends AxCanvas {
-  private pad = { l: 58, r: 8, t: 4, b: 14 };
-
-  protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
-    hub.anchor((id) => this.anchorOf(id));
-    this.cv.addEventListener("pointermove", () => {
-      const r = this.rowAt(this.hover!.y);
-      hub.setHover(r != null ? `layer:${run.d!.model.groups[r]}` : null);
-    });
-    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
-  }
-
-  private rows() {
-    return run.d!.model.groups;
-  }
-
-  private rowAt(y: number) {
-    const n = this.rows().length;
-    const r = Math.floor((y - this.pad.t) / ((this.h - this.pad.t - this.pad.b) / n));
-    return r >= 0 && r < n ? r : null;
-  }
-
-  private anchorOf(id: string) {
-    if (!run.d || !this.isConnected || !id.startsWith("layer:")) return null;
-    const r = this.rows().indexOf(id.slice(6));
-    if (r < 0) return null;
-    const rh = (this.h - this.pad.t - this.pad.b) / this.rows().length;
-    const rc = this.cv.getBoundingClientRect();
-    const p: Spot = { x: rc.left + this.pad.l / 2, y: rc.top + this.pad.t + rh * (r + 0.5), w: this.pad.l - 6, h: rh - 1, kind: "row" };
-    return within(this, p) ? p : null;
-  }
-
-  protected draw(th: Theme) {
-    const d = run.d;
-    if (!d) return;
-    const g = this.g;
-    const m = d.model;
-    const rows = this.rows();
-    const rh = (this.h - this.pad.t - this.pad.b) / rows.length;
-    const W = this.w - this.pad.l - this.pad.r;
-    const last = m.steps.findIndex((s) => s > run.cursor);
-    const nCols = last < 0 ? m.steps.length : last;
-    const cw = W / m.steps.length;
-    rows.forEach((name, r) => {
-      const y = this.pad.t + r * rh;
-      const lit = hub.isLit(`layer:${name}`);
-      this.label(name.toUpperCase(), this.pad.l - 6, y + rh / 2, lit ? th.accent : alpha(th.text, name.endsWith("mlp") ? 0.55 : 0.75), 7.5, "right");
-      for (let c = 0; c < nCols; c++) {
-        const ratio = m.u[c][r] / (m.w[c][r] + 1e-9);
-        const v = (Math.log10(ratio + 1e-9) + 4.2) / 2.4;
-        g.fillStyle = v > 0.82 ? alpha(th.warn, 0.4 + (v - 0.82) * 3) : alpha(th.s1, 0.05 + Math.max(0, v) * 0.75);
-        g.fillRect(this.pad.l + c * cw, y + 0.5, cw + 0.4, rh - 1);
-      }
-      if (lit) {
-        g.strokeStyle = th.accent;
-        g.strokeRect(this.pad.l - 0.5, y + 0.5, W + 1, rh - 1);
-      }
-      const mk = hub.mark(`layer:${name}`);
-      if (mk?.notes.length) noteTag(g, th, mk.notes.join(" "), this.pad.l + nCols * cw - 3, y + rh / 2, mk.sev, "right", lit);
-    });
-    for (let s = 0; s < d.meta.steps; s += 500) {
-      const c = m.steps.findIndex((x) => x >= s);
-      this.label(String(s), this.pad.l + c * cw, this.h - 5, alpha(th.text, 0.4), 7.5, "center");
-    }
-    const cx = this.pad.l + nCols * cw;
-    this.hair(cx, this.pad.t, cx, this.h - this.pad.b, th.accent, 0.9);
-    const r = this.hover ? this.rowAt(this.hover.y) : null;
-    if (r == null || !nCols) return cardAt(this, this.cv, null, null);
-    const c = Math.max(0, Math.min(nCols - 1, Math.floor((this.hover!.x - this.pad.l) / cw)));
-    const ratio = (k: number) => m.u[k][r] / (m.w[k][r] + 1e-9);
-    const v = (Math.log10(ratio(c) + 1e-9) + 4.2) / 2.4;
-    const kv: [string, string][] = [
-      ["RATIO", ratio(c).toExponential(2)],
-      ["UPDATE", m.u[c][r].toExponential(2)],
-      ["WEIGHT", m.w[c][r].toFixed(2)],
-    ];
-    if (c > 0) kv.push(["VS PREV", pct(ratio(c) / ratio(c - 1) - 1)]);
-    cardAt(this, this.cv, this.hover, {
-      tone: v > 0.82 ? th.warn : th.s1,
-      chip: m.groups[r].toUpperCase(),
-      right: `S${m.steps[c]}`,
-      title: "Update / weight norm",
-      rows: kv,
-    });
-  }
-}
+/* attention entropy per head ----------------------------------------------------------------------------- */
 
 export class HeadEntropy extends AxCanvas {
   protected setup() {
@@ -1293,32 +583,27 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   stage.innerHTML = `
     <div class="tr-page">
     <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
-    <ax-split id="tr-main" dir="col" sizes="53,47">
-      <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
+    <ax-split id="tr-main" dir="row" sizes="71,29">
+      <ax-panel code="T1" title="Run" sub="Terrain" id="tr-hero" foldable>
         <span slot="meta" id="tr-transport"></span>
         <span slot="fold" class="t5" id="tr-fold-loss"></span>
-        <tr-loss></tr-loss>
+        <div class="terrain-ctl">
+          <ax-segment id="tt-across" label="Across" options="step=Step,stage=Stage"></ax-segment>
+          <ax-segment id="tt-rows" label="Rows" options="gpu=GPU,stage=Stage,replica=Replica,rank=Rank,layer=Layer"></ax-segment>
+          <ax-segment id="tt-height" label="Height" options="slow=Slow,blame=Blame,data=Data,compute=Compute,network=Network,ratio=Update"></ax-segment>
+          <ax-segment id="tt-view" label="View" options="front=Front,iso=Iso,top=Top"></ax-segment>
+        </div>
+        <tr-terrain class="fill"></tr-terrain>
       </ax-panel>
-      <ax-split id="tr-bottom" dir="row" sizes="38,34,28">
-        <div class="col">
-          <ax-panel code="T2" title="Rank" id="tr-t2" foldable class="fill"></ax-panel>
-          <ax-panel code="T3" title="Phase" sub="Split" foldable style="flex:0 0 38%">
-            <tr-phases class="fill"></tr-phases>
-          </ax-panel>
-        </div>
-        <div class="col">
-          <ax-panel code="T4" title="Update" sub="Ratio" foldable class="fill">
-            <div class="fill" style="display:flex;min-height:0">
-              <tr-layers style="flex:3 1 0;min-width:0"></tr-layers>
-              <tr-tower style="flex:1 1 0;min-width:0"></tr-tower>
-            </div>
-          </ax-panel>
-          <ax-panel code="T5" title="Head" sub="Entropy" foldable style="flex:0 0 40%">
-            <tr-heads class="fill"></tr-heads>
-          </ax-panel>
-        </div>
-        <ax-panel code="T6" id="tr-side"></ax-panel>
-      </ax-split>
+      <div class="col">
+        <ax-panel code="T2" id="tr-side" class="fill"></ax-panel>
+        <ax-panel code="T3" title="Phase" sub="Split" foldable style="flex:0 0 28%">
+          <tr-phases class="fill"></tr-phases>
+        </ax-panel>
+        <ax-panel code="T4" title="Head" sub="Entropy" foldable style="flex:0 0 30%">
+          <tr-heads class="fill"></tr-heads>
+        </ax-panel>
+      </div>
     </ax-split>
     </div>`;
   const side = stage.querySelector<HTMLElement>("#tr-side")!;
@@ -1339,14 +624,37 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   );
   stage.querySelector("#tr-transport")!.append(tr.root);
 
-  panelTabs(stage.querySelector<HTMLElement>("#tr-t2")!, [
-    ["ranks", "Ranks", "tr-ranks"], ["raster", "Raster", "fl-raster"], ["disc", "Disc", "fl-disc"], ["ridges", "Ridges", "fl-ridges"],
-    ["cube", "Cube", "fl-cube"], ["map", "Map", "fl-map"], ["scatter", "Scatter", "fl-scatter"],
-  ].map(([key, label, tag]) => {
-    const node = document.createElement(tag);
-    node.className = "fill";
-    return { key, label, node };
-  }));
+  const hero = stage.querySelector("tr-terrain") as TrainTerrain;
+  const segs = Object.fromEntries(["across", "rows", "height", "view"].map((k) => [k, stage.querySelector<HTMLElement & { value: string }>(`#tt-${k}`)!]));
+  const syncSegs = () => {
+    for (const k of ["across", "rows", "height", "view"] as const) segs[k].value = terrain[k];
+  };
+  /** Applies a choice and moves the other axes to the nearest combination with data behind it. */
+  const choose = (k: "across" | "rows" | "height", v: string) => {
+    const t = terrain;
+    if (k === "across") t.across = v as Across;
+    if (k === "rows") (t.rows = v as Rows), (t.across = "step");
+    if (k === "height") t.height = v as Height;
+    if (t.across === "stage") t.rows = "replica";
+    if (k === "height" && v === "ratio") (t.rows = "layer"), (t.across = "step");
+    if (t.rows === "layer") (t.height = "ratio"), (t.across = "step");
+    else if (t.height === "ratio") t.height = "slow";
+    hero.refresh();
+    syncSegs();
+  };
+  for (const k of ["across", "rows", "height"] as const) segs[k].addEventListener("change", () => choose(k, segs[k].value));
+  segs.view.addEventListener("change", () => hero.setView(segs.view.value as View));
+  syncSegs();
+  // opening a finding about layers or ranks turns the terrain to show those rows
+  let opened: string | null = null;
+  hub.addEventListener("change", () => {
+    const f = hub.inspect;
+    if ((f?.id ?? null) === opened) return;
+    opened = f?.id ?? null;
+    if (!f) return;
+    if (f.evidence.some((e) => e.startsWith("layer:")) && terrain.rows !== "layer") choose("rows", "layer");
+    else if (f.evidence.some((e) => e.startsWith("rank:") || e.startsWith("rs:")) && terrain.rows !== "rank") choose("rows", "rank");
+  }, { signal: hub.signal });
   const kpis = stage.querySelector("#tr-kpis")!;
   const stat = (label: string, tip: string, tone?: string) => {
     const s = document.createElement("ax-stat") as AxStat;
@@ -1451,7 +759,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       lastScan = bucket;
       analyzer.submit(trainJobs());
     }
-    for (const n of stage.querySelectorAll("tr-loss, tr-ranks, tr-phases, tr-layers, tr-tower, tr-heads, #tr-t2 .fill:not([hidden])")) (n as AxCanvas).invalidate();
+    for (const n of stage.querySelectorAll("tr-terrain, tr-phases, tr-heads")) (n as AxCanvas).invalidate();
   };
 
   hub.anchor((id) => {
@@ -1466,11 +774,8 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     for (const row of samples.querySelectorAll<HTMLElement>(".sample")) row.classList.toggle("is-lit", hub.isLit(row.dataset.id!));
   }, { signal: hub.signal });
 
-  // the cursor advances every frame so the loss plot grows smoothly. The rank strip draws whole steps, so it redraws
-  // only when the cursor passes one. Readouts and the slower plots follow on the data clock.
+  // the cursor advances every frame; the readouts and the views follow on the data clock
   let acc = 0, moved = false;
-  const loss = stage.querySelectorAll<AxCanvas>("tr-loss");
-  const ranks = stage.querySelectorAll<AxCanvas>("tr-ranks");
   const stopFrame = ticker.add((dt) => {
     if (!run.playing || !store.s.live || run.cursor >= d.meta.steps - 1) return;
     acc += dt * run.rate;
@@ -1479,8 +784,6 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     run.cursor = Math.min(d.meta.steps - 1, run.cursor + n);
     run.at = run.cursor >= d.meta.steps - 1 ? run.cursor : run.cursor + acc;
     moved ||= n > 0;
-    for (const q of loss) q.invalidate();
-    if (n > 0) for (const q of ranks) q.invalidate();
   });
   const stopData = onData(() => {
     if (moved) (moved = false), update();
@@ -1566,7 +869,7 @@ export async function loadTrain() {
 
 export function defineTrain() {
   const defs: [string, CustomElementConstructor][] = [
-    ["tr-loss", TrainLoss], ["tr-ranks", RankHeat], ["fl-raster", FleetRaster], ["fl-disc", FleetDisc], ["fl-ridges", FleetRidges], ["fl-cube", FleetCube], ["fl-map", FleetMap], ["fl-scatter", FleetScatter], ["tr-phases", PhaseBars], ["tr-layers", LayerHeat], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
+    ["tr-terrain", TrainTerrain], ["tr-phases", PhaseBars], ["tr-heads", HeadEntropy],
   ];
   for (const [n, c] of defs) if (!customElements.get(n)) customElements.define(n, c);
 }
