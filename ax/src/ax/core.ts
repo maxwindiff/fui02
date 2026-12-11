@@ -43,7 +43,8 @@ export interface Settings {
   palette: string;
   font: string;
   mono: string;
-  scale: number;
+  /** Text size, a multiplier on the base scale `TEXT`. */
+  size: number;
   density: string;
   glow: number;
   glass: number;
@@ -76,7 +77,7 @@ export const DEFAULTS: Settings = {
   palette: "p1",
   font: "barlow",
   mono: "jetbrains",
-  scale: 1.1,
+  size: 1,
   density: "dense",
   glow: 0.35,
   glass: 0.6,
@@ -162,6 +163,9 @@ export function revealEase(t: number, s: Settings = store.s) {
 
 const STORAGE_KEY = "ax.settings.v1";
 
+/** The type scale at text size 1. Findings and assembly listings read larger, as the README lists under Type. */
+export const TEXT = 1.1;
+
 export interface StoreOptions {
   /** localStorage key to load from and save to. Without one the settings live in memory only. */
   key?: string | null;
@@ -237,7 +241,7 @@ export class Store extends EventTarget {
     const s = this.s;
     this.cache = {
       ...PALETTES[s.palette],
-      scale: s.scale,
+      scale: s.size * TEXT,
       glow: s.glow,
       rules: s.rules,
       hatch: s.hatch,
@@ -254,6 +258,7 @@ export class Store extends EventTarget {
     const s = this.s;
     const p = PALETTES[s.palette];
     const row = s.density === "compact" ? 18 : s.density === "cozy" ? 22 : 15;
+    const k = s.size * TEXT, t3 = s.density === "dense" ? 9.5 : 10;
     return {
       "--ax-void": p.void,
       "--ax-panel": p.panel,
@@ -270,12 +275,15 @@ export class Store extends EventTarget {
       "--ax-alert": p.alert,
       "--ax-f": FONTS[s.font].stack,
       "--ax-m": MONOS[s.mono].stack,
-      "--ax-scale": String(s.scale),
-      "--ax-row": `${Math.round(row * s.scale)}px`,
-      "--ax-pad-x": `${Math.round((s.density === "cozy" ? 14 : s.density === "compact" ? 12 : 10) * s.scale)}px`,
-      "--ax-gap": `${Math.round(10 * s.scale)}px`,
-      "--ax-pad-y": `${Math.round((s.density === "cozy" ? 10 : s.density === "compact" ? 8 : 6) * s.scale)}px`,
-      "--ax-t3": `calc(${s.density === "dense" ? 9.5 : 10}px * var(--ax-scale))`,
+      "--ax-size": String(s.size),
+      "--ax-scale": String(k),
+      "--ax-row-base": `${row}px`,
+      "--ax-row": `${Math.round(row * k)}px`,
+      "--ax-pad-x": `${Math.round((s.density === "cozy" ? 14 : s.density === "compact" ? 12 : 10) * k)}px`,
+      "--ax-gap": `${Math.round(10 * k)}px`,
+      "--ax-pad-y": `${Math.round((s.density === "cozy" ? 10 : s.density === "compact" ? 8 : 6) * k)}px`,
+      "--ax-t3-base": `${t3}px`,
+      "--ax-t3": `calc(${t3}px * var(--ax-scale))`,
       "--ax-glow": String(isLight(p.void) ? 0 : s.glow),
       "color-scheme": isLight(p.void) ? "light" : "dark",
       "--ax-vig": isLight(p.void) ? "rgb(70 60 45 / 0.07)" : "rgb(0 0 0 / 0.55)",
@@ -785,6 +793,9 @@ export abstract class AxCanvas extends AxElement {
    * With "own", `draw()` reads `arrival()` and reveals the view its own way.
    */
   protected arrive: "wipe" | "fade" | "own" = "wipe";
+  /** Type scale relative to the rest of the screen, for views that read larger, such as an assembly listing. */
+  protected textZoom = 1;
+  private zoomed: [Theme, Theme] | null = null;
 
   static all = new Set<AxCanvas>();
 
@@ -891,7 +902,7 @@ export abstract class AxCanvas extends AxElement {
     g.clearRect(0, 0, this.cv.width, this.cv.height);
     g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     drawing = this.store;
-    const th = this.store.theme();
+    const th = this.theme();
     printOn(g, th.print);
     try {
       this.draw(th);
@@ -1048,11 +1059,19 @@ export abstract class AxCanvas extends AxElement {
 
   /** Font size in CSS px after the scale setting. */
   protected fs(px: number) {
-    return Math.round(px * this.store.theme().scale * 2) / 2;
+    return Math.round(px * this.theme().scale * 2) / 2;
+  }
+
+  /** The store's theme, with the scale of this view's `textZoom`. */
+  protected theme(): Theme {
+    const th = this.store.theme();
+    if (this.textZoom === 1) return th;
+    if (this.zoomed?.[0] !== th) this.zoomed = [th, { ...th, scale: th.scale * this.textZoom }];
+    return this.zoomed[1];
   }
 
   protected font(px: number, mono = true, weight = 500) {
-    const th = this.store.theme();
+    const th = this.theme();
     this.g.font = `${weight} ${this.fs(px)}px ${mono ? th.mono : th.font}`;
   }
 

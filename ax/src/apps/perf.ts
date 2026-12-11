@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, el, fmt, type Theme, type AxTable, type Column, type Row, hub, within, type Spot, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job, rangeDrag, log10 } from "../ax";
+import { AxCanvas, TEXT, alpha, el, fmt, type Theme, type AxTable, type Column, type Row, hub, within, type Spot, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job, rangeDrag, log10 } from "../ax";
 
 /* data ------------------------------------------------------------------------------------------------------- */
 
@@ -157,6 +157,9 @@ const HEAD = 14;
 const LEFT = 64;
 
 export class TraceView extends AxCanvas {
+  protected textZoom = 1.2 / TEXT;
+  /** Height of a labelled lane, sized to its slice labels. */
+  private lane = LANE;
   private rows: { lane: Lane | null; y: number; h: number; label?: string; rank?: number }[] = [];
   private scrollY0 = 0;
   private drag: { x: number; v: [number, number]; moved: boolean } | null = null;
@@ -167,6 +170,7 @@ export class TraceView extends AxCanvas {
   protected setup() {
     this.tabIndex = 0;
     this.listen(hub, "change", () => this.invalidate());
+    this.listen(this.store, "change", () => (this.layout(), this.invalidate()));
     this.listen(hub, "focus", (e) => this.revealId((e as CustomEvent<string>).detail));
     hub.anchor((id) => this.anchorOf(id));
     this.cv.addEventListener("wheel", (e) => {
@@ -291,6 +295,7 @@ export class TraceView extends AxCanvas {
     const t = perf.t;
     if (!t) return;
     this.rows = [];
+    this.lane = Math.max(LANE, Math.round(this.fs(7.5) * 1.45));
     let y = 18;
     t.ranks.forEach((rk, r) => {
       this.rows.push({ lane: null, y, h: HEAD, label: `R${r}`, rank: r });
@@ -302,7 +307,7 @@ export class TraceView extends AxCanvas {
       for (const lane of perf.lanes) {
         if (lane.rank !== r) continue;
         if (lane.thread > 0 && lane.idx.length === 0) continue;
-        const h = lane.thread === 0 && lane.depth >= 4 ? 7 : LANE;
+        const h = lane.thread === 0 && lane.depth >= 4 ? 7 : this.lane;
         this.rows.push({ lane, y, h });
         y += h;
       }
@@ -452,7 +457,7 @@ export class TraceView extends AxCanvas {
           cornerMark(g, th, x0, y + 1, Math.max(5, x1 - x0 - 1), mk.sev);
           if (mk.notes.length) tags.push({ text: mk.notes.join(" "), sev: mk.sev, x0, x1, y, h: row.h, open: inspect.has(id) });
         }
-        if (x1 - x0 > 34 && row.h >= LANE) {
+        if (x1 - x0 > 34 && row.h >= this.lane) {
           g.save();
           g.beginPath();
           g.rect(x0, y, x1 - x0 - 2, row.h);

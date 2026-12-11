@@ -120,7 +120,11 @@ Five tiers cover every screen:
 | `--ax-t4` | 8.5px | keys, column heads, tabs |
 | `--ax-t5` | 8px | units, axis ticks, stamps |
 
-The text-scale setting multiplies all five. Units are set a tier down from their values and dimmer. Text never glows.
+The text-size setting (`size`, 1 by default) sets the scale. Most of the screen draws at 1.1 times the size, the `TEXT` constant in `core.ts`. Two kinds of view read a step larger:
+- The findings list draws at 1.2 times the size. `ax-issues` derives the five tiers again from `--ax-size`, and its glyphs grow with their slots.
+- The Perf trace's slices draw at 1.2 and the Binary disassembly at 1.3. A canvas sets `textZoom` to its scale over `TEXT`, and `fs()`, `font()` and the theme passed to `draw()` follow it. The trace sizes its lanes to the slice labels, and the listing spreads its rows and columns.
+
+Units are set a tier down from their values and dimmer. Text never glows.
 
 ### Panels and background
 

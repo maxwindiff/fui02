@@ -12,7 +12,8 @@
   --ax-ok: #7be08f;
   --ax-warn: #ffbf3d;
   --ax-alert: #ff4d4d;
-  --ax-scale: 1;
+  --ax-size: 1;
+  --ax-scale: 1.1;
   --ax-row: 18px;
   --ax-glow: 0.35;
   --ax-pad-x: 10px;
@@ -26,7 +27,8 @@
 
   --ax-f: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
   --ax-m: "JetBrains Mono", ui-monospace, Menlo, monospace;
-  --ax-t3: calc(10px * var(--ax-scale));
+  --ax-t3-base: 10px;
+  --ax-t3: calc(var(--ax-t3-base) * var(--ax-scale));
 }
 
 /* values derived from the palette and scale, declared again on each screen so a screen with its own store

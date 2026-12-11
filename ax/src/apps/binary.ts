@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Spot, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job, Orbit, type Slot, SEV_RANK } from "../ax";
+import { AxCanvas, TEXT, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Spot, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job, Orbit, type Slot, SEV_RANK } from "../ax";
 
 interface Ins { a: number; b: string; m: string; o: string; c: string; l: number | null; ref?: string; t?: number }
 interface Block { id: number; start: number; end: number; n: number; succ: [number, string][] }
@@ -154,6 +154,10 @@ function operands(o: string) {
 }
 
 export class Listing extends AxCanvas {
+  protected textZoom = 1.3 / TEXT;
+  private get row() {
+    return Math.round(ROW * this.textZoom);
+  }
   private top = 0;
   private glide = 0;
   private trail: { a: number; t: number }[] = [];
@@ -174,7 +178,7 @@ export class Listing extends AxCanvas {
     this.cv.addEventListener("wheel", (e) => {
       e.preventDefault();
       this.glide++;
-      this.top = Math.max(0, Math.min(bin.lines.length - 4, Math.round(this.top) + Math.round(e.deltaY / ROW)));
+      this.top = Math.max(0, Math.min(bin.lines.length - 4, Math.round(this.top) + Math.round(e.deltaY / this.row)));
       this.invalidate();
     }, { passive: false });
     this.cv.addEventListener("pointermove", () => {
@@ -216,13 +220,13 @@ export class Listing extends AxCanvas {
   }
 
   private lineAt() {
-    return bin.lines[Math.floor(this.top + (this.hover!.y - 4) / ROW)];
+    return bin.lines[Math.floor(this.top + (this.hover!.y - 4) / this.row)];
   }
 
   /** Glides the listing so the selected instruction sits a third of the way down, when it is out of view. */
   private scrollToSel() {
     const i = bin.lines.findIndex((l) => l.ins?.a === bin.ins);
-    const rows = Math.floor((this.h - 8) / ROW);
+    const rows = Math.floor((this.h - 8) / this.row);
     if (i >= 0 && (i < this.top || i >= this.top + rows)) {
       const from = this.top, to = Math.max(0, i - Math.floor(rows / 3)), my = ++this.glide;
       tween(320, (e) => {
@@ -241,8 +245,8 @@ export class Listing extends AxCanvas {
     else if (id.startsWith("line:")) i = bin.lines.findIndex((l) => l.ins?.l === Number(id.slice(5)));
     if (i < 0) return null;
     const rc = this.cv.getBoundingClientRect();
-    const y = rc.top + 4 + (i - this.top) * ROW + ROW / 2;
-    const p: Spot = { x: rc.left + (44 + this.w - 4) / 2, y, w: this.w - 48, h: ROW - 1, kind: "row" };
+    const y = rc.top + 4 + (i - this.top) * this.row + this.row / 2;
+    const p: Spot = { x: rc.left + (44 + this.w - 4) / 2, y, w: this.w - 48, h: this.row - 1, kind: "row" };
     return within(this, { x: rc.left + 48, y }) ? p : null;
   }
 
@@ -250,9 +254,9 @@ export class Listing extends AxCanvas {
     if (!bin.d) return;
     const g = this.g;
     const now = performance.now();
-    const first = Math.floor(this.top), dy = (this.top - first) * ROW;
-    const rows = Math.ceil((this.h - 4) / ROW) + 1;
-    const rail = Math.max(300, this.w - 124);
+    const first = Math.floor(this.top), dy = (this.top - first) * this.row;
+    const rows = Math.ceil((this.h - 4) / this.row) + 1;
+    const rail = Math.max(44 + 256 * this.textZoom, this.w - 124);
     const hoverLine = hub.hover?.startsWith("line:") ? Number(hub.hover.slice(5)) : null;
     const hoverRef = hub.hover?.startsWith("ref:") ? hub.hover.slice(4) : null;
     const trail = new Map<number, number>();
@@ -260,18 +264,20 @@ export class Listing extends AxCanvas {
     this.trail.forEach((p, k) => trail.set(p.a, TRAIL[k] * (1 - (now - p.t) / (450 * dur()))));
     this.font(8.5);
     const cw = g.measureText("0").width;
+    // the columns were set out for the base type scale, and spread with the listing's zoom
+    const X = (x: number) => 44 + (x - 44) * this.textZoom;
     const ink: Record<OpKind, string> = { reg: alpha(th.text, 0.9), imm: th.s2, addr: alpha(th.s1, 0.8), sym: th.s4, dim: alpha(th.text, 0.45) };
     const pos = new Map<number, number>();
     for (let r = 0; r < rows; r++) {
       const ln = bin.lines[first + r];
       if (!ln) break;
-      const y = 4 + r * ROW + ROW / 2 - dy;
+      const y = 4 + r * this.row + this.row / 2 - dy;
       if (ln.head) {
         g.fillStyle = alpha(th.band, 0.6);
-        g.fillRect(0, y - ROW / 2, this.w, ROW);
+        g.fillRect(0, y - this.row / 2, this.w, this.row);
         const f = ln.fn!;
         this.label(`${ln.head}`, 48, y, hub.isLit(`fn:${ln.head}`) ? th.accent : th.s2, 8.5, "left", 1, true, 700);
-        this.label(`${hx(f.start)} · ${f.insns.length} INS · ${f.blocks.length} BLK · ${f.end - f.start} B`, 170, y, alpha(th.text, 0.45), 7.5);
+        this.label(`${hx(f.start)} · ${f.insns.length} INS · ${f.blocks.length} BLK · ${f.end - f.start} B`, X(170), y, alpha(th.text, 0.45), 7.5);
         const fm = hub.mark(`fn:${ln.head}`), k = stampAt(`fn:${ln.head}`, now);
         if (fm?.notes.length) this.rail(fm.notes.join(" "), rail, y, fm.sev, false, k);
         continue;
@@ -284,28 +290,28 @@ export class Listing extends AxCanvas {
       if (tr && !sel) {
         g.strokeStyle = alpha(th.accent, 0.6 * tr);
         g.lineWidth = 1;
-        g.strokeRect(42.5, y - ROW / 2 + 0.5, 132, ROW - 1);
+        g.strokeRect(42.5, y - this.row / 2 + 0.5, X(176) - 44, this.row - 1);
       }
       if (sel || lit) {
         g.fillStyle = alpha(sel ? th.accent : th.text, sel ? 0.16 : 0.07);
-        g.fillRect(36, y - ROW / 2, this.w, ROW);
+        g.fillRect(36, y - this.row / 2, this.w, this.row);
       }
       const mk = hub.mark(`ins:${ins.a}`), k = stampAt(`ins:${ins.a}`, now);
       if (mk) {
         g.fillStyle = alpha(sevTone(th, mk.sev), k < 0 ? 0.2 : hub.inspect?.evidence.includes(`ins:${ins.a}`) || k > 0 ? 1 : 0.55);
-        g.fillRect(36, y - ROW / 2 + 1, 2, ROW - 2);
+        g.fillRect(36, y - this.row / 2 + 1, 2, this.row - 2);
       }
       this.label(hx(ins.a), 44, y, alpha(th.text, 0.4), 8);
-      this.label(ins.b, 112, y, alpha(th.text, 0.25), 7.5);
+      this.label(ins.b, X(112), y, alpha(th.text, 0.25), 7.5);
       const cls = /^(b|bl|br|ret|cb|tb)/.test(ins.m) ? th.s4 : /^(ldr|str|ldp|stp|ldrb|strb|adrp)/.test(ins.m) ? th.s1 : /^(cmp|tst|ccmp)/.test(ins.m) ? th.s2 : th.text;
-      this.label(ins.m, 180, y, cls, 8.5);
+      this.label(ins.m, X(180), y, cls, 8.5);
       const op = operands(ins.o);
-      this.label(op.rest, 222, y, ink.dim, 8.5);
-      for (const [i, s, kind] of op.toks) if (kind !== "dim") this.label(s, 222 + i * cw, y, ink[kind], 8.5);
+      this.label(op.rest, X(222), y, ink.dim, 8.5);
+      for (const [i, s, kind] of op.toks) if (kind !== "dim") this.label(s, X(222) + i * cw, y, ink[kind], 8.5);
       if (ins.c || ins.ref) {
         const txt = `; ${ins.ref && !ins.ref.startsWith("_") ? `"${ins.ref}"` : ins.ref ?? ins.c}`;
-        const fit = Math.floor((rail - 396) / (cw * 8 / 8.5));
-        if (fit > 2) this.label(txt.length > fit ? txt.slice(0, fit - 1) + "…" : txt, 390, y, ins.ref?.startsWith("_") ? th.s2 : alpha(th.s3, 0.65), 8);
+        const cx = Math.min(X(390), X(222) + 23 * cw), fit = Math.floor((rail - cx - 6) / (cw * 8 / 8.5));
+        if (fit > 2) this.label(txt.length > fit ? txt.slice(0, fit - 1) + "…" : txt, cx, y, ins.ref?.startsWith("_") ? th.s2 : alpha(th.s3, 0.65), 8);
       }
       if (ins.l) this.label(`:${ins.l}`, this.w - 6, y, alpha(th.text, hoverLine === ins.l ? 0.9 : 0.3), 7.5, "right");
       if (mk?.notes.length) this.rail(mk.notes.join(" "), rail, y, mk.sev, lit, k);

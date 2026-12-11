@@ -986,7 +986,7 @@ export class SimScene extends AxView3D {
   /** Pale component callouts: a marker on the part, an elbow leader and a two-line label, stacked per side. */
   private callouts(th: Theme) {
     const g = this.g;
-    const k = store.s.scale;
+    const k = store.theme().scale;
     const gap = 20 * k;
     // a lock-on leaves the reticle as the one annotation at full strength
     const d = lock?.ep === sim.ep ? 0.45 : 1;
