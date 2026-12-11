@@ -33,7 +33,7 @@ const OUT = 1.5;
  * alone while nothing moves, so it costs nothing at rest.
  *
  * Leaders between panels leave the source panel by the edge facing the target and run along the gutter beside it.
- * The stretches that cross a panel draw at 40% strength through a mask, so lines over plots and text stay quiet.
+ * The stretches that cross a panel draw at 70% strength through a mask, so lines over plots and text stay quiet.
  *
  * With `persist` set, as in an orbit layout, faint leaders at about 12% strength keep joining the views that show
  * the selection once the ripple's own leaders have faded. They run from the view whose panel sits nearest the middle
@@ -217,7 +217,7 @@ export class AxLinks extends AxElement {
     this.shown = next;
     const m = svg("mask", { id: "ax-links-mask", maskUnits: "userSpaceOnUse", x: 0, y: 0, width: innerWidth, height: innerHeight });
     m.append(svg("rect", { x: 0, y: 0, width: innerWidth, height: innerHeight, fill: "#fff" }));
-    for (const b of panes) m.append(svg("rect", { x: b.left, y: b.top, width: b.width, height: b.height, fill: "#666" }));
+    for (const b of panes) m.append(svg("rect", { x: b.left, y: b.top, width: b.width, height: b.height, fill: "#b3b3b3" }));
     const defs = svg("defs");
     defs.append(m);
     this.root.replaceChildren(defs, ...[...this.dying.values()].map((d) => d.g), ...next.values());

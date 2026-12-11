@@ -19,7 +19,7 @@ export const sim = { doc: null as unknown as Doc, trucks: [] as Truck[], ep: 0, 
 const E = () => sim.trucks[sim.ep];
 const F = () => E().frames[Math.min(sim.f, E().frames.length - 1)];
 const D = () => sim.doc;
-const JOINTS = ["SWING", "BOOM", "STICK", "BUCKET"];
+const JOINTS = ["TURRET", "BOOM", "STICK", "BUCKET"];
 
 function refresh() {
   for (const n of document.querySelectorAll("sm-scene, sm-time, sm-joints, sm-fold")) (n as AxCanvas).invalidate();
@@ -838,7 +838,9 @@ export class SimScene extends AxView3D {
       }
     // on a light ground the series inks are too pale for single-pixel dots, so they are pulled toward the text
     // color. A print palette grades from the text ink to the second series ink instead, as two overprinted inks would.
-    const ink = (k: number) => (th.print ? mix(th.text, th.s2, k) : th.light ? mix(mix(th.s3, th.s4, k), th.text, 0.35) : mix(th.s3, th.s4, k));
+    // On a dark ground they lean toward a mid grey, so the tip paths in the same inks stand out over the cloud.
+    const grey = mix(th.text, th.void, 0.45);
+    const ink = (k: number) => (th.print ? mix(th.text, th.s2, k) : th.light ? mix(mix(th.s3, th.s4, k), th.text, 0.35) : mix(mix(th.s3, th.s4, k), grey, 0.45));
     solid(g, () => {
       bins.forEach((row, k) => {
         const ha = 0.6 + 0.4 * (k / (nb - 1));
@@ -1348,8 +1350,10 @@ export class SimJoints extends AxCanvas {
     });
   }
 
+  /** With `bare`, as beside the folded passes, the joint names and ranges stay with the passes and the plot starts at the edge. */
   private geom() {
-    return { L: 34, W: this.w - 34 - 4, rh: (this.h - 12) / 4 };
+    const L = this.hasAttribute("bare") ? 12 : 34;
+    return { L, W: this.w - L - 4, rh: (this.h - 12) / 4 };
   }
 
   protected draw(th: Theme) {
@@ -1421,8 +1425,10 @@ export class SimJoints extends AxCanvas {
     this.hair(L, B, L + W, B, alpha(th.text, 0.3), 1);
     for (let j = 0; j < 4; j++) {
       const { y0, qh, mn, mx, Y, PY, val, lim } = this.row(j);
-      this.label(JOINTS[j], 2, y0 + 8, th.text, 7.5, "left", 1, false, 600);
-      this.label(`${deg(mn).toFixed(0)}…${deg(mx).toFixed(0)}°`, 2, y0 + 18, alpha(th.text, 0.35), 6.5);
+      if (L > 12) {
+        this.label(JOINTS[j], 2, y0 + 8, th.text, 7.5, "left", 1, false, 600);
+        this.label(`${deg(mn).toFixed(0)}…${deg(mx).toFixed(0)}°`, 2, y0 + 18, alpha(th.text, 0.35), 6.5);
+      }
       this.hair(L, y0 + qh, L + W, y0 + qh, th.line, 0.6);
       const qp = new Path2D(), cp = new Path2D();
       e.frames.forEach((f, i) => {
@@ -1582,7 +1588,6 @@ export class SimFold extends AxCanvas {
       this.line(p, th.s4, 1);
       if (j === 0) this.hair(x, 0, x, B, th.accent, 1);
     }
-    this.label(`PASS ${fr.pass + 1} · ${E().id}`, L + W - 2, B + 8, th.accent, 7, "right");
   }
 }
 
@@ -2129,7 +2134,12 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
           <div slot="meta" class="transport" id="sm-tr"></div>
           <sm-scene class="fill"></sm-scene>
         </ax-panel>
-        <ax-panel code="S2" title="Joints" id="sm-jp" foldable></ax-panel>
+        <ax-panel code="S2" title="Joints" sub="Passes · Tracking" foldable>
+          <div class="fill" style="display:flex;min-height:0">
+            <sm-fold style="flex:1 1 0;min-width:0"></sm-fold>
+            <sm-joints style="flex:1 1 0;min-width:0" bare></sm-joints>
+          </div>
+        </ax-panel>
       </ax-split>
       <ax-split id="sm-bot3" dir="row" sizes="55,45">
         <ax-panel code="S3" title="Timeline" sub="Passes" foldable>
@@ -2141,15 +2151,6 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
   const table = document.createElement("ax-table") as AxTable;
   table.id = "sm-trucks";
   table.className = "fill";
-  const [joints, fold] = ["sm-joints", "sm-fold"].map((n) => {
-    const e = document.createElement(n);
-    e.className = "fill";
-    return e;
-  });
-  panelTabs(stage.querySelector<HTMLElement>("#sm-jp")!, [
-    { key: "time", label: "Tracking", node: joints },
-    { key: "passes", label: "Passes", node: fold },
-  ]);
   const issues = document.createElement("ax-issues") as AxIssues;
   issues.painters = simArt();
   panelTabs(stage.querySelector<HTMLElement>("#sm-side")!, [

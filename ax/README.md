@@ -164,9 +164,8 @@ Glow is a second, wider stroke under a plotted line. `AxCanvas.line()` strokes t
 `hair()` snaps hairlines to device pixels, so a 1px rule covers one row of pixels instead of blurring across two.
 
 Marks drawn inside `AxCanvas.blend(draw)` add up where they overlap. On a dark palette the context composites with `lighter`, so crossings brighten toward white. On a light palette it composites with multiply, so they darken like overprinted ink. `additive(g, th, draw)` does the same for code drawing outside a view, such as the Sim scene. The apps draw many partial-strength marks this way, so brightness shows how many of them meet:
-- The Perf overview's sum row overlays every rank's phases at a third of full strength. Steps where all ranks run the same phase reach full ink.
-- The Sim Passes tab folds every pass of every truck onto one cycle, and the scene draws the bucket-tip paths of the last eight passes, each at two thirds of the strength of the one after it.
-- The Binary graph's edges and the listing's branch lines brighten where they converge, and the Train tower's rings where they cross.
+- Sim's joints panel folds every pass of every truck onto one cycle beside the tracking plot, and the scene draws the bucket-tip paths of the last eight passes, each at two thirds of the strength of the one after it.
+- The Binary graph's edges and the listing's branch lines brighten where they converge, and the rings beside Train's update ratio history where they cross.
 
 The leader overlay does the same in SVG, with `mix-blend-mode: screen` on its paths, or multiply on a light palette.
 
@@ -232,7 +231,7 @@ The loop runs only while blink or pulse is on, and stops for reduced motion.
 Views in an app share records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`, through `src/ax/hub.ts`. Hovering or selecting a record lights it in every view showing it. Each view registers an anchor, a function from a record id to a viewport point. `AxLinks` draws SVG leader lines between the points:
 
 1. Between panels, a leader leaves the source panel by the edge facing the target, runs along the gutter, and turns into the target. A target below or above takes the gutter under or over the source first, since layouts split into rows of panels. Within a panel, a leader leaves sideways and bends at 45 degrees.
-2. The stretches of a leader that cross a panel draw at 40% strength through an SVG mask, so lines over plots and small text stay quiet. Gutter stretches draw at full strength.
+2. The stretches of a leader that cross a panel draw at 70% strength through an SVG mask, so lines over plots and small text stay quieter. Gutter stretches draw at full strength.
 3. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 90 ms, with a short white pulse at its head.
 4. A lock closes on the target by scaling in toward it over 120 ms, then holds still. It keeps inside its panel and the viewport.
 

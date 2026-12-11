@@ -760,17 +760,17 @@ function toneColor(th: Theme, p: string) {
 }
 
 /**
- * The update ratio at the replay step as a tower of tilted rings, one per layer group with the embeddings at the
- * bottom. Each ring's arc covers a log scale from 1e-5 once around to 1e-1.5, in the warn ink above 1e-2, where a layer
- * updates too fast. A tick on every ring marks 1e-3, so the ticks line up into a rule and a layer that has stopped
- * learning falls short of it. The rings overlap like stacked discs and add up where they cross. A drag turns the
- * tower.
+ * The update ratio at the replay step as a column of tilted rings beside the history, one ring on each row of it. Each
+ * ring's arc covers a log scale from 1e-5 once around to 1e-1.5, in the warn ink above 1e-2, where a layer updates too
+ * fast. A tick on every ring marks 1e-3, so the ticks line up into a rule and a layer that has stopped learning falls
+ * short of it. The rings overlap like stacked discs and add up where they cross. A drag turns them.
  */
 const TOWER = (ratio: number) => Math.max(0, Math.min(1, (Math.log10(ratio + 1e-12) + 5) / 3.5));
 
 export class LayerTower extends AxCanvas {
   private yaw = -Math.PI / 2;
-  private pad = { l: 58, r: 46, t: 10, b: 12 };
+  /** The same top and bottom margins as the history, so each ring sits on its row. */
+  private pad = { t: 4, b: 14 };
 
   protected setup() {
     this.listen(hub, "change", () => this.invalidate());
@@ -793,16 +793,17 @@ export class LayerTower extends AxCanvas {
     this.cv.style.cursor = "grab";
   }
 
-  /** The centre height of group `r`'s ring; the first group sits at the bottom. */
+  private gap() {
+    return (this.h - this.pad.t - this.pad.b) / run.d!.model.groups.length;
+  }
+
   private yOf(r: number) {
-    const n = run.d!.model.groups.length, H = this.h - this.pad.t - this.pad.b;
-    return this.pad.t + H - (H * (r + 0.5)) / n;
+    return this.pad.t + this.gap() * (r + 0.5);
   }
 
   private rowAt(y: number) {
-    const n = run.d!.model.groups.length, H = this.h - this.pad.t - this.pad.b;
-    const r = Math.floor(((this.pad.t + H - y) / H) * n);
-    return r >= 0 && r < n ? r : null;
+    const r = Math.floor((y - this.pad.t) / this.gap());
+    return r >= 0 && r < run.d!.model.groups.length ? r : null;
   }
 
   protected draw(th: Theme) {
@@ -811,8 +812,7 @@ export class LayerTower extends AxCanvas {
     const g = this.g, m = d.model, groups = m.groups, n = groups.length;
     const last = m.steps.findIndex((s) => s > run.cursor);
     const c = Math.max(0, (last < 0 ? m.steps.length : last) - 1);
-    const W = this.w - this.pad.l - this.pad.r;
-    const cx = this.pad.l + W / 2, R = Math.min(W / 2 - 4, 90), gap = (this.h - this.pad.t - this.pad.b) / n;
+    const cx = this.w / 2, R = Math.max(8, Math.min(this.w / 2 - 8, 90)), gap = this.gap();
     const ry = Math.min(R * 0.3, gap * 0.9);
     // an arc of a ring in two strokes, the far half at 45% of the near half's strength, so the rings read as stacked
     const ell = (y: number, a0: number, a1: number, ink: string, a: number) => {
@@ -835,33 +835,23 @@ export class LayerTower extends AxCanvas {
         g.stroke();
       }
     };
-    // the spine through the tower and the rings' tracks, adding up where the rings cross
-    this.hair(cx, this.yOf(n - 1) - ry, cx, this.yOf(0) + ry, alpha(th.text, 0.2), 1);
+    // the spine through the rings and their tracks, adding up where the rings cross
+    this.hair(cx, this.yOf(0) - ry, cx, this.yOf(n - 1) + ry, alpha(th.text, 0.2), 1);
     this.blend(() => {
       g.lineWidth = 1;
       for (let r = 0; r < n; r++) ell(this.yOf(r), 0, Math.PI * 2, th.text, 0.16);
-      g.lineWidth = 2.2;
+      g.lineWidth = 2;
       for (let r = 0; r < n; r++) {
         const ratio = m.u[c][r] / (m.w[c][r] + 1e-9);
-        const lit = hub.isLit(`layer:${groups[r]}`);
         const v = TOWER(ratio);
-        if (v > 0.005) ell(this.yOf(r), 0, v * Math.PI * 2, ratio > 1e-2 ? th.warn : th.s1, lit ? 1 : 0.75);
+        if (v > 0.005) ell(this.yOf(r), 0, v * Math.PI * 2, ratio > 1e-2 ? th.warn : th.s1, hub.isLit(`layer:${groups[r]}`) ? 1 : 0.75);
       }
     });
-    // the 1e-3 mark on every ring, joined into a rule down the tower
-    const ta = TOWER(1e-3) * Math.PI * 2 + this.yaw, tx = cx + Math.cos(ta) * R, tz = Math.sin(ta) * ry;
-    this.hair(tx, this.yOf(n - 1) + tz, tx, this.yOf(0) + tz, alpha(th.text, Math.sin(ta) >= 0 ? 0.6 : 0.3), 1, [2, 2]);
-    for (let r = 0; r < n; r++) this.hair(tx - 2.5, this.yOf(r) + tz, tx + 2.5, this.yOf(r) + tz, th.text, Math.sin(ta) >= 0 ? 0.9 : 0.45);
-    this.label("1e-3", tx, this.yOf(0) + tz + 9, alpha(th.text, 0.5), 7, "center");
-    for (let r = 0; r < n; r++) {
-      const y = this.yOf(r), name = groups[r], lit = hub.isLit(`layer:${name}`);
-      const ratio = m.u[c][r] / (m.w[c][r] + 1e-9);
-      this.label(name.toUpperCase(), this.pad.l - 6, y, lit ? th.accent : alpha(th.text, name.endsWith("mlp") ? 0.55 : 0.75), 7.5, "right");
-      this.label(ratio.toExponential(1), this.w - 4, y, alpha(th.text, lit ? 0.9 : 0.45), 7, "right");
-      const mk = hub.mark(`layer:${name}`);
-      if (mk?.notes.length) noteTag(g, th, mk.notes.join(" "), cx + R + 4, y, mk.sev, "left", lit);
-    }
-    this.label(`S${m.steps[c]}`, this.pad.l, this.h - 5, alpha(th.text, 0.45), 7, "left");
+    // the 1e-3 mark on every ring, joined into a rule down the column
+    const ta = TOWER(1e-3) * Math.PI * 2 + this.yaw, tx = cx + Math.cos(ta) * R, tz = Math.sin(ta) * ry, front = Math.sin(ta) >= 0;
+    this.hair(tx, this.yOf(0) + tz, tx, this.yOf(n - 1) + tz, alpha(th.text, front ? 0.6 : 0.3), 1, [2, 2]);
+    for (let r = 0; r < n; r++) this.hair(tx - 2.5, this.yOf(r) + tz, tx + 2.5, this.yOf(r) + tz, th.text, front ? 0.9 : 0.45);
+    this.label("1e-3", tx, this.h - 5, alpha(th.text, 0.5), 7, "center");
   }
 }
 
@@ -1302,7 +1292,12 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
           </ax-panel>
         </div>
         <div class="col">
-          <ax-panel code="T4" title="Update" id="tr-t4" foldable class="fill"></ax-panel>
+          <ax-panel code="T4" title="Update" sub="Ratio" foldable class="fill">
+            <div class="fill" style="display:flex;min-height:0">
+              <tr-layers style="flex:3 1 0;min-width:0"></tr-layers>
+              <tr-tower style="flex:1 1 0;min-width:0"></tr-tower>
+            </div>
+          </ax-panel>
           <ax-panel code="T5" title="Head" sub="Entropy" foldable style="flex:0 0 40%">
             <tr-heads class="fill"></tr-heads>
           </ax-panel>
@@ -1329,15 +1324,6 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   );
   stage.querySelector("#tr-transport")!.append(tr.root);
 
-  const [layersEl, towerEl] = ["tr-layers", "tr-tower"].map((n) => {
-    const e = document.createElement(n);
-    e.className = "fill";
-    return e;
-  });
-  panelTabs(stage.querySelector<HTMLElement>("#tr-t4")!, [
-    { key: "ratio", label: "Ratio", node: layersEl },
-    { key: "tower", label: "Tower", node: towerEl },
-  ]);
   const kpis = stage.querySelector("#tr-kpis")!;
   const stat = (label: string, tip: string, tone?: string) => {
     const s = document.createElement("ax-stat") as AxStat;
