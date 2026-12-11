@@ -136,6 +136,7 @@ export function mountSeismic(stage: HTMLElement, ctx: HTMLElement, foot: HTMLEle
       trend.push();
     }
     timeline.invalidate();
+    traces.invalidate();
     for (const r of RULES) {
       const prev = was.get(r.id) ?? false;
       const on = r.on(o);
