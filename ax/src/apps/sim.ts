@@ -1,4 +1,4 @@
-import { AxCanvas, AxView3D, DIALECTS, alpha, ease, el, fmt, hatchPattern, reducedMotion, setText, sevTone, solid, store, theme, ticker, type Theme, type AxTable, type AxIssues, type ArtPainter, type Column, type Finding, hub, within, markRow, noteTag, panelTabs, type Analyzer, type Job, stepFor, stepTicks } from "../ax";
+import { AxCanvas, AxView3D, DIALECTS, alpha, ease, el, fmt, hatchPattern, reducedMotion, setText, sevTone, solid, store, theme, ticker, type Theme, type AxTable, type AxIssues, type ArtPainter, type Column, type Finding, hub, type Spot, within, markRow, noteTag, panelTabs, type Analyzer, type Job, stepFor, stepTicks } from "../ax";
 
 interface Pass { k: number; t0: number; t_end?: number; psi_dig: number; psi_truck: number; swing: number; u: number; bank: number; fill: number; spill: number; relief: number; peak: number; hard: number; cycle: number }
 interface Ev { t: number; kind: string; pass: number; v?: number; joint?: string; phase?: string; hard?: boolean }
@@ -374,7 +374,7 @@ export class SimScene extends AxView3D {
       const rc = this.cv.getBoundingClientRect();
       this.cam();
       this.P(w[0], w[1], w[2]);
-      const p = { x: rc.left + this.px, y: rc.top + this.py };
+      const p: Spot = { x: rc.left + this.px, y: rc.top + this.py, kind: "object" };
       return within(this, p) ? p : null;
     });
   }
@@ -1129,16 +1129,17 @@ export class SimTime extends AxCanvas {
     hub.anchor((id) => {
       if (!this.isConnected || !sim.trucks.length) return null;
       const rc = this.cv.getBoundingClientRect();
-      let p: { x: number; y: number } | null = null;
+      let p: Spot | null = null;
       if (id.startsWith("ev:")) {
         const [ep, k] = id.slice(3).split(":").map(Number);
         if (ep !== sim.ep || !E().events[k]) return null;
-        p = { x: rc.left + this.x(E().events[k].t), y: rc.top + 38 };
+        p = { x: rc.left + this.x(E().events[k].t), y: rc.top + 38.5, r: 3, kind: "point" };
       } else if (id.startsWith("pass:")) {
         const [ep, k] = id.slice(5).split(":").map(Number);
         const ps = ep === sim.ep ? E().passes[k] : null;
         if (!ps) return null;
-        p = { x: rc.left + this.x(ps.t0 + ps.cycle / 2), y: rc.top + 22 };
+        const x0 = this.x(ps.t0), x1 = this.x(ps.t0 + ps.cycle);
+        p = { x: rc.left + (x0 + x1 - 1) / 2, y: rc.top + 22.5, w: x1 - x0 - 1, h: 11, kind: "row" };
       }
       return p && within(this, p) ? p : null;
     });
@@ -1337,7 +1338,7 @@ export class SimJoints extends AxCanvas {
       if (ep !== sim.ep) return null;
       const rc = this.cv.getBoundingClientRect();
       const { L, W, rh } = this.geom();
-      const p = { x: rc.left + L + (f / (E().frames.length - 1)) * W, y: rc.top + j * rh + rh * 0.62 };
+      const p: Spot = { x: rc.left + L + (f / (E().frames.length - 1)) * W, y: rc.top + j * rh + rh * 0.62, kind: "point" };
       return within(this, p) ? p : null;
     });
   }
@@ -2168,8 +2169,8 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
     const trEl = table.querySelectorAll("tbody tr")[idx] as HTMLElement | undefined;
     if (!trEl) return null;
     const b = trEl.getBoundingClientRect();
-    const p = { x: b.left + 4, y: b.top + b.height / 2 };
-    return within(table, p) ? p : null;
+    const p: Spot = { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, kind: "row" };
+    return within(table, { x: b.left + 4, y: p.y }) ? p : null;
   });
   table.decorate = (r, trEl) => {
     const i = (r as (typeof rows)[number]).i;

@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job, Orbit, type Slot, SEV_RANK } from "../ax";
+import { AxCanvas, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Spot, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job, Orbit, type Slot, SEV_RANK } from "../ax";
 
 interface Ins { a: number; b: string; m: string; o: string; c: string; l: number | null; ref?: string; t?: number }
 interface Block { id: number; start: number; end: number; n: number; succ: [number, string][] }
@@ -241,8 +241,9 @@ export class Listing extends AxCanvas {
     else if (id.startsWith("line:")) i = bin.lines.findIndex((l) => l.ins?.l === Number(id.slice(5)));
     if (i < 0) return null;
     const rc = this.cv.getBoundingClientRect();
-    const p = { x: rc.left + 48, y: rc.top + 4 + (i - this.top) * ROW + ROW / 2 };
-    return within(this, p) ? p : null;
+    const y = rc.top + 4 + (i - this.top) * ROW + ROW / 2;
+    const p: Spot = { x: rc.left + (44 + this.w - 4) / 2, y, w: this.w - 48, h: ROW - 1, kind: "row" };
+    return within(this, { x: rc.left + 48, y }) ? p : null;
   }
 
   protected draw(th: Theme) {
@@ -481,8 +482,8 @@ export class CfgView extends AxCanvas {
       const n = this.nodes.find((x) => inBlock(x, a));
       if (!n || fnOf(a)?.name !== this.laid) return null;
       const rc = this.cv.getBoundingClientRect();
-      const p = { x: rc.left + this.tx(n.x), y: rc.top + this.ty(n.y + 6) };
-      return within(this, p) ? p : null;
+      const p: Spot = { x: rc.left + this.tx(n.x), y: rc.top + this.ty(n.y + n.h / 2), w: n.w * this.pan.k, h: n.h * this.pan.k, kind: "cell" };
+      return within(this, { x: p.x, y: rc.top + this.ty(n.y + 6) }) ? p : null;
     });
     this.cv.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -1038,7 +1039,7 @@ export class HexView extends AxCanvas {
       const off = a - sec.base;
       const rc = this.cv.getBoundingClientRect();
       const cw = Math.max(13, Math.min(19, (this.w - 70 - 16 * 6 - 12) / 16));
-      const p = { x: rc.left + 76 + (off % 16) * cw, y: rc.top + 14 + Math.floor(off / 16) * ROW + ROW / 2 - this.shown * ROW };
+      const p: Spot = { x: rc.left + 68 + (off % 16) * cw + (cw - 1) / 2, y: rc.top + 14 + Math.floor(off / 16) * ROW + ROW / 2 - this.shown * ROW, w: cw - 1, h: ROW - 2, kind: "cell" };
       return within(this, p) ? p : null;
     });
   }
@@ -1529,16 +1530,16 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
       const r = stage.querySelector<HTMLElement>(`.re-row[data-id="${id}"]`);
       if (!r) return null;
       const b = r.getBoundingClientRect();
-      const p = { x: b.right - 2, y: b.top + b.height / 2 };
-      return within(r.parentElement!, p) ? p : null;
+      const p: Spot = { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, kind: "row" };
+      return within(r.parentElement!, { x: b.right - 2, y: p.y }) ? p : null;
     }
     if (id.startsWith("ins:")) {
       const ins = insAt(Number(id.slice(4)));
       const r = ins?.l ? src.querySelector<HTMLElement>(`[data-l="${ins.l}"]`) : null;
       if (!r) return null;
       const b = r.getBoundingClientRect();
-      const p = { x: b.left + 30, y: b.top + b.height / 2 };
-      return within(src, p) ? p : null;
+      const p: Spot = { x: b.left + b.width / 2, y: b.top + b.height / 2, w: b.width, h: b.height, kind: "row" };
+      return within(src, { x: b.left + 30, y: p.y }) ? p : null;
     }
     return null;
   });

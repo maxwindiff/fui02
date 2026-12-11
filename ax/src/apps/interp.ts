@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, Orbit, type Slot } from "../ax";
+import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, Orbit, type Slot } from "../ax";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];
@@ -169,10 +169,11 @@ function endSeq() {
 const tip = { who: {}, lead: null as SVGSVGElement | null, on: false, hide: 0, key: "", follow: null as { t: number; x: number; y: number } | null };
 
 /**
- * Shows the card for token `t` at layer `l`, hung off the viewport point (`x`, `y`). With `follow`, the card tracks
- * the lens cursor.
+ * Shows the card for token `t` at layer `l`, hung off the viewport point (`x`, `y`) on the bottom edge of the thing
+ * hovered, or off (`x`, `y0`) on its top edge when the card has to go above it. With `follow`, the card tracks the
+ * lens cursor.
  */
-function tokCard(t: number, l: number, x: number, y: number, follow = false) {
+function tokCard(t: number, l: number, x: number, y: number, follow = false, y0 = y) {
   clearTimeout(tip.hide);
   tip.follow = follow ? { t, x, y } : null;
   const key = `${ip.p}:${t}:${l}:${Math.round(x)}:${Math.round(y)}`;
@@ -185,7 +186,7 @@ function tokCard(t: number, l: number, x: number, y: number, follow = false) {
     tone: th.s1, chip: `L${l}`, right: `TOK ${t}`, title: cardTok(p.tokens[t]), share: top[0][1],
     rows: top.map(([s, v]) => [cardTok(s), pct(v)]),
   };
-  showCard(tip.who, c, x, y);
+  showCard(tip.who, c, x, y, false);
   const box = document.querySelector<HTMLElement>(".ax-card.is-on");
   const host = box?.parentElement;
   if (!box || !host) return;
@@ -201,6 +202,7 @@ function tokCard(t: number, l: number, x: number, y: number, follow = false) {
   const w = box.offsetWidth, h = box.offsetHeight;
   const sx = x + 42 + w > Math.min(innerWidth, br?.right ?? innerWidth) - 4 ? -1 : 1;
   const sy = y + 20 + h > innerHeight - 4 ? -1 : 1;
+  if (sy < 0) y = y0;
   const ex = x + sx * 18, ey = y + sy * 18;
   const left = sx > 0 ? ex + 20 : ex - 20 - w;
   const topY = sy > 0 ? ey - 7 : ey - h + 7;
@@ -298,19 +300,23 @@ export class LensGrid extends AxCanvas {
       if (!ip.d || !this.isConnected) return null;
       const { left, top, cw, ch, T, slant, widths } = this.geom();
       const rc = this.cv.getBoundingClientRect();
-      let p: { x: number; y: number } | null = null;
-      if (id.startsWith("layer:")) p = { x: rc.left + left - 4, y: rc.top + top + ch * (Number(id.slice(6)) + 0.5) };
+      let p: Spot | null = null;
+      if (id.startsWith("layer:")) p = { x: rc.left + left / 2 - 1, y: rc.top + top + ch * (Number(id.slice(6)) + 0.5), w: left - 6, h: ch - 2, kind: "row" };
       else if (id.startsWith("tok:")) {
         if (ip.mode === "mlp") return null;
         const t = Number(id.slice(4));
+        // a slanted head's lock holds the box the tilted label spans
         if (slant) {
           const d = Math.min(widths[t] ?? 0, (top - 10) / 0.71) * 0.71;
-          p = { x: rc.left + left + cw * (t + 0.5) - 2 + d, y: rc.top + top - 5 - d };
-        } else p = { x: rc.left + left + cw * t + 2 + Math.min(cw - 3, widths[t] ?? 0) / 2, y: rc.top + 2 };
+          p = { x: rc.left + left + cw * (t + 0.5) - 2 + d / 2, y: rc.top + top - 5 - d / 2, w: d, h: d, kind: "text" };
+        } else {
+          const w = Math.min(cw - 3, widths[t] ?? 0);
+          p = { x: rc.left + left + cw * t + 2 + w / 2, y: rc.top + 8, w, h: 9, kind: "text" };
+        }
       }
       else if (id.startsWith("lens:")) {
         const [l, t] = id.slice(5).split(":").map(Number);
-        p = { x: rc.left + left + cw * ((t < 0 ? T + t : t) + 0.5), y: rc.top + top + ch * (l + 0.5) };
+        p = { x: rc.left + left + cw * ((t < 0 ? T + t : t) + 0.5), y: rc.top + top + ch * (l + 0.5), w: cw - 1, h: ch - 1, kind: "cell" };
       }
       return p && within(this, p) ? p : null;
     });
@@ -349,7 +355,8 @@ export class LensGrid extends AxCanvas {
       this.cell = hit ? [hit.row, hit.col] : null;
       if (hit) {
         hub.setHover(`tok:${hit.col}`);
-        tokCard(hit.col, hit.row, rc.left + left + cw * (hit.col + 0.5), rc.top + top + ch * (hit.row + 0.5));
+        const cy = rc.top + top + ch * hit.row;
+        tokCard(hit.col, hit.row, rc.left + left + cw * (hit.col + 0.5), cy + ch - 0.5, false, cy + 0.5);
       } else if (inCols && y >= rTop - 3 && y < rTop + R * rh + 3) {
         hub.setHover(`tok:${t}`);
         tokCard(t, ip.layer, rc.left + left + cw * (t + 0.5), rc.top + rTop + R * rh, true);
@@ -628,7 +635,7 @@ export class HeadThumbs extends AxCanvas {
       const [l, h] = id.slice(5).split(":").map(Number);
       const { left, top, c } = this.geom();
       const rc = this.cv.getBoundingClientRect();
-      const p = { x: rc.left + left + h * c + c / 2, y: rc.top + top + l * c + c / 2 };
+      const p: Spot = { x: rc.left + left + h * c + c / 2, y: rc.top + top + l * c + c / 2, w: c - 1, h: c - 1, kind: "cell" };
       return within(this, p) ? p : null;
     });
     this.cv.addEventListener("pointermove", () => {
@@ -736,7 +743,7 @@ export class PatternView extends AxCanvas {
       this.font(11, false, 700);
       const w = this.g.measureText(`L${ip.head[0]}H${ip.head[1]}`).width + 8;
       const rc = this.cv.getBoundingClientRect();
-      return { x: rc.left + w / 2 - 4, y: rc.top + 8, w, h: 16 };
+      return { x: rc.left + w / 2 - 4, y: rc.top + 8, w, h: 16, kind: "text" };
     });
   }
 
@@ -956,7 +963,7 @@ export class HeadGrid extends AxCanvas {
       const [l, h] = id.slice(5).split(":").map(Number);
       const { left, top, c } = this.geom();
       const rc = this.cv.getBoundingClientRect();
-      const p = { x: rc.left + left + h * c + c / 2, y: rc.top + top + l * c + c / 2 };
+      const p: Spot = { x: rc.left + left + h * c + c / 2, y: rc.top + top + l * c + c / 2, w: c - 1, h: c - 1, kind: "cell" };
       return within(this, p) ? p : null;
     });
     const headAt = () => {
@@ -1021,7 +1028,7 @@ export class HeadScatter extends AxCanvas {
       const [l, h] = id.slice(5).split(":").map(Number);
       const p = this.pt(l, h);
       const rc = this.cv.getBoundingClientRect();
-      const q = { x: rc.left + p.x, y: rc.top + p.y };
+      const q: Spot = { x: rc.left + p.x, y: rc.top + p.y, r: 3.5, kind: "point" };
       return within(this, q) ? q : null;
     });
   }
@@ -1314,7 +1321,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     const c = toks.querySelector<HTMLElement>(`[data-i="${id.slice(4)}"]`);
     if (!c) return null;
     const r = c.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.bottom };
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, kind: "text" };
   });
   hub.addEventListener("change", () => {
     for (const c of toks.querySelectorAll<HTMLElement>(".ip-tok")) c.classList.toggle("is-lit", hub.isLit(`tok:${c.dataset.i}`));

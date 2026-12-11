@@ -151,18 +151,22 @@ function linkRegistry($: Q, tb: AxTable) {
     const tr = r && tb.rowEl(r);
     if (!tr) return null;
     const rc = tr.getBoundingClientRect();
-    const p = { x: rc.left + rc.width / 2, y: rc.top + rc.height / 2, w: rc.width, h: rc.height };
+    const p = { x: rc.left + rc.width / 2, y: rc.top + rc.height / 2, w: rc.width, h: rc.height, kind: "row" as const };
     return within(tb, p) ? p : null;
   });
-  // the brackets sit just inside the row's first cells, clear of its label
-  const inset = (p: { x: number; y: number }) => ({ x: p.x + 7, y: p.y });
-  hub.anchor((id) => (region(id) >= 0 ? inset(heat.rowPoint(region(id))) : null));
-  hub.anchor((id) => (region(id) >= 0 ? inset(strip.trackPoint(region(id))) : null));
+  // the lock holds the row's label, since the view outlines the row's cells itself
+  const label = (v: Element, p: { x: number; y: number; h: number }) => {
+    const l = v.getBoundingClientRect().left + 2;
+    return { x: (l + p.x - 3) / 2, y: p.y, w: p.x - 3 - l, h: p.h, kind: "row" as const };
+  };
+  hub.anchor((id) => (region(id) >= 0 ? label(heat, heat.rowPoint(region(id))) : null));
+  hub.anchor((id) => (region(id) >= 0 ? label(strip, strip.trackPoint(region(id))) : null));
   hub.anchor((id) => {
     const t = byId.get(id)?.trend as number[] | undefined;
-    const p = t && line.toClient(1, t[t.length - 1]);
-    // the lock sits just inside the plot, clear of the end-value tags beyond its right edge
-    return p ? { x: p.x - 8, y: p.y, r: 3 } : null;
+    // the lock sits on the trace's next to last sample, clear of the end-value tags beyond the plot's right edge
+    const n = t?.length ?? 0;
+    const p = n > 2 && line.toClient((n - 2) / (n - 1), t![n - 2]);
+    return p ? { ...p, kind: "point" as const } : null;
   });
   const paint = () => {
     const lit = [...byId.keys()].filter((id) => hub.isLit(id));

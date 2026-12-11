@@ -20,8 +20,8 @@ export interface Palette {
 export const PALETTES: Record<string, Palette> = {
   p1: { label: "P1", void: "#0b0c0f", panel: "#13151a", band: "#1f232b", line: "#2a2f39", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8f9bb0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
   p2: { label: "P2", print: true, void: "#ececea", panel: "#f3f3f1", band: "#e2e2ee", line: "#c4c4dc", text: "#1d1dd0", accent: "#1d1dd0", s1: "#1d1dd0", s2: "#ff3d8b", s3: "#00a59b", s4: "#ff8a00", ok: "#00a35a", warn: "#ff8a00", alert: "#ff2f5b" },
-  p3: { label: "P3", void: "#161411", panel: "#1e1c18", band: "#2c2924", line: "#3e3a33", text: "#ede7df", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
-  p4: { label: "P4", void: "#f0ebe5", panel: "#fcf6ee", band: "#e2dbd5", line: "#cfc7ba", text: "#3a3630", accent: "#575349", s1: "#575349", s2: "#4f7bd6", s3: "#c3901c", s4: "#dd7436", ok: "#10a76f", warn: "#cf8a10", alert: "#e5485e" },
+  p3: { label: "P3", void: "#161411", panel: "#1e1c18", band: "#2c2924", line: "#3e3a33", text: "#f3f2ef", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
+  p4: { label: "P4", void: "#f0ebe5", panel: "#fcf6ee", band: "#e2dbd5", line: "#cfc7ba", text: "#23221f", accent: "#575349", s1: "#575349", s2: "#4f7bd6", s3: "#c3901c", s4: "#dd7436", ok: "#10a76f", warn: "#cf8a10", alert: "#e5485e" },
   p5: { label: "P5", void: "#060a12", panel: "#0b1322", band: "#13243d", line: "#1d3150", text: "#dbe6f3", accent: "#4fd6ec", s1: "#4fd6ec", s2: "#e3ec7a", s3: "#f2f6fb", s4: "#ff9a4a", ok: "#9be86a", warn: "#ffb547", alert: "#ff4d62" },
 };
 
@@ -674,7 +674,8 @@ function screen(g: CanvasRenderingContext2D, ink: string, cov: number, dpr: numb
  * - Rects, such as heat cells, slices and bars, print as flat tints, so labels on them stay sharp.
  * - Faint path fills, such as areas under lines and the faces of 3D models, print as a halftone screen of the ink.
  * - Strong path fills, from about 60% up, print as flat tints too, since small marks lose their outline as dots.
- * Strokes and text stay solid, as line art and type do in print.
+ * Strokes and text stay solid, as line art and type do in print. Text prints a weight heavier and with its muted
+ * strengths raised to the power 0.6, since a pale tint of thin type on paper is hard to read.
  */
 const flat = new WeakSet<CanvasRenderingContext2D>();
 
@@ -688,7 +689,7 @@ export function solid(g: CanvasRenderingContext2D, draw: () => void) {
   }
 }
 
-const printFills = new WeakMap<CanvasRenderingContext2D, Pick<CanvasRenderingContext2D, "fillRect" | "fill">>();
+const printFills = new WeakMap<CanvasRenderingContext2D, Pick<CanvasRenderingContext2D, "fillRect" | "fill" | "fillText">>();
 
 /**
  * Switches `g` between the print fills and the native ones. The wrappers cost a style read and a regex per fill, so
@@ -702,6 +703,7 @@ function printOn(g: CanvasRenderingContext2D, on: boolean) {
   else if (!on && own) {
     delete (g as Partial<CanvasRenderingContext2D>).fillRect;
     delete (g as Partial<CanvasRenderingContext2D>).fill;
+    delete (g as Partial<CanvasRenderingContext2D>).fillText;
   }
 }
 
@@ -728,9 +730,20 @@ function halftone(g: CanvasRenderingContext2D, dpr: () => number) {
       fn.apply(g, a);
       g.restore();
     };
+  const text = g.fillText;
   printFills.set(g, {
     fillRect: wrap(g.fillRect, false),
     fill: wrap(g.fill as (...a: unknown[]) => void, true) as typeof g.fill,
+    fillText(this: CanvasRenderingContext2D, ...a: Parameters<CanvasRenderingContext2D["fillText"]>) {
+      if (!(drawing ?? store).theme().print) return text.apply(g, a);
+      const st = g.fillStyle, font = g.font;
+      const m = typeof st === "string" ? st.match(/^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/) : null;
+      if (m) g.fillStyle = `rgba(${m[1]},${m[2]},${m[3]},${Number(m[4]) ** 0.6})`;
+      g.font = font.startsWith("500 ") ? `600 ${font.slice(4)}` : /^[\d.]+px/.test(font) ? `500 ${font}` : font;
+      text.apply(g, a);
+      g.fillStyle = st;
+      g.font = font;
+    },
   });
 }
 

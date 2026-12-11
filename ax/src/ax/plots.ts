@@ -832,10 +832,10 @@ export class AxHeat extends AxCanvas {
     return { x: 38, y: 2, w: this.w - 40, h: this.h - 16 };
   }
 
-  /** The viewport point at the left edge of row `y`'s cells. */
+  /** The viewport point at the left edge of row `y`'s cells, and the row's height `h`. */
   rowPoint(y: number) {
-    const P = this.box(), r = this.cv.getBoundingClientRect();
-    return { x: r.left + P.x, y: r.top + P.y + ((y + 0.5) * P.h) / Math.max(1, this.cells.length) };
+    const P = this.box(), r = this.cv.getBoundingClientRect(), h = P.h / Math.max(1, this.cells.length);
+    return { x: r.left + P.x, y: r.top + P.y + (y + 0.5) * h, h };
   }
 
   /** Appends `column`, one value per row, and drops the oldest column. */
@@ -1274,10 +1274,10 @@ export class AxStrip extends AxCanvas {
     this.invalidate();
   }
 
-  /** The viewport point at the left edge of track `y`'s samples. */
+  /** The viewport point at the left edge of track `y`'s samples, and the track's height `h`. */
   trackPoint(y: number) {
-    const P = this.area(), r = this.cv.getBoundingClientRect();
-    return { x: r.left + P.x, y: r.top + P.y + ((y + 0.5) * P.h) / Math.max(1, this.rows.length) };
+    const P = this.area(), r = this.cv.getBoundingClientRect(), h = P.h / Math.max(1, this.rows.length);
+    return { x: r.left + P.x, y: r.top + P.y + (y + 0.5) * h, h };
   }
 
   /** The playhead's sample index. */
