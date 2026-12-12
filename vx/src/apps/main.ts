@@ -14,18 +14,8 @@ const demo = (name: string) => async () => {
 const APPS: { id: string; code: string; name: string; load: () => Promise<Mount> }[] = [
   { id: "plant", code: "01", name: "Plant", load: async () => (await import("./plant")).mountPlant },
   { id: "ground", code: "02", name: "Ground", load: async () => (await import("./ground")).mountGround },
-  {
-    id: "seismic",
-    code: "03",
-    name: "Seismic",
-    load: async () => {
-      const m = await import("./seismic");
-      await m.warmSeismic();
-      return m.mountSeismic;
-    },
-  },
-  { id: "components", code: "04", name: "Components", load: demo("components") },
-  { id: "instruments", code: "05", name: "Instruments", load: demo("instruments") },
+  { id: "components", code: "03", name: "Components", load: demo("components") },
+  { id: "instruments", code: "04", name: "Instruments", load: demo("instruments") },
 ];
 
 /** Sections of the former gallery page, so that old links open the demo tab holding the same elements. */

@@ -2,7 +2,7 @@
 
 This repository holds two FUI toolkits, the data generators behind AX's workbench apps, and the design material both toolkits came from.
 
-- `vx/`: VX, a vector-CRT toolkit with three mock operations apps (plant, ground, seismic) and two demo tabs
+- `vx/`: VX, a vector-CRT toolkit with two mock operations apps (plant, ground) and two demo tabs
 - `ax/`: AX, a dark analyst toolkit with a gallery and five workbench apps (train, perf, interp, binary, sim)
 - `datagen/`: scripts that generate the workbench data with PyTorch, transformers, clang and MuJoCo
 - `library/`: briefs on the reference themes and on each toolkit's design
