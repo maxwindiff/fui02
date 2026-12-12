@@ -29,7 +29,7 @@ const CAMS: Record<View, { yaw: number; pitch: number }> = {
  * The camera's altitude above which the terrain flattens into a heatmap, and below which it rises again. The gap
  * between them keeps a drag near the threshold from flipping the view back and forth.
  */
-const HEAT_ON = (85 * Math.PI) / 180, HEAT_OFF = (80 * Math.PI) / 180;
+const HEAT_ON = (80 * Math.PI) / 180, HEAT_OFF = (70 * Math.PI) / 180;
 /** The wheel zoom's range, as a multiple of a fit of the whole box. */
 const ZMIN = 0.6, ZMAX = 4;
 
@@ -43,10 +43,10 @@ const R = 128, PER = N / R;
 const MX = 0.035, MY = 0.06;
 /** The height a region must rise above to get a box, the height of the box labels, and the deepest value below the floor, in terrain units. */
 const PLANE = 0.56, PIN = 1.45, DZ = 0.8;
-/** The corner radius of the floor, in the box's units. */
-const ROUND = 0.06;
-/** How far outside the floor's edge the floor ring stands, and the inner ring beside it, in the box's units. */
+/** How far in front of the floor the step ruler runs, in the box's units. */
 const RING = 0.2;
+/** The racks in each band of the heatmap. */
+const BAND = 4;
 /** Where the open finding's emblem stands, as depth and height, above the events strip at its step. */
 const EMBLEM: [number, number] = [-0.13, 0.3];
 /** The floor strips in front of the terrain, as depths: the critical path's cause, then events. */
@@ -301,7 +301,7 @@ export class TrainTerrain extends AxCanvas {
   private emblem: number | null = null;
   private cache: { key: string; grid: Grid } | null = null;
   private below: { key: string; u: Under | null } | null = null;
-  private floor = { cv: document.createElement("canvas"), key: "" };
+  private floor = { cv: document.createElement("canvas"), bands: document.createElement("canvas"), key: "" };
   private blame: { at: number; v: Float32Array } | null = null;
   private geo: { key: string; floor: number[]; rows: number[][][]; cells: Cell[]; band: Uint8Array; keep: Uint8Array } | null = null;
   private pts = new Float32Array(R * S * 2);
@@ -612,42 +612,12 @@ export class TrainTerrain extends AxCanvas {
       g.setLineDash([]);
     };
 
-    // the floor's rounded outline, counterclockwise from the front left, as fractions of the floor; the corners
-    // are round in the box's units, so they stretch across the floor's fractions
-    // An outline `d` further out keeps the corners' centres, so its segments face the same ways as the floor's.
-    const rx = ROUND / BX, ry = ROUND / BY;
-    const outline = (d: number) => {
-      const ex = (ROUND + d) / BX, ey = (ROUND + d) / BY, o: [number, number][] = [];
-      for (const [cx, cy, a0] of [[1 - rx, ry, -Math.PI / 2], [1 - rx, 1 - ry, 0], [rx, 1 - ry, Math.PI / 2], [rx, ry, Math.PI]])
-        for (let q = 0; q <= 6; q++) o.push([cx + ex * Math.cos(a0 + (q / 12) * Math.PI), cy + ey * Math.sin(a0 + (q / 12) * Math.PI)]);
-      return o;
-    };
-    const rim = outline(0), ring = outline(RING);
-    // a segment of the outline faces away from the camera when its outward normal points the way the camera looks;
-    // those segments draw before the terrain and the rest after it
-    const far = (i: number) => {
-      const [ax, ay] = rim[i], [bx, by] = rim[(i + 1) % rim.length];
-      const tx = (bx - ax) * BX, ty = (by - ay) * BY;
-      return ty * sy0 - tx * cy0 > 0;
-    };
-    // a path along the segments of outline `o` at height z on one side, far or near
-    const edge = (o: [number, number][], z: number, side: boolean) => {
-      const p = new Path2D();
-      for (let i = 0; i < o.length; i++) {
-        if (far(i) !== side) continue;
-        p.moveTo(...P(...o[i], z));
-        p.lineTo(...P(...o[(i + 1) % o.length], z));
-      }
-      return p;
-    };
-    // The floor's edge and a ring outside it glow on the floor, and the ring carries the step ruler.
-    const rings = (side: boolean) => {
-      const k = side ? 0.45 : 1;
-      this.glow(edge(rim, 0, side), wall, 1, (side ? 0.4 : 0.8) * k);
-      this.glow(edge(ring, 0, side), wall, 1, 0.55 * k);
-      if (side) return;
+    // the step ruler, a straight line in front of the floor strips
+    const ruler = () => {
       const ry0 = -RING / BY;
       g.beginPath();
+      g.moveTo(...P(SX(0), ry0, 0));
+      g.lineTo(...P(SX(steps - 1), ry0, 0));
       for (let st = 0; st < steps; st += 100) {
         g.moveTo(...P(SX(st), ry0, 0));
         g.lineTo(...P(SX(st), ry0 - (st % 500 ? 0.012 : 0.03), 0));
@@ -696,35 +666,47 @@ export class TrainTerrain extends AxCanvas {
         line3([1, 0, 0], [1, 0, -DZ], alpha(th.s2, 0.4));
       }
 
-      // the floor: its outline, the data's outline inside it, the grid as a raster and its contours at ground level
+      // the floor: the grid as a raster, the data's outline and its contours at ground level. The heatmap crossfades
+      // to a second raster with one band per BAND racks, each cell the band's highest, and a dark row of pixels
+      // between bands.
       const fk = `${terrain.height}|${up}|${th.void}|${th.text}`;
       if (this.floor.key !== fk) {
-        const cv = this.floor.cv;
-        cv.width = C;
-        cv.height = R;
-        const ig = cv.getContext("2d")!, im = ig.createImageData(C, R), px = im.data, bg = rgb(th.void), tc = tones.map(rgb);
-        for (let r = 0; r < R; r++)
-          for (let c = 0; c <= up; c++) {
-            const i = r * C + c, q = i * 4, t = tc[G.tone[i]], a = G.tone[i] === QUIET ? 0.1 + G.z[i] * 0.4 : 0.35 + 0.65 * G.z[i];
-            for (let j = 0; j < 3; j++) px[q + j] = bg[j] + (t[j] - bg[j]) * a;
-            px[q + 3] = 255;
-          }
-        ig.putImageData(im, 0, 0);
+        const bg = rgb(th.void), tc = tones.map(rgb), NB = R / BAND, BH = 6;
+        const paint = (cv: HTMLCanvasElement, h: number, at: (r: number) => number, i0: (r: number, c: number) => number) => {
+          cv.width = C;
+          cv.height = h;
+          const ig = cv.getContext("2d")!, im = ig.createImageData(C, h), px = im.data;
+          for (let y = 0; y < h; y++)
+            for (let c = 0; c < C; c++) {
+              const q = (y * C + c) * 4, r = at(y);
+              px[q + 3] = c > up ? 0 : 255;
+              for (let j = 0; j < 3; j++) px[q + j] = bg[j];
+              if (r < 0 || c > up) continue;
+              const i = i0(r, c), t = tc[G.tone[i]], a = G.tone[i] === QUIET ? 0.1 + G.z[i] * 0.4 : 0.35 + 0.65 * G.z[i];
+              for (let j = 0; j < 3; j++) px[q + j] = bg[j] + (t[j] - bg[j]) * a;
+            }
+          ig.putImageData(im, 0, 0);
+        };
+        paint(this.floor.cv, R, (y) => y, (r, c) => r * C + c);
+        paint(this.floor.bands, NB * BH, (y) => (y % BH === BH - 1 ? -1 : Math.floor(y / BH)), (b, c) => {
+          let best = b * BAND * C + c;
+          for (let r = b * BAND + 1; r < (b + 1) * BAND; r++) if (G.z[r * C + c] > G.z[best]) best = r * C + c;
+          return best;
+        });
         this.floor.key = fk;
       }
       const o = P(MX, 1 - MY, 0), ax = P(1 - MX, 1 - MY, 0), by = P(MX, MY, 0);
-      g.save();
-      g.globalAlpha = 0.3 + 0.55 * Math.max(0, (this.pitch - 0.3) / 1.2) + 0.15 * m;
-      g.transform((ax[0] - o[0]) / C, (ax[1] - o[1]) / C, (by[0] - o[0]) / R, (by[1] - o[1]) / R, o[0], o[1]);
-      g.imageSmoothingEnabled = false;
-      g.drawImage(this.floor.cv, 0, 0);
-      g.restore();
+      const fa = 0.3 + 0.55 * Math.max(0, (this.pitch - 0.3) / 1.2) + 0.15 * m;
+      for (const [cv, a] of [[this.floor.cv, fa * (1 - m)], [this.floor.bands, Math.min(1, fa) * m]] as const) {
+        if (a < 0.01) continue;
+        g.save();
+        g.globalAlpha = a;
+        g.transform((ax[0] - o[0]) / C, (ax[1] - o[1]) / C, (by[0] - o[0]) / cv.height, (by[1] - o[1]) / cv.height, o[0], o[1]);
+        g.imageSmoothingEnabled = false;
+        g.drawImage(cv, 0, 0);
+        g.restore();
+      }
       g.lineWidth = 1;
-      g.beginPath();
-      rim.forEach(([x, y], i) => (i ? g.lineTo(...P(x, y, 0)) : g.moveTo(...P(x, y, 0))));
-      g.closePath();
-      g.strokeStyle = alpha(th.text, 0.3);
-      g.stroke();
       quad([[MX, MY, 0], [1 - MX, MY, 0], [1 - MX, 1 - MY, 0], [MX, 1 - MY, 0]]);
       g.strokeStyle = alpha(th.text, 0.1);
       g.stroke();
@@ -737,7 +719,7 @@ export class TrainTerrain extends AxCanvas {
         g.moveTo(...P(xs(geo.floor[q + 1]), ys(geo.floor[q]), 0));
         g.lineTo(...P(xs(geo.floor[q + 3]), ys(geo.floor[q + 2]), 0));
       }
-      g.strokeStyle = alpha(th.text, 0.18);
+      g.strokeStyle = alpha(th.text, 0.18 * (1 - m));
       g.stroke();
 
       // behind the floor, two planes of an open 3D grid: the loss's plane at the floor's back edge and a fainter one
@@ -788,7 +770,6 @@ export class TrainTerrain extends AxCanvas {
           }
       }
       g.globalAlpha = 1;
-      rings(true);
 
     });
     g = this.g;
@@ -1029,7 +1010,7 @@ export class TrainTerrain extends AxCanvas {
         line3([xc, 0, 0], [xc, 1, 0], alpha(th.accent, 0.45), [2, 3]);
       }
 
-      rings(false);
+      ruler();
 
       // the floor strips, which lie flat and so fade out as the camera comes down to the floor:
       //   - the cause the critical-path GPU was slow in at each sample, brighter with the largest slowdown
@@ -1146,8 +1127,7 @@ export class TrainTerrain extends AxCanvas {
       this.label(`${G.fmt(at)} · S${pc * EVERY}`, bx + 6, by + 6, alpha(th.text, 0.55), 6.5);
     });
 
-    // the floor ring: steps under its ruler, the cause legend after the last step, and pods along the side facing
-    // the camera
+    // the steps under the ruler, the cause legend after the last step, and pods along the side facing the camera
     const ry0 = -RING / BY - 0.03;
     for (let s = 0; s < steps; s += 500) {
       const [lx, ly] = P(SX(s), ry0, 0);
