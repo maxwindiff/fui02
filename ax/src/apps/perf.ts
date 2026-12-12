@@ -286,6 +286,22 @@ export class TraceView extends AxCanvas {
     return LEFT + ((t - a) / (b - a)) * (this.w - LEFT - 4);
   }
 
+  state(): [string, string][] {
+    const [a, b] = perf.view, [lo, hi] = perf.span;
+    const out: [string, string][] = [
+      ["WINDOW", `${fmtTime(a - lo)}–${fmtTime(b - lo)}`],
+      ["ZOOM", `${((hi - lo) / Math.max(1e-9, b - a)).toFixed(1)}×`],
+      ["SCROLL", `${Math.round(this.scrollY0)} px`],
+    ];
+    const h = this.hover;
+    if (h && h.x >= LEFT) {
+      const row = this.rows.find((r) => r.lane && h.y >= r.y - this.scrollY0 && h.y < r.y - this.scrollY0 + r.h)?.lane;
+      out.push(["PTR", `${fmtTime(this.timeAt(h.x) - lo)}${row ? ` · R${row.rank} T${row.thread} D${row.depth}` : ""}`]);
+    }
+    if (perf.sel) out.push(["SEL", perf.t!.names[slice(perf.sel.r, perf.sel.t, perf.sel.i)[3]]]);
+    return out;
+  }
+
   private timeAt(px: number) {
     const [a, b] = perf.view;
     return a + ((px - LEFT) / (this.w - LEFT - 4)) * (b - a);

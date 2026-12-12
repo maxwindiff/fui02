@@ -219,6 +219,13 @@ export class Listing extends AxCanvas {
     });
   }
 
+  state(): [string, string][] {
+    const out: [string, string][] = [["TOP", `L${Math.round(this.top)} / ${bin.lines.length}`]];
+    const ins = this.hover ? this.lineAt()?.ins : null;
+    if (ins) out.push(["PTR", ins.a.toString(16)]);
+    return out;
+  }
+
   private lineAt() {
     return bin.lines[Math.floor(this.top + (this.hover!.y - 4) / this.row)];
   }
@@ -544,6 +551,12 @@ export class CfgView extends AxCanvas {
 
   private ty(y: number) {
     return this.pan.y + y * this.pan.k;
+  }
+
+  state(): [string, string][] {
+    const out: [string, string][] = [["PAN", `${Math.round(this.pan.x)},${Math.round(this.pan.y)}`], ["ZOOM", `${this.pan.k.toFixed(2)}×`]];
+    if (this.hover) out.push(["PTR", `${Math.round((this.hover.x - this.pan.x) / this.pan.k)},${Math.round((this.hover.y - this.pan.y) / this.pan.k)}`]);
+    return out;
   }
 
   private calloutAt(px: number, py: number) {

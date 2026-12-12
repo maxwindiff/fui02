@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, capture, keys, pad, reducedMotion, seeded, ticker, toneColor, type Listener, type ListenOpts, type Theme } from "./core";
+import { AxCanvas, alpha, capture, degrees, keys, pad, reducedMotion, seeded, ticker, toneColor, type Listener, type ListenOpts, type Theme } from "./core";
 
 function mix(a: string, b: string, k: number) {
   const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
@@ -111,6 +111,10 @@ export abstract class AxView3D extends AxCanvas {
   }
 
   protected setup3d(): void {}
+
+  state(): [string, string][] {
+    return [["YAW", degrees(this.yaw)], ["ALT", degrees(this.pitch)], ["ZOOM", `${this.zoom.toFixed(2)}×`], ...super.state()];
+  }
 
   protected connected() {
     super.connected();

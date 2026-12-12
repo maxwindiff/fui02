@@ -1,5 +1,5 @@
 import "../ax/fonts";
-import { Zoom, Orbit, defineAll, el, morph, swap, assemble, mountDevPanel, onData, setText, ticker, hub, dropCard, Analyzer, type AxIssues, type AxLinks } from "../ax";
+import { AxCanvas, Zoom, Orbit, defineAll, el, morph, swap, assemble, mountDevPanel, onData, setText, ticker, hub, dropCard, Analyzer, type AxIssues, type AxLinks } from "../ax";
 import "./apps.css";
 
 defineAll();
@@ -169,6 +169,26 @@ onData(() => {
   const n = (s: string) => hub.findings.filter((f) => f.severity === s).length;
   setText(an, `${analyzer?.rules.size ?? 0} RULES${busy ? " · SCANNING" : ""} · ${n("alert")} ALERT · ${n("warn")} WARN · ${n("info")} NOTE`);
   setText(right, hub.inspect ? `OPEN ${hub.inspect.id.toUpperCase()} · ${hub.inspect.evidence.length} REFS` : "");
+});
+
+// the state of the view under the pointer, or of the last one it was over, checked every frame so a drag reads live
+const view = document.getElementById("status-view")!;
+let viewKey = "";
+ticker.add(() => {
+  const f = AxCanvas.focus?.isConnected ? AxCanvas.focus : null;
+  const pairs = f ? f.state() : [];
+  const key = f ? `${f.stateName()}|${pairs.join("|")}` : "";
+  if (key === viewKey) return;
+  viewKey = key;
+  if (!f) return view.replaceChildren();
+  view.replaceChildren(
+    el("b", "status__vname", f.stateName()),
+    ...pairs.map(([k, v]) => {
+      const s = el("span", "", k);
+      s.append(el("b", "", v));
+      return s;
+    }),
+  );
 });
 
 const fps = document.querySelector(".fps .ax-code__v")!;

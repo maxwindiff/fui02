@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, hideCard, showCard, hub, within, type Spot, type Theme } from "../ax";
+import { AxCanvas, alpha, degrees, hideCard, showCard, hub, within, type Spot, type Theme } from "../ax";
 import { run } from "./train";
 import { CAUSE, CAUSE_TONE, EVERY, N, S, getFleet, gpuCard } from "./fleet";
 
@@ -301,6 +301,9 @@ export class TrainTerrain extends AxCanvas {
   private pts = new Float32Array(R * S * 2);
   /** The pinned rack, drawn in the accent across the terrain. */
   sel: number | null = null;
+  /** The heatmap morph and the cell under the pointer at the last draw, for the status bar. */
+  private m = 0;
+  private hov: { r: number; c: number } | null = null;
   private P!: (x: number, y: number, z: number) => [number, number];
 
   protected setup() {
@@ -509,6 +512,21 @@ export class TrainTerrain extends AxCanvas {
     return 1.3 + 0.2 * Math.min(2, v);
   }
 
+  state(): [string, string][] {
+    const out: [string, string][] = [
+      ["VIEW", this.dragged ? "FREE" : this.shown.toUpperCase()],
+      ["YAW", degrees(this.yaw)],
+      ["ALT", degrees(this.pitch)],
+      ["ZOOM", `${this.zoom.toFixed(2)}×`],
+      ["PAN", `${Math.round(this.pan.x)},${Math.round(this.pan.y)}`],
+      ["HEAT", `${Math.round(this.m * 100)}%`],
+      ["STEP", `S${run.cursor}`],
+    ];
+    if (this.sel != null) out.push(["PIN", `R${this.sel}`]);
+    if (this.hov) out.push(["PTR", `R${this.hov.r} · S${this.hov.c * EVERY}`]);
+    return out;
+  }
+
   protected describe() {
     return `Run terrain: racks by steps, height ${terrain.height}`;
   }
@@ -621,7 +639,8 @@ export class TrainTerrain extends AxCanvas {
     const [A0, B0] = P(0, 0, 0), [A1, B1] = P(1, 0, 0), [A2, B2] = P(0, 1, 0), [, B3] = P(0, 0, 1);
     const Ax = A1 - A0, Bx = B1 - B0, Ay = A2 - A0, By = B2 - B0, Bz = B3 - B0;
     const XC = Float32Array.from({ length: C }, (_, c) => xs(c));
-    const hov = this.hover && !this.moving ? this.pick(this.hover.x, this.hover.y) : null;
+    const hov = (this.hov = this.hover && !this.moving ? this.pick(this.hover.x, this.hover.y) : null);
+    this.m = m;
     const cam = `${this.yaw.toFixed(4)}|${this.pitch.toFixed(4)}|${this.w}|${this.h}|${terrain.height}|${terrain.down}|${up}|${this.moving}|${this.zoom}|${this.pan.x}|${this.pan.y}|${m.toFixed(3)}`;
 
     // the floor, the back wall and the left rim change with the camera and the replay column, not every step

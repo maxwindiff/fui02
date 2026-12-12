@@ -540,6 +540,14 @@ export function capture(node: Element, id: number) {
 }
 
 /** Sets text only when it differs, since every write invalidates paint even with the same string. */
+/** An angle in radians as whole degrees from -179 to 180, for the status bar. */
+export function degrees(r: number): string {
+  let d = Math.round((r * 180) / Math.PI) % 360;
+  if (d > 180) d -= 360;
+  if (d <= -180) d += 360;
+  return `${d}°`;
+}
+
 export function setText(node: Element, s: string) {
   if (node.textContent !== s) node.textContent = s;
 }
@@ -812,6 +820,8 @@ export abstract class AxCanvas extends AxElement {
   private zoomed: [Theme, Theme] | null = null;
 
   static all = new Set<AxCanvas>();
+  /** The canvas the status bar reports on: the one under the pointer, or the last one the pointer was over. */
+  static focus: AxCanvas | null = null;
 
   protected init() {
     this.classList.add("ax-canvas");
@@ -831,6 +841,7 @@ export abstract class AxCanvas extends AxElement {
       io.observe(this);
       return () => {
         AxCanvas.all.delete(this);
+        if (AxCanvas.focus === this) AxCanvas.focus = null;
         this.hover = null;
         ro.disconnect();
         io.disconnect();
@@ -839,8 +850,10 @@ export abstract class AxCanvas extends AxElement {
     this.cv.addEventListener("pointermove", (e) => {
       const r = this.cv.getBoundingClientRect();
       this.hover = { x: e.clientX - r.left, y: e.clientY - r.top };
+      AxCanvas.focus = this;
       this.invalidate();
     });
+    this.cv.addEventListener("wheel", () => (AxCanvas.focus = this), { passive: true });
     this.cv.addEventListener("pointerleave", () => {
       this.hover = null;
       this.invalidate();
@@ -931,6 +944,19 @@ export abstract class AxCanvas extends AxElement {
     const said = this.getAttribute("aria-label") ?? this.describe();
     if (said !== this.said) this.cv.setAttribute("aria-label", (this.said = said));
   };
+
+  /** The view's name in the status bar: the title of the enclosing panel, or the element's name. */
+  stateName(): string {
+    return this.closest("ax-panel")?.querySelector(".ax-panel__title")?.textContent?.trim() || this.localName.replace(/^ax-/, "");
+  }
+
+  /**
+   * The view's state for the status bar, as pairs of a short key and a value: its camera, window or scroll, and what
+   * lies under the pointer in the data's own terms. The default gives the pointer's position in CSS pixels.
+   */
+  state(): [string, string][] {
+    return this.hover ? [["PTR", `${Math.round(this.hover.x)},${Math.round(this.hover.y)}`]] : [];
+  }
 
   /**
    * A short summary of what the canvas shows, read by screen readers as the canvas's label. Subclasses describe

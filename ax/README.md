@@ -73,7 +73,11 @@ To link views, register records with the `hub` from `src/ax/hub.ts`. A view call
 
 A finding can carry a diagram. The app gives the finding an `art` key and registers a painter under that key in the `painters` map of its `ax-issues`. A painter has the form `(g, w, h, k, f)`: it draws finding `f` into a cleared context `w` by `h` CSS px, at draw-in progress `k` from 0 to 1. The list calls it at 96 by 22 for the glyph on each row, which plays once on hover, and at 150 by 54 for the diagram of an opened row, which plays when the row opens. A row with a glyph is taller and has no location column, so the glyph writes the location itself, such as the trucks a finding names, beside the marks it belongs to. While the pointer rests on an opened row, its diagram plays again and again with a 1.2 s hold on the final frame between plays, and it stops on the final frame when the pointer leaves. A painter that shows the state of a view, such as the pass under a playhead, asks for a redraw with `redrawArt()`. The Sim app registers one painter per rule.
 
-A custom canvas view extends `AxCanvas` and implements `draw(th)`. The base class sizes the backing store, tracks the pointer in `this.hover` and redraws only after `invalidate()`. `describe()` returns the text a screen reader announces for the canvas. The scale module holds the pieces most plots need:
+A custom canvas view extends `AxCanvas` and implements `draw(th)`. The base class sizes the backing store, tracks the pointer in `this.hover` and redraws only after `invalidate()`. `describe()` returns the text a screen reader announces for the canvas.
+
+The status line's right side reports on the canvas under the pointer, or on the last one the pointer was over, which the base class keeps in `AxCanvas.focus`. It reads the canvas's `stateName()`, by default its panel's title, and `state()`, a list of short keys and values. The default gives the pointer's position in pixels. A view overrides `state()` with its camera, window or scroll and with what lies under the pointer in the data's own terms: the 3D views give yaw, altitude and zoom, the run terrain adds its preset, pan, heatmap morph and the rack and step under the pointer, and the trace gives its window, zoom, scroll and the time and lane under the pointer. The app checks the focused view every frame, so a drag reads live.
+
+The scale module holds the pieces most plots need:
 
 - `linear()` and `log10()` map data to pixels and back.
 - `niceTicks()`, `tickText()`, `stepFor()` and `stepTicks()` pick and format axis ticks.
