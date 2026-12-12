@@ -171,7 +171,7 @@ Marks drawn inside `AxCanvas.blend(draw)` add up where they overlap. On a dark p
 - Sim's joints panel folds every pass of every truck onto one cycle beside the tracking plot, and the scene draws the bucket-tip paths of the last eight passes, each at two thirds of the strength of the one after it.
 - The Binary graph's edges and the listing's branch lines brighten where they converge, and the rings beside Train's update ratio history where they cross.
 
-The leader overlay does the same in SVG, with `mix-blend-mode: screen` on its paths, or multiply on a light palette.
+The leader overlay draws its lines without blending, since a blend mode on a full-screen overlay makes the browser composite the whole page under it on every frame of a leader's animation.
 
 ### Canvas and 3D views
 
@@ -235,7 +235,7 @@ The loop runs only while blink or pulse is on, and stops for reduced motion.
 Views in an app share records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`, through `src/ax/hub.ts`. Hovering or selecting a record lights it in every view showing it. Each view registers an anchor, a function from a record id to a viewport point. `AxLinks` draws SVG leader lines between the points:
 
 1. Between panels, a leader leaves the source panel by the edge facing the target, runs along the gutter, and turns into the target. A target below or above takes the gutter under or over the source first, since layouts split into rows of panels. Within a panel, a leader leaves sideways and bends at 45 degrees.
-2. The stretches of a leader that cross a panel draw at 70% strength through an SVG mask, so lines over plots and small text stay quieter. Gutter stretches draw at full strength.
+2. The stretches of a leader that cross a panel draw at 70% strength through an SVG mask, so lines over plots and small text stay quieter. Gutter stretches draw at full strength. All the lines share one masked group, since a mask on each line costs a pass over the whole screen per line.
 3. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 90 ms, with a short white pulse at its head.
 4. A lock closes on the target by scaling in toward it over 120 ms, then holds still. It keeps inside its panel and the viewport.
 
@@ -318,18 +318,20 @@ The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its rev
 - The tab-entry assembly starts the panels from the middle of the stage outwards, as in an orbit.
 - `set(places)` moves the parts to new places. Run inside `morph()`, it flies the panels there.
 
-The workbench header carries a layout segment for any app that offers layout modes. An app offers them by passing an object with `options`, `mode`, `active`, `persist` and `set()` to `offerLayouts(root, ...)`, and an orbit offers GRID | ORBIT this way. An app whose modes need a different set of views, as Interp's do, builds its stage for the chosen mode and fires `ax-reopen` on the stage from `set()`, and the workbench then opens the app again. Interp offers its grid and a mix built from overlapping parts:
+The workbench header carries a layout segment for any app that offers layout modes. An app offers them by passing an object with `options`, `mode`, `active`, `persist` and `set()` to `offerLayouts(root, ...)`, and an orbit offers GRID | ORBIT this way. An app whose modes need a different set of views builds its stage for the chosen mode and fires `ax-reopen` on the stage from `set()`, and the workbench then opens the app again.
+
+Interp has a single layout built from overlapping parts. It offers two prompts, CODE and then IOI:
 
 - A hero panel at the top left or upper centre switches between attention arcs, attention chords, answer rings and the logit lens.
 - The findings panel and the prompt never move. A dock row of plain panels stands under or around the hero.
 - Two or three floats cascade beside the hero without a frame of their own, each with a tag for the selected head's value in it.
 - A disc sits on a seam of the hero: the selected head's attention as a polar disc, or all 144 heads' scores in one metric as a wheel.
 
-Opening a finding moves the panels through `morph()` to a scene for its kind:
+Opening a finding moves the panels through `morph()` to a scene for its kind. The leader overlay hides while the panels fly, and the finding's ripple plays again once they land:
 
 | Finding | Hero | Floats | Disc |
 |---|---|---|---|
-| none open | arcs, top left | output logits, DLA, pattern | polar |
+| none open | logit lens, top left | output logits, DLA, pattern | polar |
 | induction heads, previous-token heads | chords, upper centre | head scores, pattern | wheel of that score |
 | heads that write the answer or the foil | arcs, top left | DLA, ablation, output logits | wheel of DLA |
 | heads the answer depends on | arcs, top left | ablation, DLA, pattern | wheel of ablation |
@@ -338,7 +340,7 @@ Opening a finding moves the panels through `morph()` to a scene for its kind:
 
 The other panels dock or hide, among them the attention thumbnails and the DLA, ablation and induction grids. A finding about heads also selects its first head.
 
-The views in the mix share the hub's record ids with the grid's views, so a head, token or layer lit in one lights in every other. Like an orbit, the mix needs a stage at least 1150 px wide, and a narrower stage shows the grid.
+The views share the hub's record ids, so a head, token or layer lit in one lights in every other. On a stage of another size the collage scales the places from its 1428 by 833 reference.
 
 `unfold(node)` types the children of `node` in row by row. Each row wipes in from the left in six steps, 28ms after the row above it. Opened findings and dev panel sections use it.
 

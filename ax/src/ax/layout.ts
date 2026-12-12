@@ -32,6 +32,8 @@ export async function morph(scope: ParentNode, change: () => void, front?: HTMLE
   const start = (document as unknown as { startViewTransition?: StartViewTransition }).startViewTransition;
   if (!start || reducedMotion.matches) return change();
   const my = ++seq;
+  // the leader overlay hides while panels fly, since redrawing it over the moving snapshots drops frames
+  document.documentElement.classList.add("ax-morphing");
   const panels = Array.from(scope.querySelectorAll<HTMLElement>("ax-panel")).filter((p) => !p.parentElement?.closest("ax-panel"));
   const before = boxes(panels);
   panels.forEach((p, i) => {
@@ -55,6 +57,7 @@ export async function morph(scope: ParentNode, change: () => void, front?: HTMLE
     await t.finished;
   } catch {}
   if (my !== seq) return;
+  document.documentElement.classList.remove("ax-morphing");
   for (const p of panels) {
     p.style.removeProperty("view-transition-name");
     p.style.removeProperty("view-transition-class");

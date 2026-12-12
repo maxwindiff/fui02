@@ -169,6 +169,13 @@ class Hub extends EventTarget {
     if (f?.focus && !preview) this.dispatchEvent(new CustomEvent("focus", { detail: f.focus }));
   }
 
+  /** Plays the open finding's ripple again from now, for a layout change that moved its evidence. */
+  replay() {
+    if (!this.inspect || this.previewing) return;
+    this.stamp.open = true;
+    this.emit();
+  }
+
   addFinding(f: Finding) {
     const i = this.findings.findIndex((x) => x.id === f.id);
     if (i >= 0) this.findings[i] = f;
