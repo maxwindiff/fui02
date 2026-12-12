@@ -351,7 +351,7 @@ export class TrainTerrain extends AxCanvas {
     this.cv.style.cursor = "grab";
   }
 
-  /** Moves the camera to a preset over 500 ms, from wherever a drag left it, and undoes any zoom. */
+  /** Moves the camera to a preset over 800 ms, from wherever a drag left it, and undoes any zoom. */
   setView(v: View) {
     terrain.view = v;
     this.zoom = 1;
@@ -359,7 +359,7 @@ export class TrainTerrain extends AxCanvas {
     this.from = { yaw: this.yaw, pitch: this.pitch };
     this.shown = v;
     this.dragged = false;
-    this.tween("cam", 500);
+    this.tween("cam", 800);
   }
 
   refresh() {
@@ -860,8 +860,9 @@ export class TrainTerrain extends AxCanvas {
     this.layer("terrain", cam, () => {
       g = this.g;
 
-      // the terrain fades out as it flattens into the heatmap, though its points still serve the pointer
-      g.globalAlpha = 1 - m;
+      // the terrain lowers onto the floor as it flattens into the heatmap, and fades only over the last stretch, though
+      // its points still serve the pointer
+      g.globalAlpha = 1 - Math.max(0, (m - 0.7) / 0.3);
       // the terrain, back row first. Each ridge is filled part way so the ridges behind show through, its cause bands
       // stack inside it, and the high stretches glow.
       const hot = new Map<number, Path2D>();
@@ -1043,23 +1044,26 @@ export class TrainTerrain extends AxCanvas {
           g.fillStyle = alpha(th.accent, 0.15 + 0.17 * q);
           g.fill(p);
         });
-        // names at the strips' ends, with the value at the replay step, or the most blamed rack
-        let last = -Infinity;
-        const name = (x: number, y: number, dx: number, dy: number, s: string, v: string, ink: string, align: CanvasTextAlign) => {
-          let [lx, ly] = P(x, y, 0);
-          // the front strips' names stack when the camera crowds their ends together
-          if (align === "right") ly = last = Math.max(ly, last + 20);
-          if (align === "left" && lx + dx + 90 > this.w) (align = "right"), (dx = -dx - 4);
-          this.label(s, lx + dx, ly + dy, ink, 7, align, 1, true, 600);
-          g.font = this.g.font;
-          const w = g.measureText(s).width;
-          this.label(v, align === "right" ? lx + dx : lx + dx + w + 5, ly + dy + (align === "right" ? 9 : 0), alpha(th.text, 0.6), 6.5, align);
+        // names at the strips' ends, with the value at the replay step, or the most blamed rack, lettered flat on the
+        // floor: the text's x runs along the floor's x and its y toward the camera's side, k box units per pixel
+        const flat = (x: number, y: number, txt: string, ink: string, px: number, align: CanvasTextAlign, weight = 600) => {
+          const [lx, ly] = P(x, y, 0), k = 0.0034;
+          g.save();
+          g.transform((Ax / BX) * k, (Bx / BX) * k, -Ay * k, -By * k, lx, ly);
+          this.font(px, true, weight);
+          g.textAlign = align;
+          g.textBaseline = "middle";
+          g.fillStyle = ink;
+          g.fillText(txt, 0, 0);
+          g.restore();
         };
-        if (fa > 0.3) {
-          name(MX, (CAUSE_Y[0] + CAUSE_Y[1]) / 2, -8, 0, "CAUSE", CAUSE[F.cause[up]], tones[F.cause[up]], "right");
-          name(MX, (EVENT_Y[0] + EVENT_Y[1]) / 2, -8, 0, "EVENTS", `${d.events.filter((e) => e.step <= run.cursor).length}`, th.s3, "right");
-          name((bx0 + bx1) / 2, 1 - MY, 0, -10, "BLAME", `${share(bm)} · R${top}`, th.accent, "left");
-        }
+        const cm = (CAUSE_Y[0] + CAUSE_Y[1]) / 2, em = (EVENT_Y[0] + EVENT_Y[1]) / 2, gx = MX - 0.008;
+        flat(gx, cm + 0.013, "CAUSE", tones[F.cause[up]], 8, "right");
+        flat(gx, cm - 0.015, CAUSE[F.cause[up]], alpha(th.text, 0.6), 6.5, "right", 500);
+        flat(gx, em + 0.013, "EVENTS", th.s3, 8, "right");
+        flat(gx, em - 0.015, `${d.events.filter((e) => e.step <= run.cursor).length}`, alpha(th.text, 0.6), 6.5, "right", 500);
+        flat(bx0, MY - 0.025, "BLAME", th.accent, 8, "left");
+        flat(bx0, MY - 0.06, `${share(bm)} · R${top}`, alpha(th.text, 0.6), 6.5, "left", 500);
         g.globalAlpha = 1;
       }
 
