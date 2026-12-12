@@ -1611,11 +1611,11 @@ export class SimFold extends AxCanvas {
     const fr = F(), cur = this.folds.find((fo) => fo.ep === sim.ep && fo.k === fr.pass) ?? null;
     // when the pass changes, the cursor sweeps back to the start over the pass it drew, and the bright curve behind
     // it gives way to the same pass in the history ink underneath, the erasing edge trailing the cursor by taking
-    // 1.2 times as long
+    // 1.5 times as long
     if (this.last && cur !== this.last) {
       this.sweep = this.last;
       this.tween("sweep", 240);
-      this.tween("erase", 288);
+      this.tween("erase", 360);
     }
     this.last = cur;
     const k = this.eased("sweep"), ke = this.eased("erase");
