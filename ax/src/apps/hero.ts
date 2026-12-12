@@ -23,13 +23,10 @@ export const terrain = { height: "slow" as Height, down: "off" as Down, view: "f
 const CAMS: Record<View, { yaw: number; pitch: number }> = {
   front: { yaw: 0, pitch: 0 },
   iso: { yaw: -0.72, pitch: 0.28 },
-  top: { yaw: 0, pitch: 1.55 },
+  top: { yaw: 0, pitch: Math.PI / 2 },
 };
-/**
- * The camera's altitude above which the terrain flattens into a heatmap, and below which it rises again. The gap
- * between them keeps a drag near the threshold from flipping the view back and forth.
- */
-const HEAT_ON = (80 * Math.PI) / 180, HEAT_OFF = (70 * Math.PI) / 180;
+/** The camera's altitude at which the terrain starts to flatten into a heatmap; it is flat looking straight down. */
+const HEAT_FROM = (70 * Math.PI) / 180;
 /** The wheel zoom's range, as a multiple of a fit of the whole box. */
 const ZMIN = 0.6, ZMAX = 4;
 
@@ -285,9 +282,6 @@ export class TrainTerrain extends AxCanvas {
   private pitch = CAMS.front.pitch;
   private from = { ...CAMS.front };
   private shown: View = "front";
-  /** Whether the terrain shows as a heatmap, and the morph's value when the last switch started. */
-  private heat = false;
-  private heatFrom = 0;
   private dragged = false;
   /** True while a drag turns the camera; the terrain then leaves out every other quiet ridge, its glow and its lifted contours. */
   private moving = false;
@@ -324,7 +318,7 @@ export class TrainTerrain extends AxCanvas {
         this.dragged = true;
         this.moving = true;
         this.yaw = Math.max(-1.2, Math.min(1.2, d.yaw + (e.clientX - d.x) * 0.006));
-        this.pitch = Math.max(0, Math.min(1.55, d.pitch + (e.clientY - d.y) * 0.005));
+        this.pitch = Math.max(0, Math.min(Math.PI / 2, d.pitch + (e.clientY - d.y) * 0.005));
         this.invalidate();
         return;
       }
@@ -562,14 +556,9 @@ export class TrainTerrain extends AxCanvas {
       this.yaw = this.from.yaw + (to.yaw - this.from.yaw) * k;
       this.pitch = this.from.pitch + (to.pitch - this.from.pitch) * k;
     }
-    // m runs from 0 for the terrain to 1 for the heatmap, which lays every height flat on the floor
-    const mNow = this.heatFrom + ((this.heat ? 1 : 0) - this.heatFrom) * this.eased("heat");
-    if (this.heat ? this.pitch < HEAT_OFF : this.pitch > HEAT_ON) {
-      this.heat = !this.heat;
-      this.heatFrom = mNow;
-      this.tween("heat", 450);
-    }
-    const m = this.heatFrom + ((this.heat ? 1 : 0) - this.heatFrom) * this.eased("heat");
+    // m runs from 0 for the terrain to 1 for the heatmap, which lays every height flat on the floor, easing in as
+    // the camera rises from HEAT_FROM to straight down
+    const mk = Math.max(0, Math.min(1, (this.pitch - HEAT_FROM) / (Math.PI / 2 - HEAT_FROM))), m = mk * mk * (3 - 2 * mk);
     // the box is 1.8 across, 1 deep and 0.5 high per terrain unit; the back wall rises to 2 units
     const BX = 1.8, BY = 1, BZ = 0.5 * (1 - m), TOP = 2;
     const cy0 = Math.cos(this.yaw), sy0 = Math.sin(this.yaw), sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
