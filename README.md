@@ -11,6 +11,8 @@ This repository holds two FUI toolkits, the data generators behind AX's workbenc
 
 The reference images and clips under `references/` stay out of git because of their size.
 
+The toolkits are experiments, not libraries. Their components, element names, CSS variables and data formats can change or break in any commit, with no versioning or migration path. Use them as inspiration, or copy the code into your own project and modify it there, instead of importing them as a dependency.
+
 ## Building
 
 Each toolkit is its own Vite project, so `npm run dev` inside `vx/` or `ax/` works on its own. The root build installs and builds both, then places them under one output directory:
