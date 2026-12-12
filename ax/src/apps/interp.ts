@@ -1,4 +1,5 @@
-import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Orbit, type Slot } from "../ax";
+import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Collage, offerLayouts, type Place } from "../ax";
+import { HeadBars, RankChart, HeadWheel, LayerRings, AttnArcs, HeadPolar, ChordBloom } from "./interp-views";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];
@@ -13,8 +14,8 @@ interface InterpData { model: string; layers: number; heads: number; d_model: nu
  * arcs. `layer` is the logit-lens cursor, and `mode` picks what the lens grid shows.
  */
 export const ip = { d: null as InterpData | null, p: 0, head: [9, 6] as [number, number], query: -1, pin: -1, layer: 11, mode: "lens" as "lens" | "mlp" };
-const P = () => ip.d!.prompts[ip.p];
-const show = (s: string) => s.replace(/\n/g, "↵").replace(/ /g, "·");
+export const P = () => ip.d!.prompts[ip.p];
+export const show = (s: string) => s.replace(/\n/g, "↵").replace(/ /g, "·");
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 /** A token for the hover card, where a token of spaces alone shows them as open boxes. */
 const cardTok = (s: string) => (s.trim() ? show(s) : show(s).replace(/·/g, "␣"));
@@ -30,7 +31,7 @@ function tokNode(tag: "span" | "b", cls: string, s: string) {
  * Draws a token on a canvas with the font already set, dimming the dots standing in for spaces. `align` right
  * ends the token at `x`.
  */
-function drawTok(g: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, dim: string, align: "left" | "right" = "left") {
+export function drawTok(g: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, dim: string, align: "left" | "right" = "left") {
   const t = show(s);
   let cx = align === "right" ? x - g.measureText(t).width : x;
   g.textAlign = "left";
@@ -43,8 +44,8 @@ function drawTok(g: CanvasRenderingContext2D, s: string, x: number, y: number, c
   }
 }
 
-function changed() {
-  for (const n of document.querySelectorAll("ip-lens, ip-thumbs, ip-pattern, ip-grid, ip-scatter")) (n as AxCanvas).invalidate();
+export function changed() {
+  for (const n of document.querySelectorAll(TAGS.map(([t]) => t).join(", "))) (n as AxCanvas).invalidate();
 }
 
 /* motion ------------------------------------------------------------------------------------------------------- */
@@ -86,7 +87,7 @@ function redrawFor(c: AxCanvas, ms: number) {
 }
 
 /** Four corner brackets around the box centred on (`x`, `y`), `w` by `h`, with arms of length `k`. */
-function brackets(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number) {
+export function brackets(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number) {
   g.beginPath();
   for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
     const cx = x + (sx * w) / 2, cy = y + (sy * h) / 2;
@@ -1197,63 +1198,197 @@ export async function loadInterp() {
   ip.layer = ip.d!.layers - 1;
 }
 
+const TAGS: [string, CustomElementConstructor][] = [
+  ["ip-lens", LensGrid], ["ip-thumbs", HeadThumbs], ["ip-pattern", PatternView], ["ip-grid", HeadGrid], ["ip-scatter", HeadScatter],
+  ["ip-bars", HeadBars], ["ip-rank", RankChart], ["ip-wheel", HeadWheel], ["ip-rings", LayerRings], ["ip-arcs", AttnArcs], ["ip-polar", HeadPolar], ["ip-bloom", ChordBloom],
+];
+
 export function defineInterp() {
-  for (const [n, c] of [["ip-lens", LensGrid], ["ip-thumbs", HeadThumbs], ["ip-pattern", PatternView], ["ip-grid", HeadGrid], ["ip-scatter", HeadScatter]] as [string, CustomElementConstructor][])
-    if (!customElements.get(n)) customElements.define(n, c);
+  for (const [n, c] of TAGS) if (!customElements.get(n)) customElements.define(n, c);
 }
 
-/** Interp in orbit: the prompt across the top, the lens on the left, the thumbnails beside it, the pattern in the middle, findings on the right and the score grids along the bottom. */
-const ORBIT: Record<string, Slot> = {
-  I1: [0.345, 0, 0.655, 0.19],
-  I2: [0, 0, 0.32, 0.64],
-  I3: [0.345, 0.235, 0.18, 0.33],
-  I5: [0.545, 0.235, 0.25, 0.43, "bare"],
-  I4: [0.815, 0.235, 0.185, 0.43],
-  I6: [0, 0.72, 0.2, 0.28],
-  I7: [0.4, 0.72, 0.2, 0.28],
-  I8: [0.8, 0.72, 0.2, 0.28],
+/* layouts ------------------------------------------------------------------------------------------------------ */
+
+const prompt = (side = "") => `
+  <ax-panel code="I1" title="Prompt" sub="Tokens" class="ip-prompt" data-at="I1">
+    <ax-segment slot="head" id="ip-prompt"></ax-segment>
+    ${side ? `<div class="ip-prompt__row"><div class="ip-toks" id="ip-toks"></div>${side}</div>` : `<div class="ip-toks" id="ip-toks"></div>`}
+  </ax-panel>`;
+const panel = (code: string, title: string, sub: string, at: string, body: string, attrs = "") =>
+  `<ax-panel code="${code}" title="${title}" sub="${sub}" data-at="${at}" ${attrs}>${body}</ax-panel>`;
+const lensPanel = (at = "I2") => panel("I2", "Logit", "Lens", at, `<ax-segment slot="head" id="ip-mode" options="lens=LENS,mlp=MLP"></ax-segment><ip-lens class="fill"></ip-lens>`);
+const patternPanel = (at = "I5", attrs = "") => panel("I5", "Pattern", "Selected head", at, `<ip-pattern class="fill"></ip-pattern>`, attrs);
+const disc = (at: string, body: string) => `<div class="ip-disc" data-at="${at}" data-bite>${body}</div>`;
+const flow = (at: string) => `<b class="ip-flow" data-at="${at}" data-bite></b>`;
+
+const GRID = `
+  <ax-split id="ip-left" dir="col" sizes="11,52,37">
+    ${prompt()}
+    <ax-split id="ip-mid2" dir="row" sizes="44,28,28">
+      <ax-panel code="I2" title="Logit" sub="Lens" foldable>
+        <ax-segment slot="head" id="ip-mode" options="lens=LENS,mlp=MLP"></ax-segment>
+        <ip-lens class="fill"></ip-lens>
+      </ax-panel>
+      <ax-panel code="I3" title="Attention" sub="All heads" foldable stacked>
+        <ip-thumbs class="fill"></ip-thumbs>
+      </ax-panel>
+      <ax-panel code="I4" id="ip-side"></ax-panel>
+    </ax-split>
+    <ax-split id="ip-bot" dir="row" sizes="40,20,20,20">
+      <ax-panel code="I5" title="Pattern" sub="Selected head">
+        <ip-pattern class="fill"></ip-pattern>
+      </ax-panel>
+      <ax-panel code="I6" title="Direct" sub="Attribution" foldable>
+        <ip-grid metric="dla" class="fill"></ip-grid>
+      </ax-panel>
+      <ax-panel code="I7" title="Ablation" sub="Sweep" foldable>
+        <ip-grid metric="ablate" class="fill"></ip-grid>
+      </ax-panel>
+      <ax-panel code="I8" title="Induction" sub="Score" foldable>
+        <ip-grid metric="induction" class="fill"></ip-grid>
+      </ax-panel>
+    </ax-split>
+  </ax-split>`;
+
+/**
+ * The collage layouts, each a set of parts and their places on a 1428 by 833 px stage. Discs straddle the seams
+ * between panels and notch them, and panels that are computed from a neighbour overlap its corner.
+ */
+const COLLAGES: Record<string, { label: string; html: string; places: Record<string, Place> }> = {
+  wheel: {
+    label: "WHEEL",
+    html: prompt() + patternPanel() +
+      panel("I6", "Direct", "Attribution", "I6", `<div class="ip-row"><ip-grid metric="dla" class="fill"></ip-grid><ip-bars metric="dla" class="ip-row__side"></ip-bars></div>`) +
+      panel("I9", "Answer", "By layer", "I9", `<div class="ip-row"><ip-rank class="fill"></ip-rank><ip-bars metric="next" class="ip-row__side"></ip-bars></div>`) +
+      disc("wheel", `<ip-wheel class="fill"></ip-wheel>`),
+    places: { I1: [0, 0, 1428, 92], I5: [0, 100, 560, 476], I6: [568, 100, 860, 476], I9: [0, 584, 1428, 249], wheel: [564, 338, 172] },
+  },
+  rings: {
+    label: "RINGS",
+    html: prompt(`<ip-bars metric="next" class="ip-next"></ip-bars>`) + lensPanel() +
+      panel("I9", "Residual", "Answer rank", "I9", `<ip-rank bars="resid" stack class="fill"></ip-rank>`) +
+      disc("rings", `<ip-rings class="fill"></ip-rings>`),
+    places: { I1: [0, 0, 1428, 150], I2: [0, 158, 640, 675], I9: [788, 158, 640, 675], rings: [714, 150, 142] },
+  },
+  arcs: {
+    label: "ARCS",
+    html: prompt() + panel("I3", "Attention", "Arcs", "I3", `<ip-arcs class="fill"></ip-arcs>`) +
+      panel("I6", "Head", "Scores", "I6", `<div class="ip-row"><ip-grid metric="dla" class="fill"></ip-grid><ip-grid metric="ablate" class="fill"></ip-grid><ip-grid metric="induction" class="fill"></ip-grid></div>`) +
+      patternPanel("I5", "data-bite"),
+    places: { I1: [0, 0, 1428, 92], I3: [0, 100, 800, 470], I6: [0, 578, 790, 255], I5: [742, 140, 686, 693] },
+  },
+  chain: {
+    label: "CHAIN",
+    html: prompt() + panel("I3", "Attention", "All heads", "I3", `<ip-thumbs class="fill"></ip-thumbs>`) +
+      panel("I7", "Ablation", "Top heads", "I7", `<ip-bars metric="ablate" class="fill"></ip-bars>`) +
+      `<ax-panel code="I4" id="ip-side" data-at="I4"></ax-panel>` +
+      panel("I8", "Head", "Scores", "I8", `<ip-scatter class="fill"></ip-scatter>`) +
+      patternPanel("I5", "data-bite") +
+      panel("I6", "Direct", "Attribution", "I6", `<ip-bars metric="dla" class="fill"></ip-bars>`, "data-bite") +
+      panel("I10", "Output", "Logits", "I10", `<ip-bars metric="next" class="fill"></ip-bars>`, "data-bite") +
+      flow("f1") + flow("f2") + flow("f3") + flow("f4"),
+    places: {
+      I1: [0, 0, 1428, 92], I3: [0, 100, 360, 300], I7: [0, 590, 950, 243], I4: [960, 100, 468, 250], I8: [990, 668, 438, 165],
+      I5: [300, 190, 390, 320], I6: [620, 290, 330, 290], I10: [910, 370, 518, 290],
+      f1: [300, 170, 96, 16], f2: [620, 270, 96, 16], f3: [910, 350, 96, 16], f4: [900, 666, 78, 16],
+    },
+  },
+  junction: {
+    label: "JUNCTION",
+    html: prompt() + lensPanel() +
+      panel("I6", "Direct", "Attribution", "I6", `<ip-grid metric="dla" class="fill"></ip-grid>`) +
+      panel("I7", "Ablation", "Sweep", "I7", `<ip-grid metric="ablate" class="fill"></ip-grid>`) +
+      panel("I9", "Answer", "By layer", "I9", `<ip-rank class="fill"></ip-rank>`) +
+      disc("polar", `<ip-polar class="fill"></ip-polar>`),
+    places: { I1: [0, 0, 1428, 92], I2: [0, 100, 846, 560], I6: [845, 100, 583, 280], I7: [845, 379, 583, 281], I9: [0, 668, 1428, 165], polar: [846, 380, 96] },
+  },
+  bloom: {
+    label: "BLOOM",
+    html: prompt() + panel("I9", "Answer", "By layer", "I9", `<ip-rank class="fill"></ip-rank>`) +
+      panel("I8", "Induction", "Top heads", "I8", `<ip-bars metric="induction" class="fill"></ip-bars>`) +
+      panel("I10", "Prev token", "Top heads", "I10", `<ip-bars metric="prev" class="fill"></ip-bars>`) +
+      panel("I6", "Direct", "Attribution", "I6", `<ip-bars metric="dla" class="fill"></ip-bars>`) +
+      panel("I7", "Ablation", "Sweep", "I7", `<ip-bars metric="ablate" class="fill"></ip-bars>`) +
+      disc("bloom", `<ip-bloom class="fill"></ip-bloom>`),
+    places: { I1: [0, 0, 580, 250], I9: [848, 0, 580, 250], I8: [0, 262, 350, 330], I10: [1078, 262, 350, 330], I6: [0, 604, 580, 229], I7: [848, 604, 580, 229], bloom: [714, 422, 300] },
+  },
 };
+
+const LAYOUT_KEY = "ax.interp.layout";
+/** The narrowest stage that shows a collage. A narrower one shows the grid. */
+const COLLAGE_MIN = 1150;
+
+function readLayout() {
+  try {
+    return localStorage.getItem(LAYOUT_KEY) ?? "grid";
+  } catch {
+    return "grid";
+  }
+}
 
 export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = ip.d!;
-  stage.innerHTML = `
-    <ax-split id="ip-left" dir="col" sizes="11,52,37">
-      <ax-panel code="I1" title="Prompt" sub="Tokens" class="ip-prompt">
-        <ax-segment slot="head" id="ip-prompt"></ax-segment>
-        <div class="ip-toks" id="ip-toks"></div>
-      </ax-panel>
-      <ax-split id="ip-mid2" dir="row" sizes="44,28,28">
-        <ax-panel code="I2" title="Logit" sub="Lens" foldable>
-        <ax-segment slot="head" id="ip-mode" options="lens=LENS,mlp=MLP"></ax-segment>
-          <ip-lens class="fill"></ip-lens>
-        </ax-panel>
-        <ax-panel code="I3" title="Attention" sub="All heads" foldable stacked>
-          <ip-thumbs class="fill"></ip-thumbs>
-        </ax-panel>
-        <ax-panel code="I4" id="ip-side"></ax-panel>
-      </ax-split>
-      <ax-split id="ip-bot" dir="row" sizes="40,20,20,20">
-        <ax-panel code="I5" title="Pattern" sub="Selected head">
-          <ip-pattern class="fill"></ip-pattern>
-        </ax-panel>
-        <ax-panel code="I6" title="Direct" sub="Attribution" foldable>
-          <ip-grid metric="dla" class="fill"></ip-grid>
-        </ax-panel>
-        <ax-panel code="I7" title="Ablation" sub="Sweep" foldable>
-          <ip-grid metric="ablate" class="fill"></ip-grid>
-        </ax-panel>
-        <ax-panel code="I8" title="Induction" sub="Score" foldable>
-          <ip-grid metric="induction" class="fill"></ip-grid>
-        </ax-panel>
-      </ax-split>
-    </ax-split>`;
-  const scatter = document.createElement("ip-scatter");
-  scatter.className = "fill";
-  panelTabs(stage.querySelector<HTMLElement>("#ip-side")!, [
-    { key: "findings", label: "Findings", node: document.createElement("ax-issues"), count: true },
-    { key: "scores", label: "Head scores", node: scatter },
-  ]);
-  new Orbit(stage.querySelector<HTMLElement>("#ip-left")!, "interp", ORBIT);
+  const saved = readLayout();
+  const want = COLLAGES[saved] ? saved : "grid";
+  const wide = stage.clientWidth >= COLLAGE_MIN;
+  const v = wide ? want : "grid";
+  const col = COLLAGES[v];
+  stage.innerHTML = `<div id="ip-root" data-v="${v}">${col ? col.html : GRID}</div>`;
+  const root = stage.querySelector<HTMLElement>("#ip-root")!;
+  if (col) new Collage(root, col.places);
+  offerLayouts(root, {
+    options: `grid=GRID,${Object.entries(COLLAGES).map(([k, c]) => `${k}=${c.label}`).join(",")}`,
+    mode: want,
+    active: v === want,
+    persist: false,
+    set(m: string) {
+      try {
+        localStorage.setItem(LAYOUT_KEY, m);
+      } catch {}
+      stage.dispatchEvent(new Event("ax-reopen", { bubbles: true }));
+    },
+  });
+  // a stage that grows wide enough for the chosen collage, or shrinks below it, opens again in the other layout
+  const ro = new ResizeObserver(() => {
+    if (want !== "grid" && root.isConnected && stage.clientWidth >= COLLAGE_MIN !== wide) stage.dispatchEvent(new Event("ax-reopen", { bubbles: true }));
+  });
+  ro.observe(stage);
+
+  const side = stage.querySelector<HTMLElement>("#ip-side");
+  if (side) {
+    const scatter = document.createElement("ip-scatter");
+    scatter.className = "fill";
+    panelTabs(side, [
+      { key: "findings", label: "Findings", node: document.createElement("ax-issues"), count: true },
+      { key: "scores", label: "Head scores", node: scatter },
+    ]);
+  }
+
+  // the flows of the chain name what each stage passes to the next for the selected head
+  const flows = () => {
+    const f = (at: string) => root.querySelector<HTMLElement>(`.ip-flow[data-at="${at}"]`);
+    if (!f("f1")) return;
+    const p = P(), [l, h] = ip.head;
+    const A = p.attn[l][h][p.tokens.length - 1];
+    let k = 0;
+    for (let t = 1; t < A.length; t++) if (A[t] > A[k]) k = t;
+    const sgn = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(2)}`;
+    f("f1")!.textContent = `A ${A[k].toFixed(2)} ${show(p.tokens[k]).replace(/^·/, "")}`;
+    f("f2")!.textContent = `DLA ${sgn(p.dla[l][h])}`;
+    f("f3")!.textContent = `Δ ${p.logit_diff.toFixed(2)}`;
+    f("f4")!.textContent = `ABL ${sgn(p.ablate[l][h])}`;
+  };
+  hub.addEventListener("change", flows, { signal: hub.signal });
+
+  // discs are not panels, so they reveal after the panels around them
+  stage.addEventListener("assemble", (e) => {
+    const at = (e as CustomEvent<{ at: (n: Element) => number }>).detail.at;
+    for (const c of root.querySelectorAll<AxCanvas>(".ip-disc > .ax-canvas")) {
+      c.arriveAt = at(c) + 160;
+      c.invalidate();
+    }
+  }, { signal: hub.signal });
+
   ctx.innerHTML = "";
   for (const [k, v] of [["MODEL", "GPT-2 small"], ["PARAMS", `${fmt(d.params / 1e6, 1)}M`], ["SHAPE", `${d.layers}L · ${d.heads}H · d${d.d_model}`], ["VOCAB", fmt(d.vocab)]]) {
     const w = el("span");
@@ -1265,14 +1400,14 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   seg.setAttribute("options", d.prompts.map((p) => `${p.id}=${p.id.toUpperCase()}`).join(","));
   seg.setAttribute("value", d.prompts[ip.p].id);
   const toks = stage.querySelector<HTMLElement>("#ip-toks")!;
-  const lens = stage.querySelector<LensGrid>("ip-lens")!;
-  const pattern = stage.querySelector<PatternView>("ip-pattern")!;
-  const mode = stage.querySelector("#ip-mode") as HTMLElement & { value: string };
-  mode.setAttribute("value", ip.mode);
-  mode.addEventListener("change", () => {
+  const lens = stage.querySelector<LensGrid>("ip-lens");
+  const pattern = stage.querySelector<PatternView>("ip-pattern");
+  const mode = stage.querySelector("#ip-mode") as (HTMLElement & { value: string }) | null;
+  mode?.setAttribute("value", ip.mode);
+  mode?.addEventListener("change", () => {
     ip.mode = mode.value === "mlp" ? "mlp" : "lens";
     tokCardOff(true);
-    lens.grow();
+    lens?.grow();
   });
 
   const paintToks = () => {
@@ -1331,22 +1466,27 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     tokCardOff(true);
     paintToks();
     changed();
+    flows();
     run();
     startSeq(toks);
   });
-  lens.addEventListener("layer", () => {
+  lens?.addEventListener("layer", () => {
     const f = tip.follow;
     if (f && tip.on) tokCard(f.t, ip.layer, f.x, f.y, true);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && ip.pin >= 0) pattern.pin(-1);
+    if (e.key !== "Escape" || ip.pin < 0) return;
+    if (pattern) pattern.pin(-1);
+    else (ip.pin = -1), changed();
   }, { signal: hub.signal });
   // the prompt sequence is I1's and I2's part of the tab-entry assembly
   toks.dataset.arrive = "";
   stage.addEventListener("assemble", (e) => startSeq(toks, (e as CustomEvent<{ at: (n: Element) => number }>).detail.at(toks)), { signal: hub.signal });
   paintToks();
+  flows();
   run();
   return () => {
+    ro.disconnect();
     endSeq();
     tokCardOff(true);
     tip.lead?.remove();

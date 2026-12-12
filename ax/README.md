@@ -306,7 +306,28 @@ The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its rev
 - The tab-entry assembly starts the panels one after another from the middle of the stage outwards, 40 ms apart.
 - Zoom still works, and the zoomed panel keeps its orbit frame.
 
-`set(mode)` switches between `grid` and `orbit` through `morph()`, so the panels fly between their boxes, and the choice persists per app. The stage shows the grid while it is narrower than `Orbit.MIN` (1150 px), whatever the choice, and switches back when it widens. The stage fires `orbit` with `detail` true or false whenever the layout it shows changes, and `Orbit.in(scope)` finds the orbit on a stage. The workbench puts a GRID | ORBIT segment in its header for apps that have one, Interp and RE. In RE's orbit the graph's callees and notes leave its blocks and float in two callout columns beside it. Each callout runs a spine of its own into every block it names, and a column pinned over a graph wider than the view stands on a backdrop. In Interp's orbit the pattern view answers for its head at the head's name, so the faint leaders of a head selection end there.
+`set(mode)` switches between `grid` and `orbit` through `morph()`, so the panels fly between their boxes, and the choice persists per app. The stage shows the grid while it is narrower than `Orbit.MIN` (1150 px), whatever the choice, and switches back when it widens. The stage fires `orbit` with `detail` true or false whenever the layout it shows changes. RE has an orbit. In RE's orbit the graph's callees and notes leave its blocks and float in two callout columns beside it. Each callout runs a spine of its own into every block it names, and a column pinned over a graph wider than the view stands on a backdrop.
+
+`Collage` lays out parts that overlap and cut into each other. An app builds one with `new Collage(root, places)`, where `places` maps each child's `data-at` name to a box `[x, y, w, h]` or a disc `[cx, cy, r]` in px of a 1428 by 833 stage. On every resize the collage scales the places to the root:
+
+- Boxes stretch with each axis. Discs scale with the smaller axis, so they stay round.
+- A part listed later sits above the parts listed before it.
+- A part marked `data-bite` cuts a notch out of each panel below it that it overlaps, 6 px wider than the part, through a `clip-path`. The lower panel's frame and contents then stop short of the part, and the void shows around it.
+- Zoom still works, and a zoomed or docked panel drops its notch.
+- The tab-entry assembly starts the panels from the middle of the stage outwards, as in an orbit.
+
+The workbench header carries a layout segment for any app that offers layout modes. An app offers them by passing an object with `options`, `mode`, `active`, `persist` and `set()` to `offerLayouts(root, ...)`, and an orbit offers GRID | ORBIT this way. An app whose modes need a different set of views, as Interp's do, builds its stage for the chosen mode and fires `ax-reopen` on the stage from `set()`, and the workbench then opens the app again. Interp offers its grid and six collages, each built around overlaps:
+
+| Mode | Parts |
+|---|---|
+| WHEEL | All 144 heads' induction scores as a wheel of bars, on the seam between the selected head's pattern and the DLA grid with its ranked heads. The answer's rank and lens probability by layer run along the bottom. |
+| RINGS | A ring per layer for the answer's lens probability and rank, hanging from the prompt band over the corners of the logit lens and the residual norms. |
+| ARCS | The last token's attention as arcs, the mean of all heads in grey and the selected head in blue. The pattern panel overlaps the arcs and the head score grids, since it shows one of those heads. |
+| CHAIN | A cascade of overlapping stages from all heads' attention to the selected head's pattern, the ranked DLA and the output logits, with tags at each overlap for what the selected head passes on. The ablation bars, findings and head scatter sit around it. |
+| JUNCTION | The selected head's attention as a polar disc at the corner shared by the logit lens, the DLA grid and the ablation grid. |
+| BLOOM | Every token on a rim with chords for the mean attention between them, biting the inner corners of the prompt, the answer by layer, the DLA ranking and the ablation ranking. |
+
+The views in the collages share the hub's record ids with the grid's views, so a head, token or layer lit in one lights in every other. Like an orbit, a collage needs a stage at least 1150 px wide, and a narrower stage shows the grid.
 
 `unfold(node)` types the children of `node` in row by row. Each row wipes in from the left in six steps, 28ms after the row above it. Opened findings and dev panel sections use it.
 

@@ -187,7 +187,32 @@ export class Zoom {
 /** A panel's place in an orbit: left, top, width and height as fractions of the stage, and the frame it takes there. */
 export type Slot = [x: number, y: number, w: number, h: number, frame?: "rail" | "bare"];
 
-const orbits = new WeakMap<Element, Orbit>();
+/**
+ * The layout modes a stage offers, for the layout segment in the top bar. `options` lists them as the segment's
+ * options, `mode` is the chosen one and `active` says whether the stage shows it, since a stage too narrow for a
+ * mode shows its grid. `persist` keeps faint leaders between linked views while the mode shows.
+ */
+export interface Layouts {
+  readonly options: string;
+  readonly mode: string;
+  readonly active: boolean;
+  readonly persist: boolean;
+  set(mode: string, also?: () => void): void;
+}
+
+const offered = new WeakMap<Element, Layouts>();
+
+/** Registers the layout modes that `root` offers. */
+export function offerLayouts(root: Element, l: Layouts) {
+  root.classList.add("ax-layouts");
+  offered.set(root, l);
+}
+
+/** The layout modes offered by `scope` or by an element inside it. */
+export function layoutsIn(scope: Element): Layouts | null {
+  const s = scope.matches(".ax-layouts") ? scope : scope.querySelector(".ax-layouts");
+  return s ? offered.get(s) ?? null : null;
+}
 const SNAP = 1 / 400;
 /** `v` kept between 0 and `hi` and snapped to SNAP. */
 const fit = (v: number, hi: number) => +(Math.round(Math.min(Math.max(v, 0), hi) / SNAP) * SNAP).toFixed(4);
@@ -201,8 +226,9 @@ const fit = (v: number, hi: number) => +(Math.round(Math.min(Math.max(v, 0), hi)
  * arrow keys move the panel, by a fifth as much with Shift, and Home puts it back in its slot. A double click on the
  * empty stage puts every panel back. The mode and the moved places persist under `key`.
  */
-export class Orbit {
+export class Orbit implements Layouts {
   static MIN = 1150;
+  readonly options = "grid=GRID,orbit=ORBIT";
   private want: boolean;
   private on = false;
   private moved: Record<string, [number, number]> = {};
@@ -212,14 +238,8 @@ export class Orbit {
     if (this.fits() !== this.on) this.apply();
   });
 
-  /** The orbit on `stage` or on a stage inside it. */
-  static in(scope: Element) {
-    const s = scope.matches(".ax-orbit") ? scope : scope.querySelector(".ax-orbit");
-    return s ? orbits.get(s) ?? null : null;
-  }
-
   constructor(readonly stage: HTMLElement, readonly key: string, slots: Record<string, Slot>) {
-    orbits.set(stage, this);
+    offerLayouts(stage, this);
     stage.classList.add("ax-orbit");
     for (const p of stage.querySelectorAll<HTMLElement>("ax-panel")) {
       const code = p.getAttribute("code") ?? "";
@@ -248,8 +268,12 @@ export class Orbit {
     return this.on;
   }
 
+  get persist() {
+    return this.on;
+  }
+
   /** Switches to `mode` through `morph()`. `also` runs inside the same change, such as a zoom being put back. */
-  set(mode: "grid" | "orbit", also?: () => void) {
+  set(mode: string, also?: () => void) {
     if ((mode === "orbit") === this.want) return;
     this.want = mode === "orbit";
     this.write(`ax.orbit.${this.key}`, mode);
@@ -385,6 +409,77 @@ export class Orbit {
   }
 }
 
+/**
+ * A part's place in a collage, in px of the collage's reference size: left, top, width and height for a box, or the
+ * centre and radius for a disc.
+ */
+export type Place = [x: number, y: number, w: number, h: number] | [cx: number, cy: number, r: number];
+
+/**
+ * A layout of parts that overlap and cut into each other. Each child of `root` with a `data-at` name takes the place
+ * that `places` gives under that name, and children without a place hide. On every resize the collage scales the
+ * places from the `ref` size to the root's size. Boxes stretch with each axis, and discs scale with the smaller axis
+ * so they stay round. A part listed later sits above the parts listed before it. A part marked `data-bite` cuts a
+ * notch out of every panel below it that it overlaps, `gap` px wider than itself, so the lower panel's frame and
+ * contents stop short of the part and the void shows around it.
+ */
+export class Collage {
+  private ro = new ResizeObserver(() => this.place());
+
+  constructor(readonly root: HTMLElement, readonly places: Record<string, Place>, readonly ref: [number, number] = [1428, 833], readonly gap = 6) {
+    root.classList.add("ax-collage");
+    this.place();
+    this.ro.observe(root);
+  }
+
+  place() {
+    if (!this.root.isConnected) return this.ro.disconnect();
+    const W = this.root.clientWidth, H = this.root.clientHeight;
+    if (!W || !H) return;
+    const sx = W / this.ref[0], sy = H / this.ref[1], s = Math.min(sx, sy);
+    const names = Object.keys(this.places);
+    const parts: { n: HTMLElement; x: number; y: number; w: number; h: number; disc: boolean; z: number }[] = [];
+    for (const n of this.root.querySelectorAll<HTMLElement>(":scope > [data-at]")) {
+      const p = this.places[n.dataset.at!];
+      n.hidden = !p;
+      if (!p) continue;
+      const z = names.indexOf(n.dataset.at!) + 1;
+      const b = p.length === 3
+        ? { x: p[0] * sx - p[2] * s, y: p[1] * sy - p[2] * s, w: 2 * p[2] * s, h: 2 * p[2] * s, disc: true }
+        : { x: p[0] * sx, y: p[1] * sy, w: p[2] * sx, h: p[3] * sy, disc: false };
+      for (const k of ["x", "y", "w", "h"] as const) b[k] = Math.round(b[k]);
+      parts.push({ n, ...b, z });
+      n.style.setProperty("--l", `${b.x}px`);
+      n.style.setProperty("--t", `${b.y}px`);
+      n.style.setProperty("--w", `${b.w}px`);
+      n.style.setProperty("--h", `${b.h}px`);
+      n.style.setProperty("--z", String(z));
+    }
+    const g = this.gap;
+    for (const t of parts) {
+      if (t.n.tagName !== "AX-PANEL") continue;
+      let holes = "";
+      for (const b of parts) {
+        if (b.z <= t.z || !b.n.hasAttribute("data-bite")) continue;
+        const x = b.x - t.x, y = b.y - t.y;
+        if (b.disc) {
+          const r = b.w / 2 + g, cx = x + b.w / 2, cy = y + b.h / 2;
+          const dx = cx - Math.max(0, Math.min(t.w, cx)), dy = cy - Math.max(0, Math.min(t.h, cy));
+          if (dx * dx + dy * dy >= r * r) continue;
+          holes += `M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
+        } else {
+          const x0 = x - g, y0 = y - g, x1 = x + b.w + g, y1 = y + b.h + g;
+          if (x1 <= 0 || y1 <= 0 || x0 >= t.w || y0 >= t.h) continue;
+          holes += `M${x0} ${y0}H${x1}V${y1}H${x0}Z`;
+        }
+      }
+      if (holes) t.n.style.setProperty("--bite", `path(evenodd, "M0 0H${t.w}V${t.h}H0Z${holes}")`);
+      else t.n.style.removeProperty("--bite");
+    }
+    document.dispatchEvent(new Event("ax-layout"));
+  }
+}
+
 /*
  * Tab-entry assembly. The panels start row by row in reading order, ROW_GAP ms apart, and COL_GAP ms apart within a
  * row. The times are in ms at the snap dialect, counted from each panel's start:
@@ -392,7 +487,7 @@ export class Orbit {
  *                 from the same corner, lit at first and settling to its ink, before the code chip blinks
  *   60 to 240     the title decodes through block glyphs
  *   80 to 460     the canvases reveal, the first table rows slide in, and the other contents switch on
- * In an orbit, the panels start RING_GAP ms apart from the middle of the stage outwards instead of row by row.
+ * In an orbit or a collage, the panels start RING_GAP ms apart from the middle of the stage outwards instead of row by row.
  * Canvases reveal through `AxCanvas.arriveAt`: by default a wipe from the left, while plots such as `ax-line` and
  * `ax-heat` draw their own reveal. An app whose views have an entry sequence of their own listens for `assemble` on
  * the stage and starts it at `detail.at(node)`, the time the contents of the panel holding `node` start.
@@ -421,9 +516,9 @@ function plain(node: Element, out: HTMLElement[]) {
  */
 function starts(panels: HTMLElement[], stage: HTMLElement) {
   const box = new Map(panels.map((p) => [p, p.getBoundingClientRect()]));
-  const orbit = Orbit.in(stage);
-  if (orbit?.active) {
-    const s = orbit.stage.getBoundingClientRect();
+  const ring = stage.matches(".is-orbit, .ax-collage") ? stage : stage.querySelector(".is-orbit, .ax-collage");
+  if (ring) {
+    const s = ring.getBoundingClientRect();
     const off = (p: HTMLElement) => {
       const b = box.get(p)!;
       return Math.hypot((b.left + b.width / 2 - s.left) / s.width - 0.5, (b.top + b.height / 2 - s.top) / s.height - 0.5);

@@ -34,7 +34,7 @@ a.brand__mark:hover { filter: brightness(1.15); }
 .top__right { margin-left: auto; display: flex; align-items: center; gap: 16px; }
 .top__right ax-code .ax-code__v:empty { display: none; }
 .top__right ax-segment[hidden] { display: none; }
-/* the stage is too narrow for an orbit, so it shows the grid */
+/* the stage is too narrow for the chosen layout, so it shows the grid */
 #layout.is-narrow .ax-segment__chip.is-on { color: var(--ax-t45); background: none; box-shadow: inset 0 0 0 1px var(--ax-t22); }
 .top__right ax-clock { font-size: var(--ax-t3); }
 .top__link { font: 600 var(--ax-t5) var(--ax-f); letter-spacing: 0.16em; text-transform: uppercase; color: var(--ax-t45); text-decoration: none; }
@@ -152,6 +152,32 @@ pf-trace { outline: none; }
 /* a prompt switch types the chips in from the left; the step and scale come from script */
 .ip-toks.is-typing > * { animation: ax-type calc(0.08s * var(--ip-k, 1)) steps(4, end) calc(var(--ip-wait, 0ms) + var(--i, 0) * var(--ip-step, 12ms) * var(--ip-k, 1)) backwards; }
 /* the token hover chain: the leader traces after 80 ms and the card fades in at 200 ms */
+#ip-root > ax-split { height: 100%; }
+.ip-row { display: flex; gap: 14px; height: 100%; min-height: 0; }
+.ip-row__side { flex: none; width: 250px; }
+.ip-prompt__row { display: flex; gap: 24px; min-height: 0; flex: 1; }
+.ip-prompt__row .ip-toks { flex: none; width: 540px; align-content: flex-start; }
+.ip-next { flex: 1; min-width: 0; margin-left: auto; max-width: 420px; }
+.ip-disc { border-radius: 50%; background: var(--ax-panel); box-shadow: inset 0 0 0 1px var(--ax-t45), 0 0 0 3px var(--ax-void), 0 0 0 4px var(--ax-t22); }
+.ip-disc > .ax-canvas { width: 100%; height: 100%; }
+.ip-flow { display: flex; align-items: center; justify-content: center; font: 600 var(--ax-t5) var(--ax-m); letter-spacing: 0.06em; white-space: nowrap; color: var(--ax-accent); background: var(--ax-void); box-shadow: inset 0 0 0 1px var(--ax-t45); }
+/* the parts of a panel under a disc or an overlapping panel move aside, so the bite falls on empty frame */
+[data-v="wheel"] > [data-at="I5"] > .ax-panel__body { padding-right: 176px; }
+[data-v="wheel"] > [data-at="I6"] > .ax-panel__body { padding-left: 176px; }
+[data-v="rings"] > [data-at="I2"] > .ax-panel__head { padding-right: 84px; }
+[data-v="rings"] > [data-at="I2"] > .ax-panel__body { padding-right: 76px; }
+[data-v="rings"] > [data-at="I9"] > .ax-panel__head { padding-left: 84px; }
+[data-v="rings"] > [data-at="I9"] > .ax-panel__body { padding-left: 76px; }
+[data-v="arcs"] > [data-at="I3"] > .ax-panel__body { padding-right: 70px; }
+[data-v="arcs"] > [data-at="I6"] > .ax-panel__body { padding-right: 56px; }
+[data-v="junction"] > [data-at="I2"] > .ax-panel__body { padding-right: 104px; }
+[data-v="junction"] > :is([data-at="I6"], [data-at="I7"]) > .ax-panel__body { padding-left: 104px; }
+[data-v="junction"] > [data-at="I7"] > .ax-panel__head { padding-left: 100px; }
+[data-v="bloom"] > :is([data-at="I1"], [data-at="I6"]) > :is(.ax-panel__head, .ax-panel__body) { padding-right: 130px; }
+[data-v="bloom"] > :is([data-at="I9"], [data-at="I7"]) > :is(.ax-panel__head, .ax-panel__body) { padding-left: 130px; }
+[data-v="chain"] > [data-at="I3"] > .ax-panel__body { padding-right: 66px; }
+[data-v="chain"] > [data-at="I5"] > .ax-panel__body { padding-right: 76px; }
+[data-v="chain"] > :is([data-at="I6"], [data-at="I7"]) > .ax-panel__body { padding-right: 64px; }
 .ip-lead { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 29; }
 .ip-lead path { fill: none; stroke: var(--ax-text); stroke-width: 1; stroke-dasharray: 1; opacity: 0.55; }
 .ip-lead circle { fill: var(--ax-text); }

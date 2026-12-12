@@ -154,6 +154,13 @@ ax-panel[variant="bare"]::after {
 .ax-orbit.is-orbit ax-panel[data-orbit] > .ax-panel__head:focus-visible { outline: 1px solid var(--ax-accent); outline-offset: -1px; }
 .ax-orbit.is-orbit ax-panel.is-moving > .ax-panel__head { cursor: grabbing; }
 
+/* collage (layout.ts Collage): parts at absolute places, later parts above, panels notched where a part bites them */
+.ax-collage { position: relative; }
+.ax-collage > [data-at] { position: absolute; left: var(--l); top: var(--t); width: var(--w); height: var(--h); margin: 0; z-index: var(--z); }
+.ax-collage > [data-at][hidden] { display: none; }
+.ax-collage > ax-panel[data-at] { clip-path: var(--bite, none); }
+.ax-collage > ax-panel[data-at]:is([zoomed], [docked]) { clip-path: none; z-index: 30; }
+
 /* zoom (layout.ts Zoom): one panel fills the stage, the other titled panels dock as header strips */
 .is-zoomed > * { visibility: hidden; }
 .is-zoomed ax-panel:is([zoomed], [docked]) { visibility: visible; position: absolute; z-index: 3; margin: 0; grid-area: auto; }
