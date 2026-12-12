@@ -26,7 +26,7 @@ const CAMS: Record<View, { yaw: number; pitch: number }> = {
   top: { yaw: 0, pitch: Math.PI / 2 },
 };
 /** The camera's altitude at which the terrain starts to flatten into a heatmap; it is flat looking straight down. */
-const HEAT_FROM = (70 * Math.PI) / 180;
+const HEAT_FROM = (55 * Math.PI) / 180;
 /** The wheel zoom's range, as a multiple of a fit of the whole box. */
 const ZMIN = 0.6, ZMAX = 4;
 
