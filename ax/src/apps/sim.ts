@@ -522,7 +522,11 @@ export class SimScene extends AxView3D {
     tube(L * 0.55, L, r * 0.45);
   }
 
+  /** Counts the frames drawn, so the HUD over the scene can tell when its backdrop changed. */
+  frames = 0;
+
   protected draw(th: Theme) {
+    this.frames++;
     if (!sim.trucks.length) return;
     if (!parts.length) buildParts();
     const g = this.g;
@@ -1611,11 +1615,11 @@ export class SimFold extends AxCanvas {
     const fr = F(), cur = this.folds.find((fo) => fo.ep === sim.ep && fo.k === fr.pass) ?? null;
     // when the pass changes, the cursor sweeps back to the start over the pass it drew, and the bright curve behind
     // it gives way to the same pass in the history ink underneath, the erasing edge trailing the cursor by taking
-    // 1.5 times as long
+    // twice as long
     if (this.last && cur !== this.last) {
       this.sweep = this.last;
       this.tween("sweep", 240);
-      this.tween("erase", 360);
+      this.tween("erase", 480);
     }
     this.last = cur;
     const k = this.eased("sweep"), ke = this.eased("erase");
@@ -2216,6 +2220,15 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
   // the scene centres its camera on the part of the stage the HUD leaves clear
   const hudEl = stage.querySelector<HTMLElement>("#sm-hud")!;
   new ResizeObserver(() => scene.setInset(hudEl.parentElement!.clientWidth - hudEl.offsetLeft + 16)).observe(hudEl);
+  // Chrome can keep the HUD's blurred backdrop from an older frame of the scene, so each new frame of the scene nudges
+  // the backdrop's opacity by a hair, which makes the compositor sample it again
+  let seen = -1, flip = false;
+  const stopNudge = ticker.add(() => {
+    if (scene.frames === seen) return;
+    seen = scene.frames;
+    flip = !flip;
+    hudEl.style.setProperty("--nudge", flip ? "0.999" : "1");
+  });
   const d = D();
   const moved = sim.trucks.reduce((a, t) => a + t.payload, 0);
   ctx.innerHTML = "";
@@ -2378,6 +2391,7 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
   queueMicrotask(() => hub.select([]));
   analyzer.submit(simJobs());
   return () => {
+    stopNudge();
     lock = null;
     flight.on = false;
     stopMotion?.();

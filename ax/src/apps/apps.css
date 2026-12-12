@@ -200,7 +200,7 @@ re-list, re-cfg { outline: none; }
 /* the site replay fills its panel, and the joint plots float over its right side as a HUD */
 .sm-stage { position: relative; display: flex; min-height: 0; }
 .sm-hud { position: absolute; top: 12px; right: 24px; height: 80%; width: min(32%, 480px); display: flex; flex-direction: column; pointer-events: none; }
-.sm-hud::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--ax-void) 24%, transparent), color-mix(in srgb, var(--ax-void) 64%, transparent) 22%); }
+.sm-hud::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--ax-void) 20%, transparent), color-mix(in srgb, var(--ax-void) 58%, transparent) 22%); backdrop-filter: blur(1.5px); opacity: var(--nudge, 1); }
 .sm-hud::after { content: ""; position: absolute; inset: 0; pointer-events: none;
   background:
     linear-gradient(var(--ax-t45), var(--ax-t45)) left top / 10px 1px no-repeat,
