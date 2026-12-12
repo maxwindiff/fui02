@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Collage, offerLayouts, type Place } from "../ax";
+import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Collage, offerLayouts, morph, type Place } from "../ax";
 import { HeadBars, RankChart, HeadWheel, LayerRings, AttnArcs, HeadPolar, ChordBloom } from "./interp-views";
 
 interface Prompt {
@@ -565,7 +565,7 @@ export class LensGrid extends AxCanvas {
       if (ms < colStart(T - 1, T) + r * ROW) continue;
       const u = (Math.log(med[r]) - lo) / (hi - lo || 1);
       g.fillStyle = alpha(th.s2, 0.75 * (0.3 + 0.7 * clamp(cy - r + 2)));
-      g.fillRect(hx, rTop + r * rh, Math.max(1, 2 + u * (bw - 2)), rh - 1);
+      g.fillRect(hx, rTop + (r + 0.5) * rh - 1.5, Math.max(1, 2 + u * (bw - 2)), Math.min(3, rh - 1));
     }
     const num = (v: number) => (v < 10 ? v.toFixed(1) : fmt(Math.round(v)));
     this.label(num(med[0]), this.w - 4, rTop + 2, alpha(th.text, 0.45), 6.5, "right");
@@ -1314,6 +1314,131 @@ const COLLAGES: Record<string, { label: string; html: string; places: Record<str
   },
 };
 
+/* mix ------------------------------------------------------------------------------------------------------------ */
+
+type HeroMode = "arcs" | "bloom" | "rings" | "lens";
+const HERO: Record<HeroMode, [tag: string, title: string, sub: string]> = {
+  arcs: ["ip-arcs", "Attention", "Arcs"], bloom: ["ip-bloom", "Attention", "Chords"], rings: ["ip-rings", "Answer", "Rings"], lens: ["ip-lens", "Logit", "Lens"],
+};
+
+/**
+ * Scenes of the mix layout. The hero sits at the top left (`tl`) or the upper centre (`uc`). The `floats` cascade
+ * beside it, each overlapping the one before and tagged with the selected head's value there, and the `dock` panels
+ * line up in a rigid row. Opening a finding moves the panels to the scene for the finding's kind.
+ */
+interface Scene { at: "tl" | "uc"; hero: HeroMode; floats: string[]; dock: string[]; scores?: "induction" | "prev" }
+const SCENES: Record<string, Scene> = {
+  base: { at: "tl", hero: "arcs", floats: ["I10", "I6", "I5"], dock: ["I9", "I7", "I8"] },
+  induct: { at: "uc", hero: "bloom", floats: ["I8", "I5"], dock: ["I9", "I6", "I7", "I10"], scores: "induction" },
+  prev: { at: "uc", hero: "bloom", floats: ["I8", "I5"], dock: ["I9", "I6", "I7", "I10"], scores: "prev" },
+  dla: { at: "tl", hero: "arcs", floats: ["I6", "I7", "I10"], dock: ["I5", "I9", "I8"] },
+  ablate: { at: "tl", hero: "arcs", floats: ["I7", "I6", "I5"], dock: ["I9", "I10", "I8"] },
+  emerge: { at: "uc", hero: "rings", floats: ["I10", "I9"], dock: ["I5", "I6", "I7", "I8"] },
+  conf: { at: "tl", hero: "lens", floats: ["I10", "I6", "I9"], dock: ["I5", "I7", "I8"] },
+};
+/*
+ * Each float overlaps the bottom corner of the one before it, where a ranked list has its smallest rows, so the
+ * pattern and the answer chart come last in a cascade and draw whole.
+ */
+const MIX_AT: Record<Scene["at"], { hero: Place; floats: Place[]; dock: Place[] }> = {
+  tl: {
+    hero: [0, 100, 760, 470],
+    floats: [[752, 124, 380, 330], [1040, 380, 388, 150], [780, 520, 648, 313]],
+    dock: [[0, 578, 248, 255], [254, 578, 248, 255], [508, 578, 252, 255]],
+  },
+  uc: {
+    hero: [258, 100, 842, 470],
+    floats: [[24, 330, 388, 300], [950, 360, 478, 264]],
+    dock: [[0, 100, 250, 200], [0, 640, 470, 193], [476, 640, 470, 193], [952, 640, 476, 193]],
+  },
+};
+const sceneOf = (finding: string | undefined) => (finding && SCENES[finding.split(":")[0]] ? finding.split(":")[0] : "base");
+
+function mixPlaces(s: Scene) {
+  const m = MIX_AT[s.at];
+  const out: Record<string, Place> = { I1: [0, 0, 1428, 92], I4: [1140, 100, 288, 250] };
+  s.dock.forEach((c, i) => (out[c] = m.dock[i]));
+  out.I2 = m.hero;
+  s.floats.forEach((c, i) => {
+    const [x, y] = (out[c] = m.floats[i]);
+    out[`t:${c}`] = [x, y - 22, 132, 16];
+  });
+  return out;
+}
+
+const MIX_HTML = prompt() +
+  `<ax-panel code="I2" title="Attention" sub="Arcs" data-at="I2" class="ip-hero">
+    <ax-segment slot="head" id="ip-hero" options="${Object.keys(HERO).map((k) => `${k}=${k.toUpperCase()}`).join(",")}"></ax-segment>
+    <ax-segment slot="head" id="ip-mode" options="lens=TOP-1,mlp=MLP"></ax-segment>
+    ${Object.entries(HERO).map(([k, [tag]]) => `<${tag} class="fill" data-hero="${k}"></${tag}>`).join("")}
+  </ax-panel>` +
+  panel("I4", "Findings", "Scan", "I4", `<ax-issues class="fill"></ax-issues>`) +
+  patternPanel() +
+  panel("I6", "Direct", "Attribution", "I6", `<ip-bars metric="dla" class="fill"></ip-bars>`) +
+  panel("I7", "Ablation", "Sweep", "I7", `<ip-bars metric="ablate" class="fill"></ip-bars>`) +
+  panel("I8", "Induction", "Top heads", "I8", `<ip-bars metric="induction" class="fill"></ip-bars>`) +
+  panel("I9", "Answer", "By layer", "I9", `<ip-rank class="fill"></ip-rank>`) +
+  panel("I10", "Output", "Logits", "I10", `<ip-bars metric="next" class="fill"></ip-bars>`) +
+  ["I5", "I6", "I7", "I8", "I9", "I10"].map((c) => `<b class="ip-flow" data-at="t:${c}" data-bite></b>`).join("");
+
+/**
+ * Wires the mix layout's hero and scenes. The hero's segment switches its view in place, and an opened finding moves
+ * the panels to its scene through `morph()`.
+ */
+function mountMix(root: HTMLElement, collage: Collage, moved: () => void) {
+  let scene = "";
+  const heroSeg = root.querySelector("#ip-hero") as HTMLElement & { value: string };
+  const hero = root.querySelector<HTMLElement>('[data-at="I2"]')!;
+  const lensSeg = root.querySelector<HTMLElement>("#ip-mode")!;
+  const setHero = (m: HeroMode) => {
+    heroSeg.setAttribute("value", m);
+    for (const v of hero.querySelectorAll<AxCanvas>("[data-hero]")) {
+      v.hidden = v.dataset.hero !== m;
+      if (!v.hidden) v.invalidate();
+    }
+    lensSeg.hidden = m !== "lens";
+    hero.setAttribute("title", HERO[m][1]);
+    hero.setAttribute("sub", HERO[m][2]);
+  };
+  heroSeg.addEventListener("change", () => setHero(heroSeg.value as HeroMode));
+  const apply = (key: string) => {
+    const s = SCENES[key];
+    scene = key;
+    root.dataset.scene = key;
+    setHero(s.hero);
+    if (s.scores) {
+      const p = root.querySelector<HTMLElement>('[data-at="I8"]')!;
+      p.setAttribute("title", s.scores === "prev" ? "Prev token" : "Induction");
+      p.querySelector("ip-bars")!.setAttribute("metric", s.scores);
+    }
+    for (const n of root.querySelectorAll<HTMLElement>(":scope > ax-panel[data-at]")) {
+      const f = s.floats.includes(n.dataset.at!);
+      n.toggleAttribute("data-bite", f);
+      n.classList.toggle("is-float", f);
+      if (f) n.setAttribute("variant", "rail");
+      else n.removeAttribute("variant");
+    }
+    collage.set(mixPlaces(s));
+  };
+  apply("base");
+  let open = "";
+  hub.addEventListener("change", () => {
+    const f = hub.inspect && !hub.previewing ? hub.inspect : null;
+    // an opened finding selects the head it is about, its focus or else the first head it cites
+    if (f && f.id !== open) {
+      const h = [f.focus ?? "", ...f.evidence].find((id) => id.startsWith("head:"));
+      if (h) {
+        ip.head = h.slice(5).split(":").map(Number) as [number, number];
+        changed();
+        moved();
+      }
+    }
+    open = f?.id ?? "";
+    const key = sceneOf(f?.id);
+    if (key !== scene) morph(root, () => (apply(key), moved()));
+  }, { signal: hub.signal });
+}
+
 const LAYOUT_KEY = "ax.interp.layout";
 /** The narrowest stage that shows a collage. A narrower one shows the grid. */
 const COLLAGE_MIN = 1150;
@@ -1329,15 +1454,15 @@ function readLayout() {
 export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = ip.d!;
   const saved = readLayout();
-  const want = COLLAGES[saved] ? saved : "grid";
+  const want = COLLAGES[saved] || saved === "mix" ? saved : "grid";
   const wide = stage.clientWidth >= COLLAGE_MIN;
   const v = wide ? want : "grid";
   const col = COLLAGES[v];
-  stage.innerHTML = `<div id="ip-root" data-v="${v}">${col ? col.html : GRID}</div>`;
+  stage.innerHTML = `<div id="ip-root" data-v="${v}">${v === "mix" ? MIX_HTML : col ? col.html : GRID}</div>`;
   const root = stage.querySelector<HTMLElement>("#ip-root")!;
-  if (col) new Collage(root, col.places);
+  const collage = v === "mix" ? new Collage(root, mixPlaces(SCENES.base)) : col ? new Collage(root, col.places) : null;
   offerLayouts(root, {
-    options: `grid=GRID,${Object.entries(COLLAGES).map(([k, c]) => `${k}=${c.label}`).join(",")}`,
+    options: `grid=GRID,mix=MIX,${Object.entries(COLLAGES).map(([k, c]) => `${k}=${c.label}`).join(",")}`,
     mode: want,
     active: v === want,
     persist: false,
@@ -1366,19 +1491,23 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
 
   // the flows of the chain name what each stage passes to the next for the selected head
   const flows = () => {
-    const f = (at: string) => root.querySelector<HTMLElement>(`.ip-flow[data-at="${at}"]`);
-    if (!f("f1")) return;
     const p = P(), [l, h] = ip.head;
     const A = p.attn[l][h][p.tokens.length - 1];
     let k = 0;
     for (let t = 1; t < A.length; t++) if (A[t] > A[k]) k = t;
     const sgn = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(2)}`;
-    f("f1")!.textContent = `A ${A[k].toFixed(2)} ${show(p.tokens[k]).replace(/^·/, "")}`;
-    f("f2")!.textContent = `DLA ${sgn(p.dla[l][h])}`;
-    f("f3")!.textContent = `Δ ${p.logit_diff.toFixed(2)}`;
-    f("f4")!.textContent = `ABL ${sgn(p.ablate[l][h])}`;
+    const f1 = p.answer_rank.findIndex((r) => r === 0);
+    const scores = root.querySelector('[data-at="I8"] ip-bars')?.getAttribute("metric") === "prev";
+    const text: Record<string, string> = {
+      f1: `A ${A[k].toFixed(2)} ${show(p.tokens[k]).replace(/^·/, "")}`, f2: `DLA ${sgn(p.dla[l][h])}`, f3: `Δ ${p.logit_diff.toFixed(2)}`, f4: `ABL ${sgn(p.ablate[l][h])}`,
+      "t:I5": `L${l}H${h} A ${A[k].toFixed(2)} ${show(p.tokens[k]).replace(/^·/, "")}`, "t:I6": `L${l}H${h} DLA ${sgn(p.dla[l][h])}`, "t:I7": `L${l}H${h} ABL ${sgn(p.ablate[l][h])}`,
+      "t:I8": scores ? `L${l}H${h} PREV ${d.prev_token[l][h].toFixed(2)}` : `L${l}H${h} IND ${d.induction[l][h].toFixed(2)}`,
+      "t:I9": f1 >= 0 ? `RANK 1 FROM L${f1}` : `RANK ${p.answer_rank[d.layers - 1] + 1} AT L${d.layers - 1}`, "t:I10": `Δ ${p.logit_diff.toFixed(2)}`,
+    };
+    for (const n of root.querySelectorAll<HTMLElement>(".ip-flow")) n.textContent = text[n.dataset.at!] ?? "";
   };
   hub.addEventListener("change", flows, { signal: hub.signal });
+  if (v === "mix") mountMix(root, collage!, flows);
 
   // discs are not panels, so they reveal after the panels around them
   stage.addEventListener("assemble", (e) => {

@@ -243,3 +243,7 @@ re-list, re-cfg { outline: none; }
 .sm-hud__head i { font-style: normal; font: 500 8px var(--ax-m); letter-spacing: 0.08em; color: var(--ax-t45); }
 .sm-hud__body { position: relative; flex: 1 1 0; min-height: 0; display: flex; padding: 0 8px 4px 6px; pointer-events: auto; }
 .sm-hud__body > * { flex: 1 1 0; min-width: 0; }
+
+/* mix: the hero shows one of its views */
+.ip-hero > [data-hero][hidden], .ip-hero ax-segment[hidden] { display: none; }
+[data-v="mix"] > .ip-flow { justify-content: flex-start; padding-left: 8px; }

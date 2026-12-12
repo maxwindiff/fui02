@@ -426,10 +426,16 @@ export type Place = [x: number, y: number, w: number, h: number] | [cx: number, 
 export class Collage {
   private ro = new ResizeObserver(() => this.place());
 
-  constructor(readonly root: HTMLElement, readonly places: Record<string, Place>, readonly ref: [number, number] = [1428, 833], readonly gap = 6) {
+  constructor(readonly root: HTMLElement, private places: Record<string, Place>, readonly ref: [number, number] = [1428, 833], readonly gap = 6) {
     root.classList.add("ax-collage");
     this.place();
     this.ro.observe(root);
+  }
+
+  /** Moves the parts to new places. Run it inside `morph()` to animate the panels there. */
+  set(places: Record<string, Place>) {
+    this.places = places;
+    this.place();
   }
 
   place() {

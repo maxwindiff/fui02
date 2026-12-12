@@ -315,11 +315,13 @@ The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its rev
 - A part marked `data-bite` cuts a notch out of each panel below it that it overlaps, 6 px wider than the part, through a `clip-path`. The lower panel's frame and contents then stop short of the part, and the void shows around it.
 - Zoom still works, and a zoomed or docked panel drops its notch.
 - The tab-entry assembly starts the panels from the middle of the stage outwards, as in an orbit.
+- `set(places)` moves the parts to new places. Run inside `morph()`, it flies the panels there.
 
-The workbench header carries a layout segment for any app that offers layout modes. An app offers them by passing an object with `options`, `mode`, `active`, `persist` and `set()` to `offerLayouts(root, ...)`, and an orbit offers GRID | ORBIT this way. An app whose modes need a different set of views, as Interp's do, builds its stage for the chosen mode and fires `ax-reopen` on the stage from `set()`, and the workbench then opens the app again. Interp offers its grid and six collages, each built around overlaps:
+The workbench header carries a layout segment for any app that offers layout modes. An app offers them by passing an object with `options`, `mode`, `active`, `persist` and `set()` to `offerLayouts(root, ...)`, and an orbit offers GRID | ORBIT this way. An app whose modes need a different set of views, as Interp's do, builds its stage for the chosen mode and fires `ax-reopen` on the stage from `set()`, and the workbench then opens the app again. Interp offers its grid, a mix and six collages, each built around overlaps:
 
 | Mode | Parts |
 |---|---|
+| MIX | A hero panel at the top left or upper centre, switching between attention arcs, attention chords, answer rings and the logit lens. A rigid findings panel and a dock row of panels stand around it, and two or three floats cascade beside it with a tag each for the selected head's value. Opening a finding moves the panels through `morph()` to a scene for its kind: the hero takes the view and place that fit, the panels on the finding's evidence float, and the rest dock. A finding about heads also selects its first head. |
 | WHEEL | All 144 heads' induction scores as a wheel of bars, on the seam between the selected head's pattern and the DLA grid with its ranked heads. The answer's rank and lens probability by layer run along the bottom. |
 | RINGS | A ring per layer for the answer's lens probability and rank, hanging from the prompt band over the corners of the logit lens and the residual norms. |
 | ARCS | The last token's attention as arcs, the mean of all heads in grey and the selected head in blue. The pattern panel overlaps the arcs and the head score grids, since it shows one of those heads. |

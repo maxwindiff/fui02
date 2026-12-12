@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, fmt, hatchPattern, hub, within, cornerMark, type Spot, type Theme } from "../ax";
+import { AxCanvas, alpha, fmt, hub, within, cornerMark, type Spot, type Theme } from "../ax";
 import { ip, P, show, drawTok, changed, brackets } from "./interp";
 
 /*
@@ -70,7 +70,7 @@ interface Row { id: string | null; name: string; v: number; tone: "pos" | "neg" 
 /**
  * A ranked list of bars, as many rows as fit. `metric` picks the list: `dla`, `ablate`, `induction` or `prev` rank
  * heads by size, and `next` lists the model's top next tokens. A head row links to that head, and a click selects it.
- * Bars that lower the logit difference when the head is ablated draw hatched.
+ * Bars for heads whose ablation lowers the logit difference draw in dashes.
  */
 export class HeadBars extends IpView {
   static observedAttributes = ["metric"];
@@ -95,7 +95,7 @@ export class HeadBars extends IpView {
 
   private geom(n: number) {
     const top = 18;
-    const rh = Math.max(16, Math.min(28, (this.h - top) / Math.min(n, 8)));
+    const rh = Math.max(15, Math.min(22, (this.h - top) / Math.min(n, 8)));
     return { top, rh, count: Math.min(n, Math.floor((this.h - top) / rh)), x0: 62, x1: this.w - 50 };
   }
 
@@ -135,8 +135,7 @@ export class HeadBars extends IpView {
     const { top, rh, count, x0, x1 } = this.geom(rows.length);
     const k = this.arrival();
     this.label(label, 0, 6, alpha(th.text, 0.45), 7);
-    const hatch = hatchPattern(g, th.text, this.dpr);
-    const bh = Math.min(9, rh * 0.42);
+    const bh = 3;
     for (let i = 0; i < count; i++) {
       const r = rows[i];
       const y = top + (i + 0.5) * rh;
@@ -146,18 +145,14 @@ export class HeadBars extends IpView {
       this.font(7.5, true, sel ? 700 : 500);
       drawTok(g, r.name, 0, y, sel || lit ? th.accent : alpha(th.text, 0.75), alpha(th.text, 0.25));
       const ablate = this.str("metric") === "ablate";
-      // an ablation that lowers the logit difference draws hatched, and one that raises it draws in the foil's colour
-      const tone = ablate ? th.s4 : r.tone === "pos" ? th.s3 : r.tone === "neg" ? th.s4 : r.tone === "ans" ? th.accent : r.tone === "foil" ? th.s4 : th.s2;
-      const hollow = ablate && r.v < 0;
-      if (hollow) {
-        g.fillStyle = hatch;
-        g.fillRect(x0, y - bh / 2, w, bh);
-        g.strokeStyle = alpha(th.text, 0.6);
-        g.strokeRect(x0 + 0.5, y - bh / 2 + 0.5, w - 1, bh - 1);
-      } else {
-        g.fillStyle = alpha(tone, r.tone === "plain" ? 0.7 : 0.85);
-        g.fillRect(x0, y - bh / 2, w, bh);
-      }
+      // an ablation that lowers the logit difference draws in dashes, and one that raises it draws in the foil's colour
+      const tone = ablate ? (r.v < 0 ? th.text : th.s4) : r.tone === "pos" ? th.s3 : r.tone === "neg" ? th.s4 : r.tone === "ans" ? th.accent : r.tone === "foil" ? th.s4 : th.s2;
+      this.hair(x0, y, x1, y, th.text, 0.07);
+      g.fillStyle = alpha(tone, r.tone === "plain" ? 0.7 : 0.85);
+      if (ablate && r.v < 0) for (let x = x0; x < x0 + w; x += 5) g.fillRect(x, y - bh / 2, Math.min(3, x0 + w - x), bh);
+      else g.fillRect(x0, y - bh / 2, w, bh);
+      g.fillStyle = sel || lit ? th.accent : tone;
+      g.fillRect(x0 + w - 1, y - bh / 2 - 2, 1.5, bh + 4);
       if (sel) {
         g.strokeStyle = th.accent;
         brackets(g, x0 + w / 2, y, w + 6, bh + 6, 4);
@@ -237,8 +232,10 @@ export class RankChart extends IpView {
       const hgt = ((barBot - barTop) * vals[l] * Math.min(1, k * 1.5 - l * 0.04)) / vmax;
       const past = l > ip.layer;
       const top1 = p.answer_rank[l] === 0;
-      g.fillStyle = alpha(top1 && !resid ? th.accent : th.s2, (stack ? 0.7 : 0.45) * (past ? 0.4 : 1));
-      g.fillRect(x(l) - cw * 0.3, barBot - hgt, cw * 0.6, hgt);
+      const bw = Math.min(4, cw * 0.3);
+      g.fillStyle = alpha(top1 && !resid ? th.accent : th.s2, (stack ? 0.7 : 0.55) * (past ? 0.4 : 1));
+      g.fillRect(x(l) - bw / 2, barBot - hgt, bw, hgt);
+      if (hgt > 1) g.fillRect(x(l) - bw / 2 - 2, barBot - hgt - 1, bw + 4, 1.5);
       if (stack && hgt > 0) this.label(resid ? vals[l].toFixed(1) : vals[l].toFixed(2), x(l), barBot - hgt - 7, alpha(th.text, past ? 0.3 : 0.6), 7, "center");
     }
     if (stack) this.hair(left, barBot, this.w - 12, barBot, th.line);
@@ -270,7 +267,11 @@ export class RankChart extends IpView {
     if (f1 >= 0 && n > f1) {
       g.strokeStyle = th.accent;
       brackets(g, x(f1), y(0), 14, 14, 4);
-      this.label(`RANK 1 · L${f1}`, x(f1) - 10, y(0) - 14, th.accent, 7, "right", 1, true, 600);
+      const t = `RANK 1 · L${f1}`;
+      this.font(7, true, 600);
+      const tw = g.measureText(t).width + 6;
+      g.clearRect(x(f1) - 10 - tw + 3, y(0) - 20, tw, 12);
+      this.label(t, x(f1) - 10, y(0) - 14, th.accent, 7, "right", 1, true, 600);
     }
 
     // layer axis and the lens cursor
