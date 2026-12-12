@@ -159,6 +159,8 @@ ax-panel[variant="bare"]::after {
 .ax-collage > [data-at] { position: absolute; left: var(--l); top: var(--t); width: var(--w); height: var(--h); margin: 0; z-index: var(--z); }
 .ax-collage > [data-at][hidden] { display: none; }
 .ax-collage > ax-panel[data-at] { clip-path: var(--bite, none); }
+.ax-collage > ax-panel[data-at] > .ax-panel__body { margin: var(--bite-t, 0) var(--bite-r, 0) var(--bite-b, 0) var(--bite-l, 0); }
+.ax-collage > ax-panel[data-at]:is([zoomed], [docked]) > .ax-panel__body { margin: 0; }
 .ax-collage > ax-panel[data-at]:is([zoomed], [docked]) { clip-path: none; z-index: 30; }
 
 /* zoom (layout.ts Zoom): one panel fills the stage, the other titled panels dock as header strips */

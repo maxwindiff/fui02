@@ -420,8 +420,9 @@ export type Place = [x: number, y: number, w: number, h: number] | [cx: number, 
  * that `places` gives under that name, and children without a place hide. On every resize the collage scales the
  * places from the `ref` size to the root's size. Boxes stretch with each axis, and discs scale with the smaller axis
  * so they stay round. A part listed later sits above the parts listed before it. A part marked `data-bite` cuts a
- * notch out of every panel below it that it overlaps, `gap` px wider than itself, so the lower panel's frame and
- * contents stop short of the part and the void shows around it.
+ * notch out of every panel below it that it overlaps, `gap` px wider than itself, so the lower panel's frame stops
+ * short of the part and the void shows around it. The lower panel's contents step back from the edge that the part
+ * comes in over least deeply, when that edge keeps more than half of the panel.
  */
 export class Collage {
   private ro = new ResizeObserver(() => this.place());
@@ -465,6 +466,8 @@ export class Collage {
     for (const t of parts) {
       if (t.n.tagName !== "AX-PANEL") continue;
       let holes = "";
+      const pad = { l: 0, r: 0, t: 0, b: 0 };
+      const head = t.n.querySelector<HTMLElement>(":scope > .ax-panel__head")?.offsetHeight ?? 0;
       for (const b of parts) {
         if (b.z <= t.z || !b.n.hasAttribute("data-bite")) continue;
         const x = b.x - t.x, y = b.y - t.y;
@@ -478,9 +481,19 @@ export class Collage {
           if (x1 <= 0 || y1 <= 0 || x0 >= t.w || y0 >= t.h) continue;
           holes += `M${x0} ${y0}H${x1}V${y1}H${x0}Z`;
         }
+        // the contents step back from the edge the part comes in over least deeply, unless that takes nearly half the panel
+        const x0 = x - g, y0 = y - g, x1 = x + b.w + g, y1 = y + b.h + g;
+        const sides = ([["l", x1, t.w], ["r", t.w - x0, t.w], ["t", y1 - head, t.h], ["b", t.h - y0, t.h]] as const)
+          .filter(([k]) => (k === "l" ? x0 <= 0 : k === "r" ? x1 >= t.w : k === "t" ? y0 <= 0 : y1 >= t.h));
+        const [k, d, span] = sides.sort((a, c) => a[1] / a[2] - c[1] / c[2])[0] ?? ["l", 0, 1];
+        if (d > 0 && d < span * 0.45) pad[k] = Math.max(pad[k], Math.round(d));
       }
       if (holes) t.n.style.setProperty("--bite", `path(evenodd, "M0 0H${t.w}V${t.h}H0Z${holes}")`);
       else t.n.style.removeProperty("--bite");
+      for (const [k, v] of Object.entries(pad)) {
+        if (v) t.n.style.setProperty(`--bite-${k}`, `${v}px`);
+        else t.n.style.removeProperty(`--bite-${k}`);
+      }
     }
     document.dispatchEvent(new Event("ax-layout"));
   }

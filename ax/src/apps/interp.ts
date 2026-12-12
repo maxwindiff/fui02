@@ -1209,17 +1209,12 @@ export function defineInterp() {
 
 /* layouts ------------------------------------------------------------------------------------------------------ */
 
-const prompt = (side = "") => `
+const prompt = () => `
   <ax-panel code="I1" title="Prompt" sub="Tokens" class="ip-prompt" data-at="I1">
     <ax-segment slot="head" id="ip-prompt"></ax-segment>
-    ${side ? `<div class="ip-prompt__row"><div class="ip-toks" id="ip-toks"></div>${side}</div>` : `<div class="ip-toks" id="ip-toks"></div>`}
+    <div class="ip-toks" id="ip-toks"></div>
   </ax-panel>`;
-const panel = (code: string, title: string, sub: string, at: string, body: string, attrs = "") =>
-  `<ax-panel code="${code}" title="${title}" sub="${sub}" data-at="${at}" ${attrs}>${body}</ax-panel>`;
-const lensPanel = (at = "I2") => panel("I2", "Logit", "Lens", at, `<ax-segment slot="head" id="ip-mode" options="lens=LENS,mlp=MLP"></ax-segment><ip-lens class="fill"></ip-lens>`);
-const patternPanel = (at = "I5", attrs = "") => panel("I5", "Pattern", "Selected head", at, `<ip-pattern class="fill"></ip-pattern>`, attrs);
-const disc = (at: string, body: string) => `<div class="ip-disc" data-at="${at}" data-bite>${body}</div>`;
-const flow = (at: string) => `<b class="ip-flow" data-at="${at}" data-bite></b>`;
+const panel = (code: string, title: string, sub: string, body: string) => `<ax-panel code="${code}" title="${title}" sub="${sub}" data-at="${code}">${body}</ax-panel>`;
 
 const GRID = `
   <ax-split id="ip-left" dir="col" sizes="11,52,37">
@@ -1250,72 +1245,6 @@ const GRID = `
     </ax-split>
   </ax-split>`;
 
-/**
- * The collage layouts, each a set of parts and their places on a 1428 by 833 px stage. Discs straddle the seams
- * between panels and notch them, and panels that are computed from a neighbour overlap its corner.
- */
-const COLLAGES: Record<string, { label: string; html: string; places: Record<string, Place> }> = {
-  wheel: {
-    label: "WHEEL",
-    html: prompt() + patternPanel() +
-      panel("I6", "Direct", "Attribution", "I6", `<div class="ip-row"><ip-grid metric="dla" class="fill"></ip-grid><ip-bars metric="dla" class="ip-row__side"></ip-bars></div>`) +
-      panel("I9", "Answer", "By layer", "I9", `<div class="ip-row"><ip-rank class="fill"></ip-rank><ip-bars metric="next" class="ip-row__side"></ip-bars></div>`) +
-      disc("wheel", `<ip-wheel class="fill"></ip-wheel>`),
-    places: { I1: [0, 0, 1428, 92], I5: [0, 100, 560, 476], I6: [568, 100, 860, 476], I9: [0, 584, 1428, 249], wheel: [564, 338, 172] },
-  },
-  rings: {
-    label: "RINGS",
-    html: prompt(`<ip-bars metric="next" class="ip-next"></ip-bars>`) + lensPanel() +
-      panel("I9", "Residual", "Answer rank", "I9", `<ip-rank bars="resid" stack class="fill"></ip-rank>`) +
-      disc("rings", `<ip-rings class="fill"></ip-rings>`),
-    places: { I1: [0, 0, 1428, 150], I2: [0, 158, 640, 675], I9: [788, 158, 640, 675], rings: [714, 150, 142] },
-  },
-  arcs: {
-    label: "ARCS",
-    html: prompt() + panel("I3", "Attention", "Arcs", "I3", `<ip-arcs class="fill"></ip-arcs>`) +
-      panel("I6", "Head", "Scores", "I6", `<div class="ip-row"><ip-grid metric="dla" class="fill"></ip-grid><ip-grid metric="ablate" class="fill"></ip-grid><ip-grid metric="induction" class="fill"></ip-grid></div>`) +
-      patternPanel("I5", "data-bite"),
-    places: { I1: [0, 0, 1428, 92], I3: [0, 100, 800, 470], I6: [0, 578, 790, 255], I5: [742, 140, 686, 693] },
-  },
-  chain: {
-    label: "CHAIN",
-    html: prompt() + panel("I3", "Attention", "All heads", "I3", `<ip-thumbs class="fill"></ip-thumbs>`) +
-      panel("I7", "Ablation", "Top heads", "I7", `<ip-bars metric="ablate" class="fill"></ip-bars>`) +
-      `<ax-panel code="I4" id="ip-side" data-at="I4"></ax-panel>` +
-      panel("I8", "Head", "Scores", "I8", `<ip-scatter class="fill"></ip-scatter>`) +
-      patternPanel("I5", "data-bite") +
-      panel("I6", "Direct", "Attribution", "I6", `<ip-bars metric="dla" class="fill"></ip-bars>`, "data-bite") +
-      panel("I10", "Output", "Logits", "I10", `<ip-bars metric="next" class="fill"></ip-bars>`, "data-bite") +
-      flow("f1") + flow("f2") + flow("f3") + flow("f4"),
-    places: {
-      I1: [0, 0, 1428, 92], I3: [0, 100, 360, 300], I7: [0, 590, 950, 243], I4: [960, 100, 468, 250], I8: [990, 668, 438, 165],
-      I5: [300, 190, 390, 320], I6: [620, 290, 330, 290], I10: [910, 370, 518, 290],
-      f1: [300, 170, 96, 16], f2: [620, 270, 96, 16], f3: [910, 350, 96, 16], f4: [900, 666, 78, 16],
-    },
-  },
-  junction: {
-    label: "JUNCTION",
-    html: prompt() + lensPanel() +
-      panel("I6", "Direct", "Attribution", "I6", `<ip-grid metric="dla" class="fill"></ip-grid>`) +
-      panel("I7", "Ablation", "Sweep", "I7", `<ip-grid metric="ablate" class="fill"></ip-grid>`) +
-      panel("I9", "Answer", "By layer", "I9", `<ip-rank class="fill"></ip-rank>`) +
-      disc("polar", `<ip-polar class="fill"></ip-polar>`),
-    places: { I1: [0, 0, 1428, 92], I2: [0, 100, 846, 560], I6: [845, 100, 583, 280], I7: [845, 379, 583, 281], I9: [0, 668, 1428, 165], polar: [846, 380, 96] },
-  },
-  bloom: {
-    label: "BLOOM",
-    html: prompt() + panel("I9", "Answer", "By layer", "I9", `<ip-rank class="fill"></ip-rank>`) +
-      panel("I8", "Induction", "Top heads", "I8", `<ip-bars metric="induction" class="fill"></ip-bars>`) +
-      panel("I10", "Prev token", "Top heads", "I10", `<ip-bars metric="prev" class="fill"></ip-bars>`) +
-      panel("I6", "Direct", "Attribution", "I6", `<ip-bars metric="dla" class="fill"></ip-bars>`) +
-      panel("I7", "Ablation", "Sweep", "I7", `<ip-bars metric="ablate" class="fill"></ip-bars>`) +
-      disc("bloom", `<ip-bloom class="fill"></ip-bloom>`),
-    places: { I1: [0, 0, 580, 250], I9: [848, 0, 580, 250], I8: [0, 262, 350, 330], I10: [1078, 262, 350, 330], I6: [0, 604, 580, 229], I7: [848, 604, 580, 229], bloom: [714, 422, 300] },
-  },
-};
-
-/* mix ------------------------------------------------------------------------------------------------------------ */
-
 type HeroMode = "arcs" | "bloom" | "rings" | "lens";
 const HERO: Record<HeroMode, [tag: string, title: string, sub: string]> = {
   arcs: ["ip-arcs", "Attention", "Arcs"], bloom: ["ip-bloom", "Attention", "Chords"], rings: ["ip-rings", "Answer", "Rings"], lens: ["ip-lens", "Logit", "Lens"],
@@ -1324,32 +1253,37 @@ const HERO: Record<HeroMode, [tag: string, title: string, sub: string]> = {
 /**
  * Scenes of the mix layout. The hero sits at the top left (`tl`) or the upper centre (`uc`). The `floats` cascade
  * beside it, each overlapping the one before and tagged with the selected head's value there, and the `dock` panels
- * line up in a rigid row. Opening a finding moves the panels to the scene for the finding's kind.
+ * line up in a rigid row. A `disc` sits on a seam of the hero: the selected head's attention as a polar disc, or every
+ * head's score in that metric as a wheel. Opening a finding moves the panels to the scene for the finding's kind.
  */
-interface Scene { at: "tl" | "uc"; hero: HeroMode; floats: string[]; dock: string[]; scores?: "induction" | "prev" }
+type Metric = "induction" | "prev" | "dla" | "ablate";
+interface Scene { at: "tl" | "uc"; hero: HeroMode; floats: string[]; dock: string[]; scores?: "induction" | "prev"; disc?: "polar" | Metric }
 const SCENES: Record<string, Scene> = {
-  base: { at: "tl", hero: "arcs", floats: ["I10", "I6", "I5"], dock: ["I9", "I7", "I8"] },
-  induct: { at: "uc", hero: "bloom", floats: ["I8", "I5"], dock: ["I9", "I6", "I7", "I10"], scores: "induction" },
-  prev: { at: "uc", hero: "bloom", floats: ["I8", "I5"], dock: ["I9", "I6", "I7", "I10"], scores: "prev" },
-  dla: { at: "tl", hero: "arcs", floats: ["I6", "I7", "I10"], dock: ["I5", "I9", "I8"] },
-  ablate: { at: "tl", hero: "arcs", floats: ["I7", "I6", "I5"], dock: ["I9", "I10", "I8"] },
-  emerge: { at: "uc", hero: "rings", floats: ["I10", "I9"], dock: ["I5", "I6", "I7", "I8"] },
+  base: { at: "tl", hero: "arcs", floats: ["I10", "I6", "I5"], dock: ["I9", "I7", "I8"], disc: "polar" },
+  induct: { at: "uc", hero: "bloom", floats: ["I8", "I5"], dock: ["I9", "I3", "I11", "I10"], scores: "induction", disc: "induction" },
+  prev: { at: "uc", hero: "bloom", floats: ["I8", "I5"], dock: ["I9", "I3", "I11", "I10"], scores: "prev", disc: "prev" },
+  dla: { at: "tl", hero: "arcs", floats: ["I6", "I7", "I10"], dock: ["I5", "I9", "I8"], disc: "dla" },
+  ablate: { at: "tl", hero: "arcs", floats: ["I7", "I6", "I5"], dock: ["I9", "I10", "I8"], disc: "ablate" },
+  emerge: { at: "uc", hero: "rings", floats: ["I10", "I9"], dock: ["I5", "I6", "I7", "I11"] },
   conf: { at: "tl", hero: "lens", floats: ["I10", "I6", "I9"], dock: ["I5", "I7", "I8"] },
 };
 /*
  * Each float overlaps the bottom corner of the one before it, where a ranked list has its smallest rows, so the
- * pattern and the answer chart come last in a cascade and draw whole.
+ * pattern and the answer chart come last in a cascade. At the top left the disc sits where the hero, the first float
+ * and the last meet, and at the upper centre it hangs from the hero's bottom edge over the dock.
  */
-const MIX_AT: Record<Scene["at"], { hero: Place; floats: Place[]; dock: Place[] }> = {
+const MIX_AT: Record<Scene["at"], { hero: Place; floats: Place[]; dock: Place[]; disc: Place }> = {
   tl: {
     hero: [0, 100, 760, 470],
-    floats: [[752, 124, 380, 330], [1040, 380, 388, 150], [780, 520, 648, 313]],
+    floats: [[752, 124, 380, 330], [1040, 380, 388, 150], [860, 520, 568, 313]],
     dock: [[0, 578, 248, 255], [254, 578, 248, 255], [508, 578, 252, 255]],
+    disc: [770, 452, 78],
   },
   uc: {
     hero: [258, 100, 842, 470],
     floats: [[24, 330, 388, 300], [950, 360, 478, 264]],
     dock: [[0, 100, 250, 200], [0, 640, 470, 193], [476, 640, 470, 193], [952, 640, 476, 193]],
+    disc: [679, 600, 76],
   },
 };
 const sceneOf = (finding: string | undefined) => (finding && SCENES[finding.split(":")[0]] ? finding.split(":")[0] : "base");
@@ -1363,6 +1297,7 @@ function mixPlaces(s: Scene) {
     const [x, y] = (out[c] = m.floats[i]);
     out[`t:${c}`] = [x, y - 22, 132, 16];
   });
+  if (s.disc) out[s.disc === "polar" ? "polar" : "wheel"] = m.disc;
   return out;
 }
 
@@ -1372,14 +1307,18 @@ const MIX_HTML = prompt() +
     <ax-segment slot="head" id="ip-mode" options="lens=TOP-1,mlp=MLP"></ax-segment>
     ${Object.entries(HERO).map(([k, [tag]]) => `<${tag} class="fill" data-hero="${k}"></${tag}>`).join("")}
   </ax-panel>` +
-  panel("I4", "Findings", "Scan", "I4", `<ax-issues class="fill"></ax-issues>`) +
-  patternPanel() +
-  panel("I6", "Direct", "Attribution", "I6", `<ip-bars metric="dla" class="fill"></ip-bars>`) +
-  panel("I7", "Ablation", "Sweep", "I7", `<ip-bars metric="ablate" class="fill"></ip-bars>`) +
-  panel("I8", "Induction", "Top heads", "I8", `<ip-bars metric="induction" class="fill"></ip-bars>`) +
-  panel("I9", "Answer", "By layer", "I9", `<ip-rank class="fill"></ip-rank>`) +
-  panel("I10", "Output", "Logits", "I10", `<ip-bars metric="next" class="fill"></ip-bars>`) +
-  ["I5", "I6", "I7", "I8", "I9", "I10"].map((c) => `<b class="ip-flow" data-at="t:${c}" data-bite></b>`).join("");
+  panel("I4", "Findings", "Scan", `<ax-issues class="fill"></ax-issues>`) +
+  panel("I3", "Attention", "All heads", `<ip-thumbs class="fill"></ip-thumbs>`) +
+  panel("I5", "Pattern", "Selected head", `<ip-pattern class="fill"></ip-pattern>`) +
+  panel("I6", "Direct", "Attribution", `<ip-bars metric="dla" class="fill"></ip-bars>`) +
+  panel("I7", "Ablation", "Sweep", `<ip-bars metric="ablate" class="fill"></ip-bars>`) +
+  panel("I8", "Induction", "Top heads", `<ip-bars metric="induction" class="fill"></ip-bars>`) +
+  panel("I9", "Answer", "By layer", `<ip-rank class="fill"></ip-rank>`) +
+  panel("I10", "Output", "Logits", `<ip-bars metric="next" class="fill"></ip-bars>`) +
+  panel("I11", "Head", "Scores", `<div class="ip-row">${["dla", "ablate", "induction"].map((m) => `<ip-grid metric="${m}" class="fill"></ip-grid>`).join("")}</div>`) +
+  ["I5", "I6", "I7", "I8", "I9", "I10"].map((c) => `<b class="ip-flow" data-at="t:${c}" data-bite></b>`).join("") +
+  `<div class="ip-disc" data-at="polar" data-bite><ip-polar class="fill"></ip-polar></div>` +
+  `<div class="ip-disc" data-at="wheel" data-bite><ip-wheel class="fill"></ip-wheel></div>`;
 
 /**
  * Wires the mix layout's hero and scenes. The hero's segment switches its view in place, and an opened finding moves
@@ -1411,6 +1350,7 @@ function mountMix(root: HTMLElement, collage: Collage, moved: () => void) {
       p.setAttribute("title", s.scores === "prev" ? "Prev token" : "Induction");
       p.querySelector("ip-bars")!.setAttribute("metric", s.scores);
     }
+    if (s.disc && s.disc !== "polar") root.querySelector("ip-wheel")!.setAttribute("metric", s.disc);
     for (const n of root.querySelectorAll<HTMLElement>(":scope > ax-panel[data-at]")) {
       const f = s.floats.includes(n.dataset.at!);
       n.toggleAttribute("data-bite", f);
@@ -1419,6 +1359,7 @@ function mountMix(root: HTMLElement, collage: Collage, moved: () => void) {
       else n.removeAttribute("variant");
     }
     collage.set(mixPlaces(s));
+    changed();
   };
   apply("base");
   let open = "";
@@ -1440,29 +1381,26 @@ function mountMix(root: HTMLElement, collage: Collage, moved: () => void) {
 }
 
 const LAYOUT_KEY = "ax.interp.layout";
-/** The narrowest stage that shows a collage. A narrower one shows the grid. */
-const COLLAGE_MIN = 1150;
+/** The narrowest stage that shows the mix. A narrower one shows the grid. */
+const MIX_MIN = 1150;
 
 function readLayout() {
   try {
-    return localStorage.getItem(LAYOUT_KEY) ?? "grid";
+    return localStorage.getItem(LAYOUT_KEY) === "grid" ? "grid" : "mix";
   } catch {
-    return "grid";
+    return "mix";
   }
 }
 
 export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = ip.d!;
-  const saved = readLayout();
-  const want = COLLAGES[saved] || saved === "mix" ? saved : "grid";
-  const wide = stage.clientWidth >= COLLAGE_MIN;
+  const want = readLayout();
+  const wide = stage.clientWidth >= MIX_MIN;
   const v = wide ? want : "grid";
-  const col = COLLAGES[v];
-  stage.innerHTML = `<div id="ip-root" data-v="${v}">${v === "mix" ? MIX_HTML : col ? col.html : GRID}</div>`;
+  stage.innerHTML = `<div id="ip-root" data-v="${v}">${v === "mix" ? MIX_HTML : GRID}</div>`;
   const root = stage.querySelector<HTMLElement>("#ip-root")!;
-  const collage = v === "mix" ? new Collage(root, mixPlaces(SCENES.base)) : col ? new Collage(root, col.places) : null;
   offerLayouts(root, {
-    options: `grid=GRID,mix=MIX,${Object.entries(COLLAGES).map(([k, c]) => `${k}=${c.label}`).join(",")}`,
+    options: "grid=GRID,mix=MIX",
     mode: want,
     active: v === want,
     persist: false,
@@ -1473,9 +1411,9 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
       stage.dispatchEvent(new Event("ax-reopen", { bubbles: true }));
     },
   });
-  // a stage that grows wide enough for the chosen collage, or shrinks below it, opens again in the other layout
+  // a stage that grows wide enough for the mix, or shrinks below it, opens again in the other layout
   const ro = new ResizeObserver(() => {
-    if (want !== "grid" && root.isConnected && stage.clientWidth >= COLLAGE_MIN !== wide) stage.dispatchEvent(new Event("ax-reopen", { bubbles: true }));
+    if (want !== "grid" && root.isConnected && stage.clientWidth >= MIX_MIN !== wide) stage.dispatchEvent(new Event("ax-reopen", { bubbles: true }));
   });
   ro.observe(stage);
 
@@ -1489,7 +1427,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     ]);
   }
 
-  // the flows of the chain name what each stage passes to the next for the selected head
+  // the tags of the floats give the selected head's value in each
   const flows = () => {
     const p = P(), [l, h] = ip.head;
     const A = p.attn[l][h][p.tokens.length - 1];
@@ -1499,7 +1437,6 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     const f1 = p.answer_rank.findIndex((r) => r === 0);
     const scores = root.querySelector('[data-at="I8"] ip-bars')?.getAttribute("metric") === "prev";
     const text: Record<string, string> = {
-      f1: `A ${A[k].toFixed(2)} ${show(p.tokens[k]).replace(/^·/, "")}`, f2: `DLA ${sgn(p.dla[l][h])}`, f3: `Δ ${p.logit_diff.toFixed(2)}`, f4: `ABL ${sgn(p.ablate[l][h])}`,
       "t:I5": `L${l}H${h} A ${A[k].toFixed(2)} ${show(p.tokens[k]).replace(/^·/, "")}`, "t:I6": `L${l}H${h} DLA ${sgn(p.dla[l][h])}`, "t:I7": `L${l}H${h} ABL ${sgn(p.ablate[l][h])}`,
       "t:I8": scores ? `L${l}H${h} PREV ${d.prev_token[l][h].toFixed(2)}` : `L${l}H${h} IND ${d.induction[l][h].toFixed(2)}`,
       "t:I9": f1 >= 0 ? `RANK 1 FROM L${f1}` : `RANK ${p.answer_rank[d.layers - 1] + 1} AT L${d.layers - 1}`, "t:I10": `Δ ${p.logit_diff.toFixed(2)}`,
@@ -1507,7 +1444,7 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     for (const n of root.querySelectorAll<HTMLElement>(".ip-flow")) n.textContent = text[n.dataset.at!] ?? "";
   };
   hub.addEventListener("change", flows, { signal: hub.signal });
-  if (v === "mix") mountMix(root, collage!, flows);
+  if (v === "mix") mountMix(root, new Collage(root, mixPlaces(SCENES.base)), flows);
 
   // discs are not panels, so they reveal after the panels around them
   stage.addEventListener("assemble", (e) => {

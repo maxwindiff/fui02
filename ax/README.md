@@ -312,24 +312,33 @@ The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its rev
 
 - Boxes stretch with each axis. Discs scale with the smaller axis, so they stay round.
 - A part listed later sits above the parts listed before it.
-- A part marked `data-bite` cuts a notch out of each panel below it that it overlaps, 6 px wider than the part, through a `clip-path`. The lower panel's frame and contents then stop short of the part, and the void shows around it.
+- A part marked `data-bite` cuts a notch out of each panel below it that it overlaps, 6 px wider than the part, through a `clip-path`. The lower panel's frame then stops short of the part, and the void shows around it.
+- The lower panel's contents step back from the edge that the part comes in over least deeply, so the notch falls on empty frame. When that edge would lose nearly half the panel, the contents stay and the part covers them.
 - Zoom still works, and a zoomed or docked panel drops its notch.
 - The tab-entry assembly starts the panels from the middle of the stage outwards, as in an orbit.
 - `set(places)` moves the parts to new places. Run inside `morph()`, it flies the panels there.
 
-The workbench header carries a layout segment for any app that offers layout modes. An app offers them by passing an object with `options`, `mode`, `active`, `persist` and `set()` to `offerLayouts(root, ...)`, and an orbit offers GRID | ORBIT this way. An app whose modes need a different set of views, as Interp's do, builds its stage for the chosen mode and fires `ax-reopen` on the stage from `set()`, and the workbench then opens the app again. Interp offers its grid, a mix and six collages, each built around overlaps:
+The workbench header carries a layout segment for any app that offers layout modes. An app offers them by passing an object with `options`, `mode`, `active`, `persist` and `set()` to `offerLayouts(root, ...)`, and an orbit offers GRID | ORBIT this way. An app whose modes need a different set of views, as Interp's do, builds its stage for the chosen mode and fires `ax-reopen` on the stage from `set()`, and the workbench then opens the app again. Interp offers its grid and a mix built from overlapping parts:
 
-| Mode | Parts |
-|---|---|
-| MIX | A hero panel at the top left or upper centre, switching between attention arcs, attention chords, answer rings and the logit lens. A rigid findings panel and a dock row of panels stand around it, and two or three floats cascade beside it with a tag each for the selected head's value. Opening a finding moves the panels through `morph()` to a scene for its kind: the hero takes the view and place that fit, the panels on the finding's evidence float, and the rest dock. A finding about heads also selects its first head. |
-| WHEEL | All 144 heads' induction scores as a wheel of bars, on the seam between the selected head's pattern and the DLA grid with its ranked heads. The answer's rank and lens probability by layer run along the bottom. |
-| RINGS | A ring per layer for the answer's lens probability and rank, hanging from the prompt band over the corners of the logit lens and the residual norms. |
-| ARCS | The last token's attention as arcs, the mean of all heads in grey and the selected head in blue. The pattern panel overlaps the arcs and the head score grids, since it shows one of those heads. |
-| CHAIN | A cascade of overlapping stages from all heads' attention to the selected head's pattern, the ranked DLA and the output logits, with tags at each overlap for what the selected head passes on. The ablation bars, findings and head scatter sit around it. |
-| JUNCTION | The selected head's attention as a polar disc at the corner shared by the logit lens, the DLA grid and the ablation grid. |
-| BLOOM | Every token on a rim with chords for the mean attention between them, biting the inner corners of the prompt, the answer by layer, the DLA ranking and the ablation ranking. |
+- A hero panel at the top left or upper centre switches between attention arcs, attention chords, answer rings and the logit lens.
+- The findings panel and the prompt never move. A dock row of plain panels stands under or around the hero.
+- Two or three floats cascade beside the hero without a frame of their own, each with a tag for the selected head's value in it.
+- A disc sits on a seam of the hero: the selected head's attention as a polar disc, or all 144 heads' scores in one metric as a wheel.
 
-The views in the collages share the hub's record ids with the grid's views, so a head, token or layer lit in one lights in every other. Like an orbit, a collage needs a stage at least 1150 px wide, and a narrower stage shows the grid.
+Opening a finding moves the panels through `morph()` to a scene for its kind:
+
+| Finding | Hero | Floats | Disc |
+|---|---|---|---|
+| none open | arcs, top left | output logits, DLA, pattern | polar |
+| induction heads, previous-token heads | chords, upper centre | head scores, pattern | wheel of that score |
+| heads that write the answer or the foil | arcs, top left | DLA, ablation, output logits | wheel of DLA |
+| heads the answer depends on | arcs, top left | ablation, DLA, pattern | wheel of ablation |
+| answer appears at layer N | rings, upper centre | output logits, answer by layer | none |
+| low-confidence prediction | logit lens, top left | output logits, DLA, answer by layer | none |
+
+The other panels dock or hide, among them the attention thumbnails and the DLA, ablation and induction grids. A finding about heads also selects its first head.
+
+The views in the mix share the hub's record ids with the grid's views, so a head, token or layer lit in one lights in every other. Like an orbit, the mix needs a stage at least 1150 px wide, and a narrower stage shows the grid.
 
 `unfold(node)` types the children of `node` in row by row. Each row wipes in from the left in six steps, 28ms after the row above it. Opened findings and dev panel sections use it.
 

@@ -2,7 +2,7 @@ import { AxCanvas, alpha, fmt, hub, within, cornerMark, type Spot, type Theme } 
 import { ip, P, show, drawTok, changed, brackets } from "./interp";
 
 /*
- * Views for the collage layouts of Interp. Each reads the shared state in `ip`, redraws on the hub's `change`, and
+ * Views for the mix layout of Interp. Each reads the shared state in `ip`, redraws on the hub's `change`, and
  * links heads, tokens and layers through the same record ids as the grid's views: `head:L:H`, `tok:T` and `layer:L`.
  */
 
@@ -387,7 +387,8 @@ export class HeadWheel extends IpView {
     g.lineWidth = 1;
     const hv = v[sl][sh];
     this.label(name(sl, sh), cx, cy - 10, th.accent, 12, "center", 1, false, 700);
-    this.label(`${this.str("metric", "induction").slice(0, 3).toUpperCase()} ${signed ? sg(hv) : hv.toFixed(2)}`, cx, cy + 6, alpha(th.text, 0.7), 7.5, "center");
+    const key = { induction: "IND", prev: "PREV", dla: "DLA", ablate: "ABL" }[this.str("metric", "induction")] ?? "";
+    this.label(`${key} ${signed ? sg(hv) : hv.toFixed(2)}`, cx, cy + 6, alpha(th.text, 0.7), 7.5, "center");
     this.label("144 HEADS", cx, cy + 18, alpha(th.text, 0.35), 6.5, "center");
   }
 }
