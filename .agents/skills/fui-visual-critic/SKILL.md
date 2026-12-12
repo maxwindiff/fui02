@@ -26,6 +26,25 @@ This outputs:
 - `.fui-capture/interaction-sheet.png` — before / hover / click sequence (when `--interact` is passed)
 - `.fui-capture/report.md` — console/runtime errors, SVG/Canvas count, and viewport overflow check
 
+## Step 1b: Measure Frame Times in a Real Browser
+
+Headless captures show what a frame looks like, but they hide compositing and raster costs, so a screen that captures cleanly can still stutter on a real display. For every interaction that moves or redraws much of the screen (opening a finding, switching a mode, a layout morph), measure frame times in a real Chrome window at a device pixel ratio of 2, for example through Claude in Chrome's JavaScript tool:
+
+```js
+const meas = async (act, ms = 1100) => {
+  let last = performance.now(), run = true;
+  const gaps = [];
+  const f = (t) => { gaps.push(t - last); last = t; if (run) requestAnimationFrame(f); };
+  requestAnimationFrame(f);
+  act();
+  await new Promise((z) => setTimeout(z, ms));
+  run = false;
+  return gaps.filter((g) => g > 25).reduce((a, b) => a + b, 0); // ms spent in dropped frames
+};
+```
+
+Elements opened through a gesture often animate only after a real pointer press, so dispatch `pointerdown` and `pointerup` before `click()`. Repeat each measurement and alternate the variants, since the machine's load makes single runs noisy. To find the cost, hide one layer at a time (`display: none` on an overlay, or a CSS override that drops a blend mode or mask) and compare. A `long-animation-frame` entry with no scripts in it points at paint or compositing, not JavaScript.
+
 ## Step 2 — Run Visual Critique
 
 Choose whichever fits your current harness:
@@ -78,6 +97,8 @@ Revise and re-capture if **any** of the following occur:
 4. Fewer than **5 distinct typographic tiers** or non-tabular jittery counters.
 5. `boot-sheet.png` pops in all at once, or `idle-sheet.png` is visually dead/static across 2.5s.
 6. Any console/runtime error or unintentional scroll overflow in `report.md`.
+7. An interaction drops more than about 100 ms of frames in Step 1b, or idle frames take longer than 25 ms.
+8. Any text in the UI explains how to use the UI (see `fui-typography-design`).
 
 ## Iteration Loop
 

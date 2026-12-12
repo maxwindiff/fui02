@@ -56,3 +56,8 @@ Even untouched for 5 seconds, the screen must visibly breathe like live telemetr
 - Always pair live numeric updates with `font-variant-numeric: tabular-nums` and fixed min-widths so ticking values never jitter adjacent chrome.
 - Respect `prefers-reduced-motion`: provide a clean fallback that disables ambient sweeps/scrambles while preserving crisp state clarity (while keeping default animation active for normal viewing and visual capture).
 - Use `requestAnimationFrame` cleanly (throttled for stepped telemetry ticks) so idle captures in `tools/fui_capture.mjs` visibly show smooth, purposeful progression across `boot-sheet.png` and `idle-sheet.png`.
+- Keep full-screen overlays (leader lines, reticles, scan layers above the whole page) cheap to repaint, since anything animating inside them repaints the whole layer at the display's pixel density:
+  - Never put `mix-blend-mode` on an overlay or its children. The browser then composites the entire page under it on every frame. Blend marks inside a canvas (`globalCompositeOperation = "lighter"`) instead.
+  - Never give each SVG element its own full-screen `mask` or `filter`. Each one costs a full-screen pass per frame. Put one mask on a group that holds all the masked elements.
+  - Hide the overlay while panels move through a view transition or layout morph, and replay its entry animation once they land. Two full-screen animations at once drop frames even when each runs smoothly alone.
+- Check smoothness in a real browser at a device pixel ratio of 2 (see Step 1b of `fui-visual-critic`). Headless Chrome renders without the GPU compositing path, so it hides most of these costs.

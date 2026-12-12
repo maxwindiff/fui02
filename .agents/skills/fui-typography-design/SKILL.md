@@ -21,7 +21,7 @@ Every screen should visibly express at least 5 distinct tiers (varying scale, we
 
 ## 2. Replace Prose with Telemetry Micro-Syntax
 
-Never write paragraphs of explanatory web copy inside an FUI panel. Convert prose into scannable instrument syntax:
+Never write paragraphs of explanatory web copy inside an FUI panel. Labels name data, units and states only. No text explains how the UI works or what to do with it ("Click a head to inspect it", "Items appear here as a tree", "Drag to pan"). If a control or view needs such text to be understood, redesign the control or view instead. Convert prose into scannable instrument syntax:
 - **Index prefixes & delimiters:** `01 // CORE`, `SYS::THERMAL`, `NODE [B-07]`, `SEC 04 | ACTIVE`.
 - **Explicit units separated stylistically:** Render values bold/bright (`248.4`) and units smaller/dimmer (`m/s`, `dBm`, `GHz`, `°K`) right beside or superscripted.
 - **Inverted highlight badges:** Use solid accent fill with knocked-out background-colored text (e.g., `#06090f` text on `#7fe3ff` fill) sparingly for **active mode** or **critical fault** tags—never as generic pill badges everywhere.
@@ -49,3 +49,4 @@ Never write paragraphs of explanatory web copy inside an FUI panel. Convert pros
 - Varying only font size without varying tracking, casing, opacity, tabular alignment, or framing chrome.
 - Non-tabular proportional fonts on updating counters (causes ugly jitter).
 - Long multi-sentence paragraphs or marketing copy inside instrument panels.
+- Hints, empty-state instructions or captions that tell the viewer how to operate the screen.
