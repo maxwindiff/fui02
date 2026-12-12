@@ -9,22 +9,28 @@ import { CAUSE, CAUSE_TONE, EVERY, N, S, getFleet, gpuCard } from "./fleet";
  *     network that sum to it
  *   - data, compute, network: the lateness in one cause
  *   - blame: the rack's share of the steps so far in which it held the critical path
- * A second value can hang below the floor. The loss stands on the back wall and the current step's cross-section
- * on the right wall, under lanes of per-rack values at that step. Each region of the terrain standing above a
+ * A second value can hang below the floor. The loss lies on the floor in front of the box, with the step axis shared
+ * with the terrain, and the current step's cross-section stands on the right wall, under lanes of per-rack values at
+ * that step. Each region of the terrain standing above a
  * threshold gets a bracketed box with a pinned label.
  */
 
 export type Height = "slow" | "blame" | "data" | "compute" | "network";
 export type Down = "off" | "blame" | "spread";
-export type View = "flat" | "front" | "iso";
+export type View = "flat" | "top" | "iso";
 
 export const terrain = { height: "slow" as Height, down: "off" as Down, view: "flat" as View };
 
 const CAMS: Record<View, { yaw: number; pitch: number }> = {
   flat: { yaw: 0, pitch: 0 },
-  front: { yaw: 0, pitch: 0.24 },
-  iso: { yaw: -0.72, pitch: 0.19 },
+  top: { yaw: 0, pitch: 1.55 },
+  iso: { yaw: -0.72, pitch: 0.36 },
 };
+/**
+ * The camera's altitude above which the terrain flattens into a heatmap, and below which it rises again. The gap
+ * between them keeps a drag near the threshold from flipping the view back and forth.
+ */
+const HEAT_ON = (85 * Math.PI) / 180, HEAT_OFF = (80 * Math.PI) / 180;
 /** The wheel zoom's range, as a multiple of a fit of the whole box. */
 const ZMIN = 0.6, ZMAX = 4;
 
@@ -37,7 +43,9 @@ const R = 128, PER = N / R;
 /** The margin between the data and the walls, as a share of the floor across and back to front. */
 const MX = 0.035, MY = 0.06;
 /** The height a region must rise above to get a box, the height of the box labels, and the deepest value below the floor, in terrain units. */
-const PLANE = 0.56, PIN = 1.45, DZ = 0.8;
+const PLANE = 0.56, PIN = 1.3, DZ = 0.8;
+/** The loss chart on the floor in front of the box, from its edge nearer the box to its edge nearer the camera. */
+const APRON: [number, number] = [-0.26, -0.7];
 /** The height of the right wall: the section up to 1, then four lanes of per-rack values. */
 /** The corner radius of the floor and the height of the border wall around it, in the box's units. */
 const ROUND = 0.06, RIM = 0.39;
@@ -306,6 +314,9 @@ export class TrainTerrain extends AxCanvas {
   private pitch = CAMS.flat.pitch;
   private from = { ...CAMS.flat };
   private shown: View = "flat";
+  /** Whether the terrain shows as a heatmap, and the morph's value when the last switch started. */
+  private heat = false;
+  private heatFrom = 0;
   private dragged = false;
   /** True while a drag turns the camera; the terrain then leaves out every other quiet ridge, its glow and its lifted contours. */
   private moving = false;
@@ -314,8 +325,7 @@ export class TrainTerrain extends AxCanvas {
   private pan = { x: 0, y: 0 };
   private series: { slow: Float32Array; step: Float32Array; cause: Uint8Array; worst: Float32Array } | null = null;
   private span: { of: ArrayLike<number>; lo: number; hi: number } | null = null;
-  private gsm: { of: ArrayLike<number>; v: Float32Array } | null = null;
-  private rl: { of: unknown; v: Float32Array[] } | null = null;
+  private rl: { of: unknown; lo: Float32Array; hi: Float32Array } | null = null;
   /** The step of the open finding's emblem, so that a leader to that step ends on the emblem. */
   private emblem: number | null = null;
   private cache: { key: string; grid: Grid } | null = null;
@@ -493,13 +503,10 @@ export class TrainTerrain extends AxCanvas {
     }
     if (id.startsWith("eval:")) {
       const s = Number(id.slice(5)), e = run.d.events.find((x) => x.kind === "eval" && x.step === s);
-      return e ? at(X(s), 1, this.lossZ(e.val!)) : null;
+      return e ? at(X(s), this.lossY(e.val!), 0) : null;
     }
-    if (id.startsWith("gnorm:")) {
-      const s = Math.min(steps - 1, Number(id.slice(6)));
-      return at(X(s), 1, this.gnZ(this.gnorm()[s]));
-    }
-    if (id === "forecast") return at(X(steps - 1), 1, this.lossZ(run.fit ? run.fit.a + run.fit.b * Math.pow(steps - 1, -run.fit.c) : run.ewma[steps - 1]));
+    if (id.startsWith("gnorm:")) return at(X(Math.min(steps - 1, Number(id.slice(6)))), 0, RIM);
+    if (id === "forecast") return at(X(steps - 1), this.lossY(run.fit ? run.fit.a + run.fit.b * Math.pow(steps - 1, -run.fit.c) : run.ewma[steps - 1]), 0);
     return null;
   }
 
@@ -515,18 +522,21 @@ export class TrainTerrain extends AxCanvas {
     return MY + (1 - (r + 0.5) / R) * (1 - 2 * MY);
   }
 
-  /** Loss on the back wall, from the lowest EWMA loss at 0.7 up to the highest at 1.9 terrain units. */
-  private lossZ(v: number) {
+  /**
+   * Loss as depth on the floor's apron: the lowest EWMA loss lies at the edge nearer the camera and the highest at
+   * the edge nearer the box, so the chart reads upright from a raised camera.
+   */
+  private lossY(v: number) {
     if (this.span?.of !== run.ewma) {
       let lo = Infinity, hi = -Infinity;
       for (let i = 20; i < run.ewma.length; i++) (lo = Math.min(lo, run.ewma[i])), (hi = Math.max(hi, run.ewma[i]));
       this.span = { of: run.ewma, lo, hi };
     }
-    const { lo, hi } = this.span;
-    return 0.7 + 1.2 * ((v - lo) / Math.max(1e-6, hi - lo));
+    const { lo, hi } = this.span, [yn, yf] = APRON, k = (v - lo) / Math.max(1e-6, hi - lo);
+    return yf + 0.05 + (yn - yf - 0.1) * Math.max(-0.08, Math.min(1.08, k));
   }
 
-  /** Each rank's own loss, smoothed as the run's loss is, for the back edge of the strip behind the loss curve. */
+  /** The lowest and highest of the ranks' own losses at each step, smoothed as the run's loss is. */
   private rankLoss() {
     const d = run.d!;
     if (this.rl?.of !== d) {
@@ -534,26 +544,103 @@ export class TrainTerrain extends AxCanvas {
         let e = rk.loss[0];
         return Float32Array.from(rk.loss, (x) => (e = e * 0.96 + x * 0.04));
       });
-      this.rl = { of: d, v };
+      const n = v[0].length, lo = new Float32Array(n), hi = new Float32Array(n);
+      for (let s = 0; s < n; s++) (lo[s] = Math.min(...v.map((x) => x[s]))), (hi[s] = Math.max(...v.map((x) => x[s])));
+      this.rl = { of: d, lo, hi };
     }
-    return this.rl.v;
+    return this.rl;
   }
 
-  /** Rank 0's grad norm, smoothed so the back wall shows its trend; the anchors point at the same curve. */
-  private gnorm() {
-    const raw = run.d!.ranks[0].gnorm;
-    if (this.gsm?.of !== raw) {
-      const v = new Float32Array(raw.length);
-      let m = raw[0];
-      for (let s = 0; s < raw.length; s++) v[s] = m += (raw[s] - m) * 0.08;
-      this.gsm = { of: raw, v };
+  /**
+   * Draws the loss on the floor in front of the box, fading in as the camera rises off the floor:
+   *   - the band between the lowest and highest of the ranks' own losses
+   *   - the run's loss as a glowing line, and its forecast dashed
+   *   - each evaluation's loss as a marker on a stem from the run's loss at its step, so the stem's length is the
+   *     gap between validation and training loss
+   */
+  private apron(th: Theme, P: (x: number, y: number, z: number) => [number, number], SX: (s: number) => number) {
+    const g = this.g, d = run.d!, a = Math.min(1, Math.max(0, (this.pitch - 0.05) / 0.15));
+    if (!a) return;
+    const [yn, yf] = APRON, x0 = MX, x1 = 1 - MX, cur = run.cursor, steps = d.meta.steps, Y = (v: number) => this.lossY(v);
+    const path = (pts: [number, number][]) => {
+      const p = new Path2D();
+      pts.forEach((q, i) => (i ? p.lineTo(...q) : p.moveTo(...q)));
+      return p;
+    };
+    Y(run.ewma[0]);
+    g.save();
+    g.globalAlpha = a;
+    const panel = path([P(x0, yn, 0), P(x1, yn, 0), P(x1, yf, 0), P(x0, yf, 0)]);
+    panel.closePath();
+    g.fillStyle = alpha(th.void, 0.55);
+    g.fill(panel);
+    g.lineWidth = 1;
+    g.strokeStyle = alpha(th.text, 0.18);
+    g.stroke(panel);
+    // levels every 0.5 in loss, or every 1 or 2 where the camera crowds them
+    const { lo, hi } = this.span!;
+    let dv = 0.5;
+    while (dv < 4 && Math.hypot(P(x0, Y(lo), 0)[0] - P(x0, Y(lo + dv), 0)[0], P(x0, Y(lo), 0)[1] - P(x0, Y(lo + dv), 0)[1]) < 13) dv *= 2;
+    for (let v = Math.ceil(lo / dv) * dv; v <= hi; v += dv) {
+      const [lx, ly] = P(x0, Y(v), 0), [rx, ry] = P(x1, Y(v), 0);
+      this.hair(lx, ly, rx, ry, th.text, 0.1);
+      this.label(v.toFixed(1), lx - 5, ly, alpha(th.text, 0.55), 7, "right");
     }
-    return this.gsm.v;
-  }
+    for (let st = 500; st < steps; st += 500) {
+      const [ax, ay] = P(SX(st), yn, 0), [bx, by] = P(SX(st), yf, 0);
+      this.hair(ax, ay, bx, by, th.text, 0.07);
+    }
 
-  /** Grad norm on the back wall, in a band above where the loss settles, so the terrain never hides it. */
-  private gnZ(v: number) {
-    return 1.3 + 0.2 * Math.min(2, v);
+    const rl = this.rankLoss(), top: [number, number][] = [], bot: [number, number][] = [], line: [number, number][] = [];
+    for (let st = 0; st <= cur; st += 4) {
+      top.push(P(SX(st), Y(rl.hi[st]), 0));
+      bot.push(P(SX(st), Y(rl.lo[st]), 0));
+      line.push(P(SX(st), Y(run.ewma[st]), 0));
+    }
+    const band = path([...top, ...bot.reverse()]);
+    band.closePath();
+    g.fillStyle = alpha(th.s1, 0.16);
+    g.fill(band);
+    this.glow(path(line), th.s1, 1.3);
+    if (run.fit && cur > 600) {
+      const fit = run.fit, fp: [number, number][] = [];
+      for (let st = cur; st < steps; st += 20) fp.push(P(SX(st), Y(fit.a + fit.b * Math.pow(st, -fit.c)), 0));
+      g.setLineDash([3, 3]);
+      g.lineWidth = 1;
+      g.strokeStyle = alpha(th.s1, 0.55);
+      g.stroke(path(fp));
+      g.setLineDash([]);
+    }
+    for (const e of d.events) {
+      if (e.kind !== "eval" || e.step > cur) continue;
+      const lit = hub.isLit(`eval:${e.step}`), ink = lit ? th.accent : th.s3;
+      const [ax, ay] = P(SX(e.step), Y(run.ewma[e.step]), 0), [vx, vy] = P(SX(e.step), Y(e.val!), 0);
+      this.hair(ax, ay, vx, vy, ink, 0.6);
+      g.fillStyle = ink;
+      g.fillRect(vx - 2, vy - 2, 4, 4);
+    }
+    {
+      const [ax, ay] = P(SX(cur), yn, 0), [bx, by] = P(SX(cur), yf, 0);
+      this.hair(ax, ay, bx, by, th.accent, 0.45, [2, 3]);
+      const [cx, cy] = P(SX(cur), Y(run.ewma[cur]), 0);
+      g.fillStyle = alpha(th.void, 0.8);
+      g.fillRect(cx + 4, cy - 15, 38, 11);
+      this.label(run.ewma[cur].toFixed(3), cx + 6, cy - 9.5, th.s1, 8.5, "left", 1, true, 600);
+    }
+    // the key on a second row under the cause legend, in the canvas's corner
+    {
+      let x = 12;
+      const y = 30;
+      const key = (name: string, ink: string, mark: (x: number) => void) => {
+        mark(x);
+        this.label(name, x + 14, y, ink, 7, "left", 1, true, 600);
+        x += 14 + g.measureText(name).width + 16;
+      };
+      key("TRAIN LOSS", th.s1, (x) => this.hair(x, y, x + 10, y, th.s1, 1));
+      key("VAL", th.s3, (x) => ((g.fillStyle = th.s3), g.fillRect(x + 3, y - 2, 4, 4)));
+      key("RANK SPREAD", alpha(th.text, 0.7), (x) => ((g.fillStyle = alpha(th.s1, 0.35)), g.fillRect(x, y - 3, 10, 6)));
+    }
+    g.restore();
   }
 
   protected describe() {
@@ -627,22 +714,30 @@ export class TrainTerrain extends AxCanvas {
       this.yaw = this.from.yaw + (to.yaw - this.from.yaw) * k;
       this.pitch = this.from.pitch + (to.pitch - this.from.pitch) * k;
     }
-    // the box is 1.8 across, 1 deep and 0.5 high per terrain unit; the back wall rises to 2 units
-    const BX = 1.8, BY = 1, BZ = 0.5, TOP = 2;
+    // m runs from 0 for the terrain to 1 for the heatmap, which lays every height flat on the floor
+    const mNow = this.heatFrom + ((this.heat ? 1 : 0) - this.heatFrom) * this.eased("heat");
+    if (this.heat ? this.pitch < HEAT_OFF : this.pitch > HEAT_ON) {
+      this.heat = !this.heat;
+      this.heatFrom = mNow;
+      this.tween("heat", 450);
+    }
+    const m = this.heatFrom + ((this.heat ? 1 : 0) - this.heatFrom) * this.eased("heat");
+    // the box is 1.8 across, 1 deep and 0.5 high per terrain unit, with room above the terrain for its boxes
+    const BX = 1.8, BY = 1, BZ = 0.5 * (1 - m), TOP = 1.15;
     const cy0 = Math.cos(this.yaw), sy0 = Math.sin(this.yaw), sp = Math.sin(this.pitch), cp = Math.cos(this.pitch);
     const raw = (x: number, y: number, z: number): [number, number] => {
       const X = (x - 0.5) * BX, Y = (y - 0.5) * BY, Z = z * BZ;
       return [X * cy0 - Y * sy0, -((X * sy0 + Y * cy0) * sp + Z * cp)];
     };
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const x of [0, 1]) for (const y of [-0.12, 1]) for (const z of [U ? -DZ : 0, TOP]) {
+    for (const x of [0, 1]) for (const y of [APRON[1], 1]) for (const z of [U ? -DZ : 0, TOP]) {
       const [a, b] = raw(x, y, z);
       (x0 = Math.min(x0, a)), (x1 = Math.max(x1, a)), (y0 = Math.min(y0, b)), (y1 = Math.max(y1, b));
     }
     // the side callouts need room beside the box only once the camera turns, and a flat camera stands closer, so
     // the margins and the fit change smoothly with the turn and the tilt
     const turn = Math.min(1, Math.abs(this.yaw) / 0.5), close = (1 - turn) * Math.max(0, 1 - this.pitch / 0.4);
-    const ml = 112, mr = 70 + 70 * turn, mt = 30, mb = 22;
+    const ml = 112, mr = 70 + 70 * turn, mt = 46, mb = 22;
     // a fit of the whole box, then the wheel zoom about the canvas centre and its offset
     const kf = (1 + 0.08 * close) * Math.min((this.w - ml - mr) / (x1 - x0), (this.h - mt - mb) / (y1 - y0)), k = kf * this.zoom;
     const fx = ml + (this.w - ml - mr - (x1 - x0) * kf) / 2 - x0 * kf, fy = mt + (this.h - mt - mb - (y1 - y0) * kf) / 2 - y0 * kf;
@@ -840,7 +935,7 @@ export class TrainTerrain extends AxCanvas {
     const Ax = A1 - A0, Bx = B1 - B0, Ay = A2 - A0, By = B2 - B0, Bz = B3 - B0;
     const XC = Float32Array.from({ length: C }, (_, c) => xs(c));
     const hov = this.hover && !this.moving ? this.pick(this.hover.x, this.hover.y) : null;
-    const cam = `${this.yaw.toFixed(4)}|${this.pitch.toFixed(4)}|${this.w}|${this.h}|${terrain.height}|${terrain.down}|${up}|${this.moving}|${this.zoom}|${this.pan.x}|${this.pan.y}`;
+    const cam = `${this.yaw.toFixed(4)}|${this.pitch.toFixed(4)}|${this.w}|${this.h}|${terrain.height}|${terrain.down}|${up}|${this.moving}|${this.zoom}|${this.pan.x}|${this.pan.y}|${m.toFixed(3)}`;
 
     // the floor, the back wall and the left rim change with the camera and the replay column, not every step
     this.layer("back", cam, () => {
@@ -891,7 +986,7 @@ export class TrainTerrain extends AxCanvas {
       }
       const o = P(MX, 1 - MY, 0), ax = P(1 - MX, 1 - MY, 0), by = P(MX, MY, 0);
       g.save();
-      g.globalAlpha = 0.3 + 0.55 * Math.max(0, (this.pitch - 0.3) / 1.2);
+      g.globalAlpha = 0.3 + 0.55 * Math.max(0, (this.pitch - 0.3) / 1.2) + 0.15 * m;
       g.transform((ax[0] - o[0]) / C, (ax[1] - o[1]) / C, (by[0] - o[0]) / R, (by[1] - o[1]) / R, o[0], o[1]);
       g.imageSmoothingEnabled = false;
       g.drawImage(this.floor.cv, 0, 0);
@@ -917,124 +1012,19 @@ export class TrainTerrain extends AxCanvas {
       g.strokeStyle = alpha(th.text, 0.18);
       g.stroke();
 
-      // behind the floor, two planes of an open 3D grid: the loss's plane at the floor's back edge and a fainter one
-      // further back. Their lines run past the chart and fade with distance from it, and at each crossing of major
-      // lines a cross stands with a line in depth joining the two planes and fading on past the back one.
-      {
-        // a line from a to b whose ink fades in over the first `fa` of its length and out over the last `fb`
-        const fade = (a: [number, number, number], b: [number, number, number], peak: number, fa: number, fb: number) => {
-          if (peak <= 0.002) return;
-          const pa = P(...a), pb = P(...b), gr = g.createLinearGradient(pa[0], pa[1], pb[0], pb[1]);
-          gr.addColorStop(0, alpha(th.text, fa ? 0 : peak));
-          gr.addColorStop(Math.max(0.001, fa), alpha(th.text, peak));
-          gr.addColorStop(Math.min(0.999, 1 - fb), alpha(th.text, peak));
-          gr.addColorStop(1, alpha(th.text, fb ? 0 : peak));
-          g.strokeStyle = gr;
-          g.beginPath();
-          g.moveTo(...pa);
-          g.lineTo(...pb);
-          g.stroke();
-        };
-        const H = TOP + 0.9, W0 = -0.35, W1 = 1.35, BACK = 1.4;
-        // how much a crossing at step st and height z fades, away from the chart's span
-        const near = (st: number, z: number) => (st < 0 || st > steps ? 0.45 : 1) * (z > TOP ? 1 - (z - TOP) / (H - TOP) : 1);
-        g.lineWidth = 1;
-        for (const [y, k] of [[1, 1], [BACK, 0.22]] as const) {
-          for (let st = -500; st <= steps + 500; st += 250) {
-            if (k < 1 && st % 500) continue;
-            fade([SX(st), y, 0], [SX(st), y, H], (st % 500 ? 0.05 : 0.11) * k * near(st, 0), 0.02, 0.45);
-          }
-          for (let z = 0.25; z < H; z += 0.25) {
-            if (k < 1 && z % 0.5) continue;
-            fade([W0, y, z], [W1, y, z], (z % 0.5 ? 0.05 : 0.11) * k * near(steps / 2, z), 0.25, 0.25);
-          }
-        }
-        for (let st = -500; st <= steps + 500; st += 500)
-          for (let z = 0; z < H; z += 0.5) {
-            const a = near(st, z);
-            fade([SX(st), 1, z], [SX(st), BACK + 0.15, z], 0.08 * a, 0, 0.75);
-            for (const [y, k] of [[1, 0.5], [BACK, 0.12]] as const) {
-              if (!z) continue;
-              const [cx, cy] = P(SX(st), y, z);
-              g.fillStyle = alpha(th.text, k * a);
-              g.fillRect(cx - 2.5, cy - 0.5, 5, 1);
-              g.fillRect(cx - 0.5, cy - 2.5, 1, 5);
-            }
-          }
-      }
       band(true, 0.12);
       rings(true);
 
     });
     g = this.g;
 
-    // the back wall: loss with a halo, its forecast, validation points, and grad norm above it. From a raised camera
-    // it draws behind the terrain; from a flat one the terrain stands over it in the same plane, so it draws on top.
-    const lossWall = () => {
-      const gp = new Path2D(), lp = new Path2D();
-      const gsm = this.gnorm();
-      // Behind the loss, a strip runs back in depth to the highest of the ranks' own losses, so the curve reads as a
-      // line from a flat camera and as a ribbon from a raised one, twisting where one rank's loss rises above the rest.
-      {
-        const rl = this.rankLoss(), D = 1.07, hi = (s: number) => Math.max(...rl.map((v) => v[s]));
-        const band = new Path2D(), back = new Path2D(), pts: [number, number][] = [];
-        for (let s = 0; s <= run.cursor; s += 4) pts.push(P(SX(s), 1, this.lossZ(run.ewma[s])));
-        const far: [number, number][] = [];
-        for (let s = 0; s <= run.cursor; s += 4) far.push(P(SX(s), D, this.lossZ(hi(s))));
-        [...pts, ...far.reverse()].forEach((q, i) => (i ? band.lineTo(...q) : band.moveTo(...q)));
-        band.closePath();
-        g.fillStyle = alpha(th.s1, 0.1);
-        g.fill(band);
-        far.reverse().forEach((q, i) => (i ? back.lineTo(...q) : back.moveTo(...q)));
-        g.lineWidth = 1;
-        g.strokeStyle = alpha(th.s1, 0.3);
-        g.stroke(back);
-        const [ax, ay] = P(SX(run.cursor), 1, this.lossZ(run.ewma[run.cursor])), [bx, by] = P(SX(run.cursor), D, this.lossZ(hi(run.cursor)));
-        this.hair(ax, ay, bx, by, alpha(th.s1, 0.5), 1);
-      }
-      for (let s = 0; s <= run.cursor; s += 4) {
-        const [lx, ly] = P(SX(s), 1, this.lossZ(run.ewma[s]));
-        s ? lp.lineTo(lx, ly) : lp.moveTo(lx, ly);
-        const [gx, gy] = P(SX(s), 1, this.gnZ(gsm[s]));
-        s ? gp.lineTo(gx, gy) : gp.moveTo(gx, gy);
-      }
-      g.lineWidth = 1;
-      g.strokeStyle = alpha(th.s4, 0.7);
-      g.stroke(gp);
-      const [gx0, gy0] = P(MX, 1, this.gnZ(1));
-      this.label("GRAD NORM", gx0, gy0 - 10, alpha(th.s4, 0.8), 6.5);
-      this.glow(lp, th.s1, 1.3);
-      if (run.fit && run.cursor > 600) {
-        const fit = run.fit, fp = new Path2D();
-        for (let s = run.cursor; s < steps; s += 20) {
-          const [fx, fy] = P(SX(s), 1, this.lossZ(fit.a + fit.b * Math.pow(s, -fit.c)));
-          s === run.cursor ? fp.moveTo(fx, fy) : fp.lineTo(fx, fy);
-        }
-        g.setLineDash([3, 3]);
-        g.lineWidth = 1;
-        g.strokeStyle = alpha(th.s1, 0.5);
-        g.stroke(fp);
-        g.setLineDash([]);
-      }
-      for (const e of d.events) {
-        if (e.kind !== "eval" || e.step > run.cursor) continue;
-        const [vx, vy] = P(SX(e.step), 1, this.lossZ(e.val!));
-        g.fillStyle = hub.isLit(`eval:${e.step}`) ? th.accent : th.s3;
-        g.fillRect(vx - 2, vy - 2, 4, 4);
-      }
-      const [tx, ty] = P(MX, 1, TOP);
-      this.label("LOSS", tx, ty + 8, alpha(th.text, 0.55), 7);
-      const [cx, cy] = P(SX(run.cursor), 1, this.lossZ(run.ewma[run.cursor]));
-      this.label(run.ewma[run.cursor].toFixed(3), cx + 5, cy - 6, th.s1, 8);
-    };
-    const lossOnTop = this.pitch < 0.12;
-    if (!lossOnTop) lossWall();
-
     // everything from the right wall to the front rim, again redrawn only when the camera, column or highlight changes
     this.layer("terrain", cam, () => {
       g = this.g;
       for (const x of [0, 1] as const) if (farSide(x)) rackSide(x);
 
+      // the terrain fades out as it flattens into the heatmap, though its points still serve the pointer
+      g.globalAlpha = 1 - m;
       // the terrain, back row first. Each ridge is filled part way so the ridges behind show through, its cause bands
       // stack inside it, and the high stretches glow.
       const hot = new Map<number, Path2D>();
@@ -1140,6 +1130,7 @@ export class TrainTerrain extends AxCanvas {
         g.stroke();
       });
 
+      g.globalAlpha = 1;
       // short brackets at the corners of a box over each region above the threshold, from the threshold to its peak
       geo.cells.slice(0, 5).forEach((cl) => {
         const ink = tones[cl.tone === QUIET ? 1 : cl.tone];
@@ -1264,7 +1255,7 @@ export class TrainTerrain extends AxCanvas {
         }
 
         // the front's callouts stand beside its corner on the side facing away, where the side carries no tags or pods
-        {
+        if (m < 0.5) {
           const tags: [number, string, string, string][] = [
             [3, "EVENTS", th.s3, `${d.events.filter((e) => e.step <= run.cursor).length}`],
             [2, "CAUSE", tones[F.cause[up]], CAUSE[F.cause[up]]],
@@ -1299,7 +1290,7 @@ export class TrainTerrain extends AxCanvas {
     });
     g = this.g;
 
-    if (lossOnTop) lossWall();
+    this.apron(th, P, SX);
 
     // the pinned and hovered racks, over the cached terrain so a hover never repaints it
     for (const r of new Set([this.sel, hov?.r])) {
@@ -1341,20 +1332,18 @@ export class TrainTerrain extends AxCanvas {
     }
     const [cx, cy] = P(xs(up), ry0, 0);
     this.label(`S${run.cursor}`, cx, cy + 8, th.accent, 7.5, "center");
-    for (let p = 0; p < 8 && Math.abs(this.yaw) >= 0.25; p++) {
+    for (let p = 0; p < 8 && (Math.abs(this.yaw) >= 0.25 || m > 0.5); p++) {
       const near = sy0 < 0 ? 1 : 0, [lx, ly] = P(near ? 1 + RING / BX : -RING / BX, ys(p * 16 + 8), 0);
       this.label(`P${p}`, lx + (near ? 6 : -6), ly + 6, alpha(th.text, 0.55), 7, near ? "left" : "right");
     }
     {
-      const [lx, ly] = P(SX(steps - 1), ry0, 0);
-      // near the canvas's foot the legend moves up beside the step labels instead of under them
-      const low = ly + 20 > this.h - 30;
-      let x = Math.min(this.w - 8, low ? lx - 24 : lx), y = low ? this.h - 8 - 22 : ly + 20;
-      CAUSE.forEach((s, i) => {
+      let x = 12;
+      CAUSE.forEach((name, i) => {
         g.fillStyle = tones[i];
-        g.fillRect(x - 6, y - 3, 5, 5);
-        this.label(s, x - 9, y, alpha(th.text, 0.5), 6.5, "right");
-        y += 11;
+        g.fillRect(x, 12, 5, 5);
+        this.label(name, x + 9, 15, alpha(th.text, 0.7), 7, "left", 1, true, 600);
+        g.font = this.g.font;
+        x += 9 + g.measureText(name).width + 14;
       });
     }
 

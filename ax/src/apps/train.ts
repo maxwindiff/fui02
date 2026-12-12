@@ -589,7 +589,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
         <span slot="fold" class="t5" id="tr-fold-loss"></span>
         <div class="terrain-wrap fill">
           <tr-terrain class="fill"></tr-terrain>
-          <ax-segment id="tt-view" class="terrain-view" options="flat=Flat,front=Front,iso=Iso"></ax-segment>
+          <ax-segment id="tt-view" class="terrain-view" options="flat=Flat,top=Top,iso=Iso"></ax-segment>
         </div>
       </ax-panel>
       <div class="col">
