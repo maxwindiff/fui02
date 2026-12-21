@@ -1,4 +1,4 @@
-import { AxCanvas, AxView3D, DIALECTS, additive, alpha, ease, el, fmt, hatchPattern, reducedMotion, setText, sevTone, solid, store, theme, ticker, type Theme, type AxTable, type AxIssues, type ArtPainter, type Column, type Finding, hub, type Spot, within, markRow, noteTag, panelTabs, type Analyzer, type Job, stepFor, stepTicks } from "../ax";
+import { AxCanvas, AxView3D, DIALECTS, additive, alpha, ease, el, fmt, hatchPattern, mix, reducedMotion, setText, sevTone, solid, store, theme, ticker, type Theme, type AxTable, type AxIssues, type ArtPainter, type Column, type Finding, hub, type Spot, within, markRow, noteTag, panelTabs, type Analyzer, type Job, stepFor, stepTicks } from "../ax";
 
 interface Pass { k: number; t0: number; t_end?: number; psi_dig: number; psi_truck: number; swing: number; u: number; bank: number; fill: number; spill: number; relief: number; peak: number; hard: number; cycle: number }
 interface Ev { t: number; kind: string; pass: number; v?: number; joint?: string; phase?: string; hard?: boolean }
@@ -147,12 +147,6 @@ function endReplay() {
   sim.playing = false;
 }
 
-function mix(a: string, b: string, k: number) {
-  const pa = parseInt(a.slice(1, 7), 16), pb = parseInt(b.slice(1, 7), 16);
-  const ch = (s: number) => Math.round(((pa >> s) & 255) * (1 - k) + ((pb >> s) & 255) * k).toString(16).padStart(2, "0");
-  return `#${ch(16)}${ch(8)}${ch(0)}`;
-}
-
 const deg = (r: number) => (r * 180) / Math.PI;
 
 /* terrain ---------------------------------------------------------------------------------------------------- */
@@ -196,6 +190,20 @@ function terrainNow() {
   terr.f = sim.f;
   return terr;
 }
+
+/** A well-mixed 32-bit hash. A plain multiplicative one steps evenly along a row, which lines the dots up in stripes. */
+const scatter = (i: number) => {
+  let h = Math.imul(i + 7919, 0x9e3779b1);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) >>> 0;
+};
+
+/** The scan's wobbling outline, as a radius in the direction of (u, v). */
+const rim = (u: number, v: number) => {
+  const a = Math.atan2(v, u);
+  return 0.93 + 0.06 * Math.sin(3 * a + 0.7) + 0.04 * Math.sin(7 * a + 2.1) + 0.02 * Math.sin(13 * a);
+};
 
 /* meshes ----------------------------------------------------------------------------------------------------- */
 
@@ -343,6 +351,9 @@ interface Face { z: number; xy: number[]; layer: Layer; a: number; /** How squar
 
 /** The key light's direction in world axes, high over the site's near left. */
 const KEY = [-0.42, -0.36, 0.83];
+
+/** The ground mesh's spacing in meters. */
+const MESH = 1.5;
 
 /**
  * The site in 3D: the lidar point cloud, a heading ring around the excavator, and the excavator and truck as
@@ -545,7 +556,10 @@ export class SimScene extends AxView3D {
       if (k >= 1) this.fly = null;
     }
     this.cam();
-    if (S.sceneLidar) this.lidar(th);
+    if (S.sceneLidar) {
+      this.terrainMesh(th);
+      this.lidar(th);
+    }
     if (S.sceneRing) this.ring(th);
     this.rock(th);
 
@@ -835,6 +849,59 @@ export class SimScene extends AxView3D {
     void th;
   }
 
+  /**
+   * The ground's height anywhere in the scan, interpolated between cell centers. Past the surveyed grid it takes the
+   * nearest edge's height plus rolling ground that grows with the distance out.
+   */
+  private surface(x: number, y: number) {
+    const t = D().terrain, H = terr.cur;
+    const fx = (x - t.x0) / t.cell, fy = (y - t.y0) / t.cell, out = Math.max(-fx, fx - t.nx, -fy, fy - t.ny, 0);
+    const u = Math.max(0, Math.min(t.nx - 1.001, fx - 0.5)), v = Math.max(0, Math.min(t.ny - 1.001, fy - 0.5));
+    const ix = Math.floor(u), iy = Math.floor(v), a = u - ix, b = v - iy, c = iy * t.nx + ix;
+    const h = (H[c] * (1 - a) + H[c + 1] * a) * (1 - b) + (H[c + t.nx] * (1 - a) + H[c + t.nx + 1] * a) * b;
+    return h + Math.min(1, out / 6) * (0.9 * Math.sin(x * 0.19 + y * 0.11) + 0.6 * Math.sin(x * 0.07 - y * 0.23 + 1.3));
+  }
+
+  /** A dim wire mesh over the ground, on the scan's outline, with every fifth line a little stronger. */
+  private terrainMesh(th: Theme) {
+    const g = this.g, t = D().terrain;
+    terrainNow();
+    const cx = t.x0 + (t.nx * t.cell) / 2, cy = t.y0 + (t.ny * t.cell) / 2, hx = t.nx * t.cell * 0.8, hy = t.ny * t.cell * 0.8;
+    const nf = 5, minor = Array.from({ length: nf }, () => new Path2D()), major = Array.from({ length: nf }, () => new Path2D());
+    const nx = Math.floor(hx / MESH), ny = Math.floor(hy / MESH), W = 2 * nx + 1;
+    const X = new Float32Array(W * (2 * ny + 1)).fill(NaN), Y = new Float32Array(X.length), Z = new Float32Array(X.length);
+    for (let j = -ny; j <= ny; j++)
+      for (let i = -nx; i <= nx; i++) {
+        const u = (i * MESH) / hx, v = (j * MESH) / hy;
+        if (Math.hypot(u, v) > rim(u, v) - 0.05) continue;
+        const x = cx + i * MESH, y = cy + j * MESH, k = (j + ny) * W + i + nx;
+        this.P(x, y, this.surface(x, y));
+        (X[k] = this.px), (Y[k] = this.py), (Z[k] = this.fade(this.pz));
+      }
+    const seg = (a: number, b: number, strong: boolean) => {
+      if (b >= X.length || Number.isNaN(X[a]) || Number.isNaN(X[b])) return;
+      const f = Math.max(0, Math.min(nf - 1, Math.floor((((Z[a] + Z[b]) / 2 - 0.28) / 0.72) * nf))), p = (strong ? major : minor)[f];
+      p.moveTo(X[a], Y[a]);
+      p.lineTo(X[b], Y[b]);
+    };
+    for (let j = 0; j <= 2 * ny; j++)
+      for (let i = 0; i < W; i++) {
+        const k = j * W + i;
+        if (i < W - 1) seg(k, k + 1, (j - ny) % 5 === 0);
+        seg(k, k + W, (i - nx) % 5 === 0);
+      }
+    const ink = mix(th.s3, th.text, th.light ? 0.6 : 0.25);
+    g.lineWidth = 0.75;
+    for (let f = 0; f < nf; f++) {
+      const a = 0.4 + (0.6 * f) / (nf - 1);
+      g.strokeStyle = alpha(ink, 0.15 * a);
+      g.stroke(minor[f]);
+      g.strokeStyle = alpha(ink, 0.32 * a);
+      g.stroke(major[f]);
+    }
+    g.lineWidth = 1;
+  }
+
   /** The heightfield as lidar returns: points colored by height, with recent cuts and the scan sweep brightened. */
   private lidar(th: Theme) {
     const g = this.g;
@@ -856,15 +923,14 @@ export class SimScene extends AxView3D {
     const mx = Math.ceil((2 * hx) / st), my = Math.ceil((2 * hy) / st);
     for (let iy = 0; iy < my; iy++)
       for (let ix = 0; ix < mx; ix++) {
-        const hsh = Math.imul(iy * mx + ix + 7919, 2654435761) >>> 0;
-        const x = cx - hx + (ix + 0.5 + ((hsh & 1023) / 1023 - 0.5) * 0.8) * st, y = cy - hy + (iy + 0.5 + (((hsh >> 10) & 1023) / 1023 - 0.5) * 0.8) * st;
-        const u = (x - cx) / hx, v = (y - cy) / hy, rr = Math.hypot(u, v), a = Math.atan2(v, u);
-        const edge = 0.93 + 0.06 * Math.sin(3 * a + 0.7) + 0.04 * Math.sin(7 * a + 2.1) + 0.02 * Math.sin(13 * a);
+        const hsh = scatter(iy * mx + ix);
+        const x = cx - hx + (ix + 0.5 + (hsh & 1023) / 1023 - 0.5) * st, y = cy - hy + (iy + 0.5 + ((hsh >>> 10) & 1023) / 1023 - 0.5) * st;
+        const u = (x - cx) / hx, v = (y - cy) / hy, rr = Math.hypot(u, v), edge = rim(u, v);
         if (rr > edge || (rr > edge - 0.2 && ((hsh >>> 20) & 1023) / 1023 < (rr - edge + 0.2) / 0.2)) continue;
         const fx = (x - t.x0) / t.cell, fy = (y - t.y0) / t.cell;
         const gx = Math.max(0, Math.min(t.nx - 1, Math.floor(fx))), gy = Math.max(0, Math.min(t.ny - 1, Math.floor(fy)));
         const c = gy * t.nx + gx, out = Math.max(-fx, fx - t.nx, -fy, fy - t.ny, 0);
-        const h = T.cur[c] + Math.min(1, out / 6) * (0.9 * Math.sin(x * 0.19 + y * 0.11) + 0.6 * Math.sin(x * 0.07 - y * 0.23 + 1.3));
+        const h = this.surface(x, y);
         this.P(x, y, h);
         const px = this.px - sz / 2, py = this.py - sz / 2;
         if (px < -4 || py < -4 || px > this.w + 4 || py > this.h + 4) continue;
@@ -1029,10 +1095,12 @@ export class SimScene extends AxView3D {
     g.lineWidth = 1;
     const b = F().base, aw = Math.atan2(cy, cx - b[0]);
     this.P(cx + Math.cos(aw) * (r + 1.5), cy + Math.sin(aw) * (r + 1.5), 4.8);
-    this.label("HARD GROUND", this.px, this.py, th.alert, 7.5, "center", (lit ? 1 : 0.6) * d);
-    this.label("8× HARDNESS", this.px, this.py + 9, th.alert, 6.5, "center", (lit ? 0.8 : 0.4) * d);
+    // right of the patch, past the column of part names
+    const k = store.theme().scale, lx = this.px + 34 * k, ly = this.py;
+    this.label("HARD GROUND", lx, ly, th.alert, 7.5, "left", (lit ? 1 : 0.6) * d);
+    this.label("8× HARDNESS", lx, ly + 10, th.alert, 6.5, "left", (lit ? 0.8 : 0.4) * d);
     const mk = hub.mark("rock");
-    if (mk?.notes.length && !(lock && lock.ep === sim.ep)) noteTag(g, th, mk.notes.join(" "), this.px, this.py + 20, mk.sev, "left", lit);
+    if (mk?.notes.length && !(lock && lock.ep === sim.ep)) noteTag(g, th, mk.notes.join(" "), lx, ly + 22, mk.sev, "left", lit);
   }
 
   /** Pale component callouts: a marker on the part, an elbow leader and a two-line label, stacked per side. */
@@ -1043,6 +1111,8 @@ export class SimScene extends AxView3D {
     // a lock-on leaves the reticle as the one annotation at full strength
     const d = lock?.ep === sim.ep ? 0.45 : 1;
     const sides = [[], this.labels];
+    // the names stand in one column clear of the arm, joined to their parts by leaders
+    const col = Math.min(this.w - this.inset - 70, Math.max(...this.labels.map((l) => l.x)) + 56 * k);
     sides.forEach((ls, si) => {
       ls.sort((a, b) => a.y - b.y);
       const ys = ls.map((l) => l.y - 10);
@@ -1052,12 +1122,13 @@ export class SimScene extends AxView3D {
           if (o > 0) (ys[i - 1] -= o / 2, ys[i] += o / 2);
         }
       ls.forEach((l, i) => {
-        // each label stands a short elbow right of its own part, its shelf as long as its name
         const ty = ys[i];
-        const tx = Math.min(this.w - this.inset - 70, l.x + 34 + Math.abs(ty + 4 - l.y) * 0.4);
+        const tx = col;
         this.font(7.5, true, 600);
         const sw = Math.max(this.g.measureText(l.name).width, (this.font(6.5), this.g.measureText(l.sub).width)) + 6;
         const c = l.layer === "shell" ? th.text : l.layer === "glass" || l.layer === "sensor" ? th.s3 : l.layer === "load" ? th.warn : th.s4;
+        g.fillStyle = alpha(th.void, 0.55);
+        g.fillRect(tx - 1, ty - 8, sw + 3, 23);
         g.strokeStyle = alpha(c, 0.45 * d);
         g.beginPath();
         g.moveTo(l.x, l.y);
@@ -1428,7 +1499,12 @@ export class SimJoints extends AxCanvas {
     const fr = F();
     for (let j = 0; j < 4; j++) {
       const v = j === 0 ? `${Math.round(Math.abs(fr.tau[0]))} kN·m` : `${Math.round(fr.bar[j - 1])} bar`;
-      this.label(`${deg(fr.q[j]).toFixed(1)}° · ${v}`, Math.min(x + 4, L + W - 80), j * rh + 8, th.accent, 7.5);
+      const text = `${deg(fr.q[j]).toFixed(1)}° · ${v}`, y = j * rh + 8;
+      this.font(7.5);
+      const tw = this.g.measureText(text).width, lx = Math.min(x + 5, L + W - tw - 4);
+      this.g.fillStyle = alpha(th.void, 0.8);
+      this.g.fillRect(lx - 3, y - 6, tw + 6, 12);
+      this.label(text, lx, y, th.accent, 7.5);
     }
   }
 
