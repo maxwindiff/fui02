@@ -304,6 +304,7 @@ ax-stat { display: flex; flex-direction: column; gap: 2px; min-width: 0; color: 
 ax-stat[size="s"] .ax-stat__val { font-size: calc(18px * var(--ax-scale)); }
 ax-stat[size="m"] .ax-stat__val { font-size: calc(24px * var(--ax-scale)); }
 ax-stat[colored] .ax-stat__val { color: var(--ax-tone); }
+.ax-stat__frac { font-size: 0.62em; letter-spacing: 0; opacity: 0.7; }
 .ax-stat__unit { font: 500 var(--ax-t3) var(--ax-m); color: var(--ax-t70); }
 .ax-stat__delta { margin-left: auto; font: 500 var(--ax-t3) var(--ax-m); white-space: nowrap; }
 .ax-stat__delta.is-up { color: var(--ax-ok); }

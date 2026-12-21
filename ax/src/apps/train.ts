@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, el, fmt, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
+import { AxCanvas, alpha, el, fmt, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
 import { FleetRaster, FleetDisc, FleetRidges, FleetCube, FleetMap, FleetScatter } from "./fleet";
@@ -94,10 +94,17 @@ function hoverStep(): number | null {
   return Number(h.slice(5));
 }
 
+/** The loss plot's step domain, which runs a fifth past the cursor so the forecast has room ahead of it. */
+function lossDom(n: number) {
+  return Math.min(n, Math.max(300, Math.ceil(run.at * 1.2) + 1));
+}
+
+const LOSS_MAJOR = [0.8, 1, 1.5, 2, 3];
+
 /* loss, grad norm and learning rate on one shared step axis --------------------------------------------------- */
 
 export class TrainLoss extends AxCanvas {
-  private pad = { l: 34, r: 46, t: 8, b: 16 };
+  private pad = { l: 34, r: 60, t: 8, b: 6 };
   private loupeAt: { x: number; y: number; t: number } | null = null;
   private dwell = 0;
   private lastHover: string | null = null;
@@ -135,14 +142,14 @@ export class TrainLoss extends AxCanvas {
   }
 
   private x(s: number) {
-    const dom = domSteps(run.d!.meta.steps);
+    const dom = lossDom(run.d!.meta.steps);
     return this.pad.l + (s / Math.max(1, dom - 1)) * (this.w - this.pad.l - this.pad.r);
   }
 
   private stepAt(px: number) {
     const n = run.d?.meta.steps ?? 0;
     if (!n || px < this.pad.l || px > this.w - this.pad.r) return null;
-    const s = Math.round(((px - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (domSteps(n) - 1));
+    const s = Math.round(((px - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (lossDom(n) - 1));
     return Math.min(run.cursor, Math.max(0, s));
   }
 
@@ -190,35 +197,45 @@ export class TrainLoss extends AxCanvas {
     const g = this.g;
     const n = d.meta.steps;
     const cur = run.cursor;
-    const dom = domSteps(n);
+    const dom = lossDom(n);
     const B = this.bands;
     const L = this.pad.l, R = this.w - this.pad.r;
+    const top = B.loss[0], bot = B.lr[1];
+    const cx = this.x(cur);
+    const evals = d.events.filter((e) => e.kind === "eval" && e.step <= cur);
+    const lastEval = evals.length ? evals[evals.length - 1].step : -1;
 
-    for (const v of [0.8, 1, 1.5, 2, 3]) {
-      const y = this.yLoss(v);
-      this.hair(L, y, R, y, th.line, 0.7, [2, 3]);
-      this.label(v.toFixed(v < 1 ? 2 : 1), L - 4, y, alpha(th.text, 0.45), 8, "right");
-    }
-    for (let s = 0; s < dom; s += 250) {
+    // a faint minor grid under brighter majors; the step numbers sit in gaps cut into the majors between the bands
+    const major = [50, 100, 250, 500, 1000].find((m) => m >= dom / 8) ?? 1000;
+    for (let s = major / 5; s < dom; s += major / 5) if (s % major) this.hair(this.x(s), top, this.x(s), bot, th.line, 0.3);
+    for (const v of [0.9, 1.25, 1.75, 2.5]) this.hair(L, this.yLoss(v), R, this.yLoss(v), th.line, 0.4, [1, 3]);
+    for (const v of LOSS_MAJOR) this.hair(L, this.yLoss(v), R, this.yLoss(v), th.line, 0.8);
+    const gapY = B.loss[1] + 4;
+    for (let s = major; s < dom; s += major) {
       const x = this.x(s);
-      this.hair(x, B.loss[0], x, this.h - this.pad.b, th.line, s % 500 ? 0.35 : 0.7);
-      this.label(String(s), x, this.h - 6, alpha(th.text, 0.45), 8, "center");
+      if (x > R - 24) {
+        this.hair(x, top, x, bot, th.line, 0.9);
+        continue;
+      }
+      this.hair(x, top, x, gapY - 5, th.line, 0.9);
+      this.hair(x, gapY + 5, x, bot, th.line, 0.9);
+      this.label(String(s), x, gapY, alpha(th.text, 0.5), 7.5, "center");
     }
-    this.label("STEP", R + 6, this.h - 6, alpha(th.text, 0.35), 7.5);
+    this.label("STEP", R + 4, gapY, alpha(th.text, 0.35), 7.5);
     this.label("LOSS", L - 30, B.loss[0] + 2, alpha(th.text, 0.35), 7.5);
     this.label("GRAD", L - 30, B.g[0] + 3, alpha(th.text, 0.35), 7.5);
     this.label("LR", L - 30, B.lr[0] + 3, alpha(th.text, 0.35), 7.5);
 
     const warm = this.x(d.meta.warmup);
     g.fillStyle = alpha(th.text, 0.03);
-    g.fillRect(L, B.loss[0], warm - L, this.h - this.pad.b - B.loss[0]);
-    this.label("WARMUP", L + 3, B.loss[0] + 6, alpha(th.text, 0.3), 7);
+    g.fillRect(L, top, warm - L, bot - top);
+    this.label("WARMUP", L + 3, top + 6, alpha(th.text, 0.3), 7);
 
     for (const e of d.events) {
       if (e.step > cur || e.kind !== "ckpt") continue;
       const x = this.x(e.step);
-      this.hair(x, B.loss[0], x, B.lr[1], th.s3, 0.35, [1, 2]);
-      this.label("CKPT", x + 3, B.loss[0] + 6, alpha(th.s3, 0.6), 7);
+      this.hair(x, top, x, bot, th.s3, 0.35, [1, 2]);
+      this.label("CKPT", x + 3, top + 6, alpha(th.s3, 0.6), 7);
     }
 
     for (const f of hub.findings) {
@@ -227,89 +244,137 @@ export class TrainLoss extends AxCanvas {
       const open = hub.inspect?.id === f.id;
       const x0 = this.x(f.range[0]), x1 = Math.max(x0 + 2, this.x(Math.min(f.range[1], cur)));
       g.fillStyle = alpha(tone, open ? 0.12 : 0.05);
-      g.fillRect(x0, B.loss[0], x1 - x0, B.lr[1] - B.loss[0]);
+      g.fillRect(x0, top, x1 - x0, bot - top);
       g.fillStyle = alpha(tone, open ? 1 : 0.75);
-      g.fillRect(x0, B.loss[0], x1 - x0, 2);
-      noteTag(g, th, f.tag, x0, B.loss[0] + 17, f.severity, "left", open);
+      g.fillRect(x0, top, x1 - x0, 2);
+      noteTag(g, th, f.tag, x0, top + 17, f.severity, "left", open);
     }
 
-    if (dom < n) {
-      const fx0 = this.x(cur);
+    if (cur < dom - 1) {
       g.save();
       g.beginPath();
-      g.rect(fx0, B.loss[0], R - fx0, B.lr[1] - B.loss[0]);
+      g.rect(cx, top, R - cx, bot - top);
       g.clip();
-      g.strokeStyle = alpha(th.text, 0.13);
+      g.strokeStyle = alpha(th.text, 0.08);
       g.lineWidth = 1;
       g.beginPath();
-      for (let hx = fx0 - (B.lr[1] - B.loss[0]); hx < R; hx += 6) {
-        g.moveTo(hx, B.lr[1]);
-        g.lineTo(hx + (B.lr[1] - B.loss[0]), B.loss[0]);
+      for (let hx = cx - (bot - top); hx < R; hx += 6) {
+        g.moveTo(hx, bot);
+        g.lineTo(hx + (bot - top), top);
       }
       g.stroke();
       g.restore();
-      this.label("FORECAST →", R - 4, B.loss[0] + 6, alpha(th.text, 0.5), 7.5, "right");
+      this.label("FORECAST →", R - 4, top + 6, alpha(th.text, 0.5), 7.5, "right");
     }
 
+    // the forecast: a dashed fit through the run, and ahead of the cursor a cone of nested 1σ, 2σ and 3σ outlines
     if (run.fit && cur > 600) {
       const f = run.fit;
-      const up = new Path2D(), dn = new Path2D(), mid = new Path2D();
-      const pts: number[] = [];
-      for (let s = f.from; s < dom; s += 10) pts.push(s);
-      pts.push(dom - 1);
-      pts.forEach((s, i) => {
-        const v = fitAt(s);
-        const spread = f.sd * (1 + Math.max(0, s - cur) / 700);
-        const x = this.x(s);
-        (i ? up.lineTo.bind(up) : up.moveTo.bind(up))(x, this.yLoss(v + spread * 2));
-        (i ? mid.lineTo.bind(mid) : mid.moveTo.bind(mid))(x, this.yLoss(v));
-      });
-      for (let i = pts.length - 1; i >= 0; i--) {
-        const s = pts[i];
-        const spread = f.sd * (1 + Math.max(0, s - cur) / 700);
-        up.lineTo(this.x(s), this.yLoss(fitAt(s) - spread * 2));
-      }
-      void dn;
-      up.closePath();
-      g.fillStyle = alpha(th.s2, 0.07);
-      g.fill(up);
+      const mid = new Path2D();
+      for (let s = f.from, i = 0; s < dom; s += 10, i++) i ? mid.lineTo(this.x(s), this.yLoss(fitAt(s))) : mid.moveTo(this.x(s), this.yLoss(fitAt(s)));
+      mid.lineTo(this.x(dom - 1), this.yLoss(fitAt(dom - 1)));
       g.setLineDash([3, 3]);
       this.line(mid, alpha(th.s2, 0.8), 1, 0.7);
       g.setLineDash([]);
+      if (cur < dom - 1) {
+        const pts: number[] = [];
+        for (let s = cur; s < dom - 1; s += 6) pts.push(s);
+        pts.push(dom - 1);
+        const spread = (s: number) => f.sd * (1 + (s - cur) / 700);
+        for (const k of [3, 2, 1]) {
+          const band = new Path2D(), up = new Path2D(), dn = new Path2D();
+          pts.forEach((s, i) => {
+            const x = this.x(s), y = this.yLoss(fitAt(s) + k * spread(s));
+            i ? (band.lineTo(x, y), up.lineTo(x, y)) : (band.moveTo(x, y), up.moveTo(x, y));
+          });
+          for (let i = pts.length - 1; i >= 0; i--) {
+            const x = this.x(pts[i]), y = this.yLoss(fitAt(pts[i]) - k * spread(pts[i]));
+            band.lineTo(x, y);
+            i === pts.length - 1 ? dn.moveTo(x, y) : dn.lineTo(x, y);
+          }
+          band.closePath();
+          g.fillStyle = alpha(th.s2, 0.045);
+          g.fill(band);
+          g.strokeStyle = th.s2;
+          g.globalAlpha = [0, 0.55, 0.3, 0.15][k];
+          g.lineWidth = 1 / this.dpr;
+          g.stroke(up);
+          g.stroke(dn);
+          g.globalAlpha = 1;
+          const ey = this.yLoss(fitAt(dom - 1) + k * spread(dom - 1));
+          this.label(`${k}σ`, R - 3, ey - 4, alpha(th.s2, [0, 0.7, 0.5, 0.35][k]), 6.5, "right");
+        }
+      }
       if (dom === n) {
         const lit = hub.isLit("forecast");
         const fx = this.x(n - 1), fy = this.yLoss(fitAt(n - 1));
         g.strokeStyle = th.s2;
         g.lineWidth = lit ? 1.5 : 1;
         g.strokeRect(fx - 3, fy - 3, 6, 6);
-        this.label(`FIT ${fitAt(n - 1).toFixed(3)}`, fx + 6, fy, th.s2, 8);
+        this.label(`FIT ${fitAt(n - 1).toFixed(3)}`, fx - 6, fy - 9, th.s2, 8, "right");
       }
     }
 
-    const raw = new Path2D();
-    const sm = new Path2D();
-    const step = Math.max(1, Math.floor(n / (R - L)));
+    // the four ranks' losses as nested bands, min to max and the middle two, fading toward the newest steps
+    const step = Math.max(1, Math.floor(dom / (R - L)));
+    const xs: number[] = [], y0: number[] = [], y1: number[] = [], y2: number[] = [], y3: number[] = [];
+    const q = new Float64Array(d.ranks.length);
     for (let s = 0; s <= cur; s += step) {
-      const x = this.x(s);
-      let lo = Infinity, hi = -Infinity;
+      let a = Infinity, b = Infinity, c = -Infinity, e = -Infinity;
       for (let k = s; k < Math.min(cur + 1, s + step); k++) {
-        lo = Math.min(lo, d.ranks[0].gloss[k]);
-        hi = Math.max(hi, d.ranks[0].gloss[k]);
+        d.ranks.forEach((rk, i) => (q[i] = rk.loss[k]));
+        q.sort();
+        a = Math.min(a, q[0]);
+        b = Math.min(b, q[1]);
+        c = Math.max(c, q[q.length - 2]);
+        e = Math.max(e, q[q.length - 1]);
       }
-      raw.moveTo(x, this.yLoss(hi));
-      raw.lineTo(x, this.yLoss(lo) + 0.5);
-      s ? sm.lineTo(x, this.yLoss(run.ewma[s])) : sm.moveTo(x, this.yLoss(run.ewma[s]));
+      xs.push(this.x(s));
+      y0.push(this.yLoss(a));
+      y1.push(this.yLoss(b));
+      y2.push(this.yLoss(c));
+      y3.push(this.yLoss(e));
     }
-    g.strokeStyle = alpha(th.s1, 0.28);
-    g.lineWidth = 1;
-    g.stroke(raw);
-    this.line(sm, th.s1, 1.4);
+    const area = (hi: number[], lo: number[]) => {
+      const p = new Path2D();
+      xs.forEach((x, i) => (i ? p.lineTo(x, hi[i]) : p.moveTo(x, hi[i])));
+      for (let i = xs.length - 1; i >= 0; i--) p.lineTo(xs[i], lo[i] + 0.5);
+      p.closePath();
+      return p;
+    };
+    const front = (a: number) => {
+      const gr = g.createLinearGradient(cx - 48, 0, cx, 0);
+      gr.addColorStop(0, alpha(th.s1, a));
+      gr.addColorStop(1, alpha(th.s1, a * 0.15));
+      return gr;
+    };
+    g.fillStyle = front(0.07);
+    g.fill(area(y3, y0));
+    g.fillStyle = front(0.15);
+    g.fill(area(y2, y1));
 
-    for (const e of d.events) {
-      if (e.kind !== "eval" || e.step > cur) continue;
+    // the smoothed loss, drawn heavier from the last eval on
+    const pts: number[] = [];
+    for (let s = 0; s <= cur; s += step) pts.push(s);
+    if (pts[pts.length - 1] !== cur) pts.push(cur);
+    const head = lastEval > 0 ? pts.findIndex((s) => s >= lastEval) : pts.length;
+    const old = new Path2D(), fresh = new Path2D();
+    pts.forEach((s, i) => {
+      const x = this.x(s), y = this.yLoss(run.ewma[s]);
+      if (i <= head) i ? old.lineTo(x, y) : old.moveTo(x, y);
+      if (i >= head) i === head ? fresh.moveTo(x, y) : fresh.lineTo(x, y);
+    });
+    this.line(old, th.s1, 1.2);
+    this.line(fresh, th.s1, 2);
+
+    // evals: a diamond on the curve, a drop line with a heavy foot, and a feed of the latest at the lower left
+    for (const e of evals) {
       const x = this.x(e.step), y = this.yLoss(e.val!);
-      const lit = hub.isLit(`eval:${e.step}`);
-      g.fillStyle = lit ? th.s3 : th.void;
+      const on = hub.isLit(`eval:${e.step}`) || e.step === lastEval;
+      this.hair(x, y + 4, x, B.loss[1] - 4, th.s3, on ? 0.55 : 0.2);
+      g.fillStyle = alpha(th.s3, on ? 0.9 : 0.4);
+      g.fillRect(Math.round(x) - 1, B.loss[1] - 4, 2, 4);
+      g.fillStyle = hub.isLit(`eval:${e.step}`) ? th.s3 : th.void;
       g.strokeStyle = th.s3;
       g.lineWidth = 1;
       g.beginPath();
@@ -320,6 +385,25 @@ export class TrainLoss extends AxCanvas {
       g.closePath();
       g.fill();
       g.stroke();
+    }
+    if (evals.length) {
+      const feed = evals.slice(-5).reverse();
+      const fx = L + 6, rowH = 9, fw = 92;
+      const fy = (i: number) => B.loss[1] - 10 - i * rowH;
+      g.fillStyle = alpha(th.void, 0.82);
+      g.fillRect(fx - 4, fy(feed.length - 1) - 6, fw + 4, (feed.length - 1) * rowH + 13);
+      this.hair(fx - 4, fy(feed.length - 1) - 6, fx + 10, fy(feed.length - 1) - 6, th.text, 0.45);
+      const lx = this.x(lastEval);
+      this.hair(fx + fw, B.loss[1] - 1, lx, B.loss[1] - 1, th.s3, 0.35);
+      feed.forEach((e, i) => {
+        const prev = evals[evals.length - 2 - i];
+        const lit = hub.isLit(`eval:${e.step}`);
+        const a = lit ? 1 : i === 0 ? Math.min(1, 0.15 + (cur - e.step) / 30) : 0.62 - i * 0.08;
+        const y = fy(i);
+        this.label(`S${e.step}`, fx, y, alpha(th.text, 0.55), 7.5, "left", a);
+        this.label(e.val!.toFixed(3), fx + 30, y, th.s3, 7.5, "left", a);
+        if (prev) this.label(signed(e.val! - prev.val!, 3), fx + fw - 2, y, alpha(th.text, 0.7), 7.5, "right", a);
+      });
     }
 
     const [gt, gb] = B.g;
@@ -359,34 +443,67 @@ export class TrainLoss extends AxCanvas {
     this.line(lr, alpha(th.s3, 0.7), 1, 0.8);
     this.label(d.meta.lr.toExponential(0).toUpperCase(), R + 4, lt + 2, alpha(th.s3, 0.6), 7.5);
 
-    const cx = this.x(cur);
-    this.hair(cx, B.loss[0], cx, B.lr[1], th.accent, 0.9);
+    this.hair(cx, top, cx, bot, th.accent, 0.9);
+    const vy = this.yLoss(run.ewma[cur]);
     g.fillStyle = th.accent;
-    g.fillRect(cx - 2, this.yLoss(run.ewma[cur]) - 2, 4, 4);
-    this.label(run.ewma[cur].toFixed(3), cx + 5, this.yLoss(run.ewma[cur]) - 7, th.accent, 9);
+    g.fillRect(cx - 2, vy - 2, 4, 4);
+    if (R - cx > 6) this.hair(cx + 3, vy, R + 3, vy, th.accent, 0.45, [1, 2]);
+    this.ladder(th, vy, cur);
 
     for (const id of hub.selection) {
       if (!id.startsWith("step:")) continue;
       const s = Number(id.slice(5));
       const x = this.x(s);
-      this.hair(x, B.loss[0], x, B.lr[1], th.warn, 0.9, [2, 2]);
+      this.hair(x, top, x, bot, th.warn, 0.9, [2, 2]);
     }
 
     const hs = hoverStep();
     if (hs != null && hs <= cur) {
       const x = this.x(hs);
-      this.hair(x, B.loss[0], x, B.lr[1], th.text, 0.45);
+      this.hair(x, top, x, bot, th.text, 0.45);
       const v = d.ranks[0].gloss[hs];
       const tag = `S${hs}  L ${v.toFixed(3)}  G ${d.ranks[0].gnorm[hs].toFixed(2)}  LR ${d.ranks[0].lr[hs].toExponential(1)}`;
       this.font(8);
       const tw = g.measureText(tag).width + 10;
       const tx = Math.min(R - tw, x + 6);
       g.fillStyle = alpha(th.void, 0.92);
-      g.fillRect(tx, B.loss[0] + 1, tw, 12);
-      this.label(tag, tx + 5, B.loss[0] + 7, th.text, 8);
+      g.fillRect(tx, top + 1, tw, 12);
+      this.label(tag, tx + 5, top + 7, th.text, 8);
     }
 
     if (this.loupeAt) this.loupe(th);
+  }
+
+  /**
+   * The loss scale as a ladder in the right margin, with a tick every 0.1, and a plate on it at the smoothed loss.
+   * The plate sets the first decimal at full size and the rest at a smaller size, with the step under it.
+   */
+  private ladder(th: Theme, vy: number, cur: number) {
+    const [t, b] = this.bands.loss;
+    const X = this.w - this.pad.r + 3;
+    const ph = 14, pw = this.pad.r - 6;
+    const py = Math.min(b - ph, Math.max(t, vy - ph / 2));
+    this.hair(X, t, X, b, th.line, 0.8);
+    for (let k = 8; k <= 32; k++) {
+      const v = k / 10, y = this.yLoss(v);
+      const maj = LOSS_MAJOR.includes(v);
+      this.hair(X, y, X + (maj ? 6 : 3), y, th.text, maj ? 0.6 : 0.28);
+      if (maj && (y < py - 4 || y > py + ph + 12)) this.label(v.toFixed(v < 1 ? 2 : 1), X + 9, y, alpha(th.text, 0.45), 7.5);
+    }
+    const g = this.g;
+    g.fillStyle = alpha(th.void, 0.92);
+    g.fillRect(X + 2, py, pw, ph);
+    g.fillStyle = th.accent;
+    g.fillRect(X + 2, py, 2, ph);
+    this.hair(X + 4, py, X + 2 + pw, py, th.text, 0.3);
+    this.hair(X + 4, py + ph, X + 2 + pw, py + ph, th.text, 0.3);
+    const s = run.ewma[cur].toFixed(3);
+    const cut = s.indexOf(".") + 2;
+    this.font(10, true, 600);
+    const mw = g.measureText(s.slice(0, cut)).width;
+    this.label(s.slice(0, cut), X + 8, py + ph / 2 + 0.5, th.text, 10, "left", 1, true, 600);
+    this.label(s.slice(cut), X + 8 + mw, py + ph / 2 + 1.5, alpha(th.text, 0.6), 7);
+    this.label(`S${cur}`, X + 2 + pw, py + ph + 5, alpha(th.text, 0.35), 6.5, "right");
   }
 
   /** A magnified window of raw per-rank losses around the dwell point, at full step resolution. */
@@ -1373,6 +1490,8 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   const kStepT = stat("Step time", "p50 / p95 of the slowest rank, last 50 steps, in ms.");
   const kEta = stat("ETA", "Time left at the current rate.");
   const kG = stat("Grad norm", "Pre-clip gradient norm on rank 0.", "s4");
+  for (const k of [kLoss, kVal, kG]) k.setAttribute("split", "");
+  const rLoss = rangeBar(kLoss), rTok = rangeBar(kTok), rStepT = rangeBar(kStepT), rG = rangeBar(kG);
   // each KPI sparkline covers the run so far in up to 60 buckets, one mean per bucket
   const SPARK = 60;
   const series = (c: number, f: (s: number) => number) => {
@@ -1419,7 +1538,23 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     const per = dt / Math.max(1, c - a);
     const left = (d.meta.steps - 1 - c) * per;
     kEta.setAttribute("text", c >= d.meta.steps - 1 ? "DONE" : `${Math.floor(left / 60)}:${String(Math.round(left % 60)).padStart(2, "0")}`);
+    kEta.setAttribute("foot", `${fmt(per * 1000, 0)} MS / STEP`);
     kG.setAttribute("text", d.ranks[0].gnorm[c].toFixed(2));
+    let wlo = Infinity, whi = -Infinity, rlo = Infinity, rhi = -Infinity, glo = Infinity, ghi = -Infinity;
+    for (const rk of d.ranks) {
+      for (let s = a; s <= c; s++) (wlo = Math.min(wlo, rk.loss[s])), (whi = Math.max(whi, rk.loss[s]));
+      rlo = Math.min(rlo, rk.loss[c]);
+      rhi = Math.max(rhi, rk.loss[c]);
+      glo = Math.min(glo, rk.gnorm[c]);
+      ghi = Math.max(ghi, rk.gnorm[c]);
+    }
+    rLoss(wlo, whi, rlo, rhi, run.ewma[c], wlo.toFixed(2), whi.toFixed(2));
+    rStepT(win[0], win[win.length - 1], p50, p95, run.step[c], fmt(win[0] * 1000, 0), fmt(win[win.length - 1] * 1000, 0));
+    rTok(0, peakTok, 0, tok, tok, "0", `PK ${fmt(peakTok, 0)}`);
+    rG(0, 2, glo, ghi, gn, "0", "2.0", 1);
+    const pe = ev[ev.length - 2], le = ev[ev.length - 1];
+    if (le) kVal.setAttribute("foot", pe ? `Δ ${signed(le.val! - pe.val!, 3)} · S${le.step}` : `S${le.step}`);
+    else kVal.removeAttribute("foot");
     kLoss.data = series(c, (s) => run.ewma[s]);
     kVal.data = ev.map((e) => e.val!);
     kTok.data = series(c, tokRate).slice(1);
@@ -1495,6 +1630,27 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   };
   update();
   return () => stop();
+}
+
+/**
+ * A range under a KPI: a track with end ticks and its bounds printed above them, a filled span inside it, a tick at
+ * the current value and an optional mark, such as a clip threshold.
+ */
+function rangeBar(host: HTMLElement) {
+  const root = el("div", "tr-range");
+  const span = el("i"), tick = el("b"), mark = el("u"), lo = el("span", "tr-range__lo"), hi = el("span", "tr-range__hi");
+  root.append(span, mark, tick, lo, hi);
+  host.append(root);
+  return (a: number, b: number, s0: number, s1: number, v: number, loT: string, hiT: string, at?: number) => {
+    const pct = (x: number) => Math.max(0, Math.min(100, ((x - a) / (b - a || 1)) * 100));
+    span.style.left = `${pct(s0)}%`;
+    span.style.width = `${Math.max(0, pct(s1) - pct(s0))}%`;
+    tick.style.left = `${pct(v)}%`;
+    mark.hidden = at == null;
+    if (at != null) mark.style.left = `${pct(at)}%`;
+    setText(lo, loT);
+    setText(hi, hiT);
+  };
 }
 
 function kv(k: string, v: string) {

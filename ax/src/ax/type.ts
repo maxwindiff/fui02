@@ -3,7 +3,7 @@ import { setNum } from "./motion";
 
 /**
  * A hero value with a caps label, unit, delta and an optional sparkline. The `value` attribute or property sets the
- * number and `data` sets the sparkline. `sample` with `spark` draws a sparkline from `seed`. With `sample` and
+ * number and `data` sets the sparkline. With `split`, a `text` value sets its digits after the first decimal smaller. `sample` with `spark` draws a sparkline from `seed`. With `sample` and
  * `live`, the value drifts within `amp` of its start and the delta tracks the change against the start.
  */
 export class AxStat extends AxElement {
@@ -97,9 +97,19 @@ export class AxStat extends AxElement {
     this.stop?.();
   }
 
+  /** Sets the value with its digits after the first decimal in a smaller size. */
+  private splitText(t: string) {
+    if (this.val.dataset.t === t) return;
+    this.val.dataset.t = t;
+    const m = /^([^.]*\.\d)(\d+)(.*)$/.exec(t);
+    if (!m) return void (this.val.textContent = t);
+    this.val.replaceChildren(m[1], el("small", "ax-stat__frac", m[2] + m[3]));
+  }
+
   private paint() {
     const dec = this.num("decimals", 0);
-    if (this.hasAttribute("text")) setText(this.val, this.str("text"));
+    if (this.hasAttribute("text") && this.hasAttribute("split")) this.splitText(this.str("text"));
+    else if (this.hasAttribute("text")) setText(this.val, this.str("text"));
     else setNum(this.val, this.hasAttribute("digits") ? pad(this.v, this.num("digits"), dec) : fmt(this.v, dec));
     const dAttr = this.getAttribute("delta");
     let dv: number | null = dAttr != null ? Number(dAttr) : null;
