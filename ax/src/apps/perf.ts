@@ -83,6 +83,8 @@ function classOf(name: string): string {
   return "other";
 }
 
+/** Each op class's tone in the ops table and the roofline. */
+const OP_TONE: Record<string, keyof Theme & string> = { gemm: "s3", attn: "s4", norm: "ok", elem: "s1", mem: "s2", opt: "ok", other: "s2" };
 
 const FIXED: Record<string, keyof Theme> = { data: "s4", ar: "s2", barrier: "alert" };
 function prep(t: TraceFile) {
@@ -1227,7 +1229,7 @@ export class Roofline extends AxCanvas {
     this.label(`RIDGE ${ridge.toFixed(1)}`, xr + 3, B - 6, alpha(th.warn, 0.6), 6.5);
     this.label(`${M1PRO.label} 1.5 TF ASSUMED · 200 GB/S`, R - 2, this.Y(peak) + 7, alpha(th.warn, 0.85), 7, "right");
     this.label("P = MIN(π, β·I)", x0 + 4, roofY(0.32, 1) - 8, alpha(th.warn, 0.5), 6.5);
-    const ink = (p: Pt) => (classOf(p.name) === "gemm" ? th.s1 : classOf(p.name) === "attn" ? th.s3 : th.s4);
+    const ink = (p: Pt) => th[OP_TONE[classOf(p.name)] ?? "s2"] as string;
     // every call as a faint point at its own rate, so each op reads as a cloud whose density counts its calls
     this.blend(() => {
       for (const p of this.pts) {
@@ -1297,7 +1299,7 @@ export class Roofline extends AxCanvas {
       const roofAt = Math.min(M1PRO.flops, hov.ai * M1PRO.bw);
       const rc = this.cv.getBoundingClientRect();
       showCard(this, {
-        tone: classOf(hov.name) === "gemm" ? th.s1 : classOf(hov.name) === "attn" ? th.s3 : th.s4,
+        tone: th[OP_TONE[classOf(hov.name)] ?? "s2"] as string,
         chip: `${hov.n}×`,
         right: `${fmtTime(hov.mean)} MEAN`,
         title: hov.name.replace("aten::", ""),
@@ -1540,7 +1542,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
       </ax-split>
     </ax-split>`;
   const insightsEl = el("div", "pf-insights");
-  insightsEl.append(document.createElement("ax-issues"), document.createElement("pf-dial"));
+  insightsEl.append(document.createElement("ax-issues"));
   const detailEl = el("div", "pf-detail");
   detailEl.id = "pf-detail";
   const sideTabs = panelTabs(stage.querySelector<HTMLElement>("#pf-side")!, [
@@ -1559,14 +1561,14 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   const over = stage.querySelector("pf-overview") as TraceOverview;
   const roof = stage.querySelector("pf-roof") as Roofline;
   over.onView = (v) => view.setView(v);
-  view.addEventListener("view", () => (over.invalidate(), (stage.querySelector("pf-dial") as AxCanvas | null)?.invalidate()));
+  view.addEventListener("view", () => over.invalidate());
   roof.pts = roofPoints();
 
   const table = stage.querySelector("#pf-ops") as AxTable;
   const cols: Column[] = [
     { key: "name", label: "Op", type: "id" },
     { key: "calls", label: "Calls", type: "num" },
-    { key: "selfMs", label: "Self", type: "num", decimals: 1, unit: "ms" },
+    { key: "selfMs", label: "Self", type: "num", decimals: 1, unit: "ms", bar: true },
     { key: "hist", label: "Call time", type: "comb" },
     { key: "ranks", label: "R0–3", type: "dots" },
     { key: "share", label: "Share", type: "seg", warn: 0.6, alert: 0.85 },
@@ -1575,7 +1577,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   const rows = perf.ops.slice(0, 60).map((o) => {
     // each rank's self time in the op against the rank with the most, so a rank that does more of it stands out
     const most = Math.max(1e-9, ...o.byRank);
-    return { ...o, name: o.name.replace(/^autograd::engine::evaluate_function: /, "⟵ ").replace(/^aten::/, ""), full: o.name, selfMs: o.self / 1000, meanUs: o.mean, share: Math.min(1, o.share * 4), ranks: o.byRank.map((v) => (v / most) ** 3) };
+    return { ...o, name: o.name.replace(/^autograd::engine::evaluate_function: /, "⟵ ").replace(/^aten::/, "").replace(/^_scaled_dot_product_flash_attention_for_cpu/, "sdpa"), full: o.name, selfMs: o.self / 1000, meanUs: o.mean, share: Math.min(1, o.share * 4), ranks: o.byRank.map((v) => (v / most) ** 3) };
   });
   table.rows = rows;
   table.addEventListener("select", (e) => {
@@ -1602,6 +1604,9 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   table.decorate = (r, tr) => {
     const id = `op:${(r as (typeof rows)[number]).full}`;
     tr.classList.toggle("is-lit", hub.isLit(id));
+    const cls = (r as (typeof rows)[number]).cls;
+    tr.dataset.cls = cls;
+    tr.style.setProperty("--op", `var(--ax-${OP_TONE[cls] ?? "s2"})`);
     markRow(tr, id);
   };
   table.redecorate();

@@ -498,10 +498,10 @@ ax-table { display: block; position: relative; overflow: auto; min-height: 0; sc
 .ax-cell-seg i.alert { background: var(--ax-alert); }
 .ax-cell-seg i.on:not(.cap) { opacity: 0.55; }
 .ax-cell-comb { display: block; width: calc(48px * var(--ax-scale)); height: calc(12px * var(--ax-scale)); margin-left: auto; }
-.ax-cell-comb rect { fill: color-mix(in srgb, var(--ax-text) 45%, transparent); }
-.ax-cell-comb rect.top { fill: var(--ax-text); }
+.ax-cell-comb rect { fill: color-mix(in srgb, var(--op, var(--ax-text)) 50%, transparent); }
+.ax-cell-comb rect.top { fill: var(--op, var(--ax-text)); }
 .ax-cell-dots { display: inline-flex; gap: calc(3px * var(--ax-scale)); }
-.ax-cell-dots i { width: calc(4px * var(--ax-scale)); height: calc(4px * var(--ax-scale)); border-radius: 50%; background: var(--ax-text); }
+.ax-cell-dots i { width: calc(4px * var(--ax-scale)); height: calc(4px * var(--ax-scale)); border-radius: 50%; background: var(--op, var(--ax-text)); }
 .ax-cell-spark { display: block; width: calc(64px * var(--ax-scale)); height: calc(12px * var(--ax-scale)); margin-left: auto; overflow: visible; }
 .ax-cell-spark path { fill: none; stroke: color-mix(in srgb, var(--ax-s1) 50%, transparent); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .ax-cell-spark path.hl { stroke: color-mix(in srgb, var(--ax-s1) 80%, transparent); stroke-dasharray: 24 200; stroke-dashoffset: 24; }
