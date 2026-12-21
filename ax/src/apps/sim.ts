@@ -557,13 +557,6 @@ export class SimScene extends AxView3D {
       if (k >= 1) this.fly = null;
     }
     this.cam();
-    if (S.sceneLidar) {
-      this.terrainMesh(th);
-      this.lidar(th);
-    }
-    if (S.sceneRing) this.ring(th);
-    this.rock(th);
-
     this.faces = [];
     this.edges = [];
     this.labels = [];
@@ -589,6 +582,13 @@ export class SimScene extends AxView3D {
     this.heap(th);
 
     this.faces.sort((a, b) => a.z - b.z);
+    if (S.sceneLidar) {
+      this.lidar(th);
+      this.occlude();
+      this.terrainMesh(th);
+    }
+    if (S.sceneRing) this.ring(th);
+    this.rock(th);
     const tone = (l: Layer) => (l === "shell" ? th.text : l === "glass" || l === "sensor" ? th.s3 : l === "load" ? th.warn : l === "hot" ? th.alert : th.s4);
     const fillA: Record<Layer, number> = { shell: 0.07, core: 0.035, glass: 0.07, hyd: 0.0175, sensor: 0.2, load: 0.22, hot: 0.16 };
     const lineA: Record<Layer, number> = { shell: 0.68, core: 0.375, glass: 0.55, hyd: 0.2, sensor: 0.95, load: 0.7, hot: 1 };
@@ -903,6 +903,36 @@ export class SimScene extends AxView3D {
     g.lineWidth = 1;
   }
 
+  /** Clears the cloud wherever a machine's skin stands in front of it. */
+  private occlude() {
+    const g = this.g;
+    g.save();
+    g.globalCompositeOperation = "destination-out";
+    g.fillStyle = "#000";
+    for (const f of this.faces) {
+      if (f.layer !== "shell" && f.layer !== "glass" && f.layer !== "load") continue;
+      g.beginPath();
+      g.moveTo(f.xy[0], f.xy[1]);
+      for (let i = 2; i < f.xy.length; i += 2) g.lineTo(f.xy[i], f.xy[i + 1]);
+      g.closePath();
+      g.fill();
+    }
+    g.restore();
+  }
+
+  /** Whether a ground point lies under either machine, where the scanner gets no return. */
+  private covered() {
+    const fr = F(), e = E(), bx = fr.base[0], cq = Math.cos(fr.q[0]), sq = Math.sin(fr.q[0]), cy = Math.cos(e.yaw), sy = Math.sin(e.yaw);
+    return (x: number, y: number) => {
+      const dx = x - bx;
+      if (Math.abs(dx) < 3 && Math.abs(y) < 2) return true;
+      const u = dx * cq + y * sq, v = y * cq - dx * sq;
+      if (u > -3.9 && u < 2.1 && Math.abs(v) < 1.8) return true;
+      const tx = x - fr.truck, ty = y - e.spot[1], a = tx * cy + ty * sy, b = ty * cy - tx * sy;
+      return a > -6.8 && a < 4.9 && Math.abs(b) < 2.1;
+    };
+  }
+
   /** The heightfield as lidar returns: points colored by height, with recent cuts and the scan sweep brightened. */
   private lidar(th: Theme) {
     const g = this.g;
@@ -917,10 +947,9 @@ export class SimScene extends AxView3D {
     // returns near a half-meter level draw bright, so the cloud carries the ground's contours
     const level = bins.map((row) => row.map(() => new Path2D()));
     const sz = Math.max(1.1, 1.25 * this.zoom * (this.w / 900));
-    // The scan reaches about 1.5 times past the surveyed grid, at a coarser spacing so the dot count stays about the
-    // same. Its outline is a wobbling oval, and the dots thin out toward it. Past the grid, each point takes the
+    // The scan reaches about 1.5 times past the surveyed grid, at a coarser spacing. Its outline is a wobbling oval, and the dots thin out toward it. Past the grid, each point takes the
     // height of the nearest edge cell plus rolling ground that grows with the distance out.
-    const cx = t.x0 + (t.nx * t.cell) / 2, cy = t.y0 + (t.ny * t.cell) / 2, hx = t.nx * t.cell * 0.8, hy = t.ny * t.cell * 0.8, st = t.cell * 1.42;
+    const cx = t.x0 + (t.nx * t.cell) / 2, cy = t.y0 + (t.ny * t.cell) / 2, hx = t.nx * t.cell * 0.8, hy = t.ny * t.cell * 0.8, st = t.cell * 1.95, under = this.covered();
     const mx = Math.ceil((2 * hx) / st), my = Math.ceil((2 * hy) / st);
     for (let iy = 0; iy < my; iy++)
       for (let ix = 0; ix < mx; ix++) {
@@ -928,6 +957,7 @@ export class SimScene extends AxView3D {
         const x = cx - hx + (ix + 0.5 + (hsh & 1023) / 1023 - 0.5) * st, y = cy - hy + (iy + 0.5 + ((hsh >>> 10) & 1023) / 1023 - 0.5) * st;
         const u = (x - cx) / hx, v = (y - cy) / hy, rr = Math.hypot(u, v), edge = rim(u, v);
         if (rr > edge || (rr > edge - 0.2 && ((hsh >>> 20) & 1023) / 1023 < (rr - edge + 0.2) / 0.2)) continue;
+        if (under(x, y)) continue;
         const fx = (x - t.x0) / t.cell, fy = (y - t.y0) / t.cell;
         const gx = Math.max(0, Math.min(t.nx - 1, Math.floor(fx))), gy = Math.max(0, Math.min(t.ny - 1, Math.floor(fy)));
         const c = gy * t.nx + gx, out = Math.max(-fx, fx - t.nx, -fy, fy - t.ny, 0);
