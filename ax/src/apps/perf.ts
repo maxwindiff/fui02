@@ -206,6 +206,30 @@ const GAP = 4;
 const HEAD = 14;
 const LEFT = 64;
 
+/** Returns `ctx`, or a new offscreen context, sized to `cv` and cleared, for the edges that glow. */
+function glowLayer(ctx: CanvasRenderingContext2D | null, cv: HTMLCanvasElement, dpr: number) {
+  const gl = ctx ?? document.createElement("canvas").getContext("2d")!;
+  const c = gl.canvas;
+  if (c.width !== cv.width || c.height !== cv.height) (c.width = cv.width), (c.height = cv.height);
+  else gl.clearRect(0, 0, c.width, c.height);
+  gl.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return gl;
+}
+
+/** Adds the glow layer back onto `g` blurred at two radii, as a halo around the bright edges. */
+function bloom(g: CanvasRenderingContext2D, glow: CanvasRenderingContext2D, dpr: number) {
+  g.save();
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = "lighter";
+  g.filter = `blur(${3 * dpr}px)`;
+  g.globalAlpha = 0.7;
+  g.drawImage(glow.canvas, 0, 0);
+  g.filter = `blur(${10 * dpr}px)`;
+  g.globalAlpha = 0.35;
+  g.drawImage(glow.canvas, 0, 0);
+  g.restore();
+}
+
 export class TraceView extends AxCanvas {
   protected textZoom = 1.2 / TEXT;
   /** Height of a labelled lane, sized to its slice labels. */
@@ -217,16 +241,6 @@ export class TraceView extends AxCanvas {
   private collapsed = new Set<number>();
   private contentH = 0;
   private gl: CanvasRenderingContext2D | null = null;
-
-  /** An offscreen canvas the size of the view, cleared, for the edges that glow. */
-  private glowCtx() {
-    if (!this.gl) this.gl = document.createElement("canvas").getContext("2d")!;
-    const c = this.gl.canvas;
-    if (c.width !== this.cv.width || c.height !== this.cv.height) (c.width = this.cv.width), (c.height = this.cv.height);
-    else this.gl.clearRect(0, 0, c.width, c.height);
-    this.gl.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    return this.gl;
-  }
 
   protected setup() {
     this.tabIndex = 0;
@@ -500,7 +514,7 @@ export class TraceView extends AxCanvas {
     const inspect = new Set(hub.inspect?.evidence ?? []);
 
     const tags: { text: string; sev: Severity; x0: number; x1: number; y: number; h: number; open: boolean }[] = [];
-    const glow = this.glowCtx();
+    const glow = (this.gl = glowLayer(this.gl, this.cv, this.dpr));
     for (const row of this.rows) {
       const y = row.y - this.scrollY0;
       if (y > this.h || y + row.h < 14) continue;
@@ -647,17 +661,7 @@ export class TraceView extends AxCanvas {
     }
 
     this.drawGates(th, glow);
-    // the glow layer comes back blurred and added on top, as a halo around the bright edges
-    g.save();
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.globalCompositeOperation = "lighter";
-    g.filter = `blur(${3 * this.dpr}px)`;
-    g.globalAlpha = 0.7;
-    g.drawImage(glow.canvas, 0, 0);
-    g.filter = `blur(${10 * this.dpr}px)`;
-    g.globalAlpha = 0.35;
-    g.drawImage(glow.canvas, 0, 0);
-    g.restore();
+    bloom(g, glow, this.dpr);
 
     for (const tg of tags) {
       const inside = tg.x1 - tg.x0 > 150;
@@ -887,6 +891,7 @@ export function fmtTime(us: number) {
 export class TraceOverview extends AxCanvas {
   private dens: Float32Array[] = [];
   private brush: [number, number] | null = null;
+  private gl: CanvasRenderingContext2D | null = null;
   onView: (v: [number, number]) => void = () => {};
 
   private get n() {
@@ -973,8 +978,9 @@ export class TraceOverview extends AxCanvas {
     const rh = (this.h - 6) / t.ranks.length;
     g.fillStyle = alpha(th.void, 0.55);
     g.fillRect(LEFT - 2, 0, n + 4, this.h - 3);
-    // each rank as a skyline of its phases: blocks with a bright top edge over a fill that fades downward, and the
-    // wait inside each collective as a hatched gap
+    // each rank's phases as glass blocks: a faint body, a bright top edge and a dimmer left edge, with the wait
+    // inside each collective as a hatched gap and the job's stalls in the alert tone
+    const glow = (this.gl = glowLayer(this.gl, this.cv, this.dpr));
     phases.forEach((ps, r) => {
       const y = 1 + r * rh;
       this.label(`R${r}`, 4, y + rh / 2, perf.ranks[r]?.gates ? th.alert : alpha(th.text, 0.5), 7.5);
@@ -991,23 +997,41 @@ export class TraceOverview extends AxCanvas {
             x0 = xr;
           }
         }
-        const gr = g.createLinearGradient(0, y + 1, 0, y + rh);
-        gr.addColorStop(0, alpha(tone, 0.7));
-        gr.addColorStop(1, alpha(tone, 0.08));
-        g.fillStyle = gr;
-        g.fillRect(x0, y + 1, Math.max(1, x1 - x0), rh - 1);
-        g.fillStyle = tone;
-        g.fillRect(x0, y + 1, Math.max(1, x1 - x0), 1);
+        const w = Math.max(1, x1 - x0);
+        g.fillStyle = alpha(tone, 0.16);
+        g.fillRect(x0, y + 1, w, rh - 1);
+        g.fillStyle = alpha(tone, 0.95);
+        g.fillRect(x0, y + 1, w, 1);
+        if (w > 3) {
+          g.fillStyle = alpha(tone, 0.45);
+          g.fillRect(x0, y + 1, 1, rh - 1);
+        }
+        glow.fillStyle = alpha(tone, 0.7);
+        glow.fillRect(x0, y + 1, w, 1.5);
       }
     });
     this.dens.forEach((d, r) => {
       const y = 1 + r * rh;
-      for (let x = 0; x < n; x++) {
-        if (d[x * 6 + 5] !== 2) continue;
-        g.fillStyle = alpha(th.alert, 0.5);
-        g.fillRect(LEFT + x, y + 1, 1, rh - 1);
+      let run = -1;
+      for (let x = 0; x <= n; x++) {
+        const on = x < n && d[x * 6 + 5] === 2;
+        if (on && run < 0) run = x;
+        if (on || run < 0) continue;
+        g.fillStyle = alpha(th.alert, 0.14);
+        g.fillRect(LEFT + run, y + 1, x - run, rh - 1);
+        g.fillStyle = th.alert;
+        g.fillRect(LEFT + run, y + 1, x - run, 1);
+        glow.fillStyle = th.alert;
+        glow.fillRect(LEFT + run, y + 1, x - run, 1.5);
+        run = -1;
       }
+      const fade = g.createLinearGradient(0, y + 2, 0, y + rh);
+      fade.addColorStop(0, alpha(th.void, 0));
+      fade.addColorStop(1, alpha(th.void, 0.55));
+      g.fillStyle = fade;
+      g.fillRect(LEFT, y + 2, n, rh - 2);
     });
+    bloom(g, glow, this.dpr);
     phases[0]?.filter((p) => p[2] === "data").forEach((p, k) => {
       const x = this.xOf(p[0]);
       this.hair(x, 0, x, this.h - 3, th.text, 0.5);
