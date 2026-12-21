@@ -6,13 +6,13 @@ const P = () => ip.d!.prompts[ip.p];
 const show = (s: string) => s.replace(/\n/g, "↵").replace(/ /g, "·");
 const LOW = -0.56, TOP = 0.6, SEG = 28;
 /** Threads draw from this much attention up. */
-const MIN = 0.03;
+const MIN = 0.05;
 
 /** Thread shape shared by the shader and the hover test: an arc from the source's stream to the destination's. */
 const SHAPE = /* glsl */ `
 vec3 thread(float u, float xs, float xt, float y, float dy, float h) {
-  float th = (h + 0.5) / 12.0 * 6.2831853, r = sin(3.14159265 * u) * (0.05 + 0.34 * abs(xt - xs));
-  return vec3(mix(xs, xt, u), y + dy * u * u * (3.0 - 2.0 * u) + sin(th) * r * 0.22, cos(th) * r + sin(th) * r * 0.35);
+  float th = (h + 0.5) / 12.0 * 6.2831853, r = sin(3.14159265 * u) * (0.03 + 0.2 * abs(xt - xs));
+  return vec3(mix(xs, xt, u), y + dy * u * u * (3.0 - 2.0 * u) + sin(th) * r * 0.1, cos(th) * r + sin(th) * r * 0.35);
 }
 `;
 
@@ -62,8 +62,8 @@ export class Loom extends Backdrop {
   }
 
   private at(u: number, s: number, t: number, l: number, h: number): [number, number, number] {
-    const xs = this.x(s), xt = this.x(t), th = ((h + 0.5) / 12) * Math.PI * 2, r = Math.sin(Math.PI * u) * (0.05 + 0.34 * Math.abs(xt - xs));
-    return [xs + (xt - xs) * u, this.y(l) + ((TOP - LOW) / 12) * 0.7 * u * u * (3 - 2 * u) + Math.sin(th) * r * 0.22, Math.cos(th) * r + Math.sin(th) * r * 0.35];
+    const xs = this.x(s), xt = this.x(t), th = ((h + 0.5) / 12) * Math.PI * 2, r = Math.sin(Math.PI * u) * (0.03 + 0.2 * Math.abs(xt - xs));
+    return [xs + (xt - xs) * u, this.y(l) + ((TOP - LOW) / 12) * 0.7 * u * u * (3 - 2 * u) + Math.sin(th) * r * 0.1, Math.cos(th) * r + Math.sin(th) * r * 0.35];
   }
 
   /** The head whose thread runs nearest under the pointer, within 6 px, with the token it writes and the one it reads. */
@@ -179,7 +179,7 @@ export class Loom extends Backdrop {
       layout(location=0) in vec4 aS; out float side, v, amp, last; flat out float l;
       void main() {
         l = aS.y; float up = float(gl_VertexID >> 1), s = float(gl_VertexID & 1) * 2.0 - 1.0; amp = aS.z; last = aS.w; v = up; side = s;
-        vec4 c = clipOf(viewOf(vec3(aS.x, LOW + (l + up) * STEP, 0.0))); c.x += s * (1.0 + 4.5 * aS.z * aS.z) / uView.x * 2.0 * c.w; gl_Position = c;
+        vec4 c = clipOf(viewOf(vec3(aS.x, LOW + (l + up) * STEP, 0.0))); c.x += s * (0.8 + 2.4 * aS.z * aS.z) / uView.x * 2.0 * c.w; gl_Position = c;
       }`, T + /* glsl */ `
       in float side, v, amp, last; flat in float l; out vec4 o;
       void main() {
@@ -199,15 +199,15 @@ export class Loom extends Backdrop {
         float dy = STEP * 0.7;
         vec4 a = clipOf(viewOf(thread(u, aA.x, aA.y, aA.z, dy, aA.w))), b = clipOf(viewOf(thread(u + 0.01, aA.x, aA.y, aA.z, dy, aA.w)));
         vec2 d = normalize((b.xy / b.w - a.xy / a.w) * uView.xy + 1e-6);
-        float hw = (0.55 + 0.9 * aB.x + 0.9 * sel) + 0.5;
+        float hw = 0.6 + 0.3 * aB.x + 0.25 * sel;
         a.xy += vec2(-d.y, d.x) * s * hw / uView.xy * 2.0 * a.w; gl_Position = a;
       }`, T + /* glsl */ `
       in float u, side; flat in vec4 k; flat in float sel; out vec4 o;
       void main() {
         float line = smoothstep(1.0, 0.25, abs(side)), a = k.x, on = step(k.w, uGrow - 0.6);
-        float ph = fract(u - uTime * 0.22 + k.z * 7.0), pulse = pow(ph, 10.0) * a;
+        float ph = fract(u - uTime * 0.22 + k.z * 7.0), pulse = pow(ph, 22.0) * a;
         float far = mix(0.45, 1.0, u);
-        vec3 c = mix(uIce, uInk, 0.18) * (0.003 + 0.085 * a * a * a + pulse * 0.3);
+        vec3 c = mix(uIce, uInk, 0.18) * (0.002 + 0.16 * a * a * a + pulse * 0.4);
         float e = abs(k.y); c += (k.y > 0.0 ? uOk : uFoil) * e * (0.18 + 0.95 * a) * (0.6 + 1.6 * pulse);
         c = mix(c, uInk * (0.02 + 0.42 * a + 1.1 * pulse), sel);
         o = vec4(c * line * far * on, 0.0);
