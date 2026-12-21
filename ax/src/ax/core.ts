@@ -23,7 +23,7 @@ export interface Palette {
 }
 
 export const PALETTES: Record<string, Palette> = {
-  p1: { label: "P1", tint: "#93a6dc", void: "#070a0d", panel: "#121b22", band: "#22303b", line: "#34454f", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8c9fe0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
+  p1: { label: "P1", tint: "#93a6dc", void: "#080a0c", panel: "#151a1f", band: "#272e36", line: "#3a434b", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8c9fe0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
   p2: { label: "P2", print: true, void: "#ececea", panel: "#f3f3f1", band: "#e2e2ee", line: "#c4c4dc", text: "#1d1dd0", accent: "#1d1dd0", s1: "#1d1dd0", s2: "#ff3d8b", s3: "#00a59b", s4: "#ff8a00", ok: "#00a35a", warn: "#ff8a00", alert: "#ff2f5b" },
   p3: { label: "P3", tint: "#b98f6c", void: "#161411", panel: "#1e1c18", band: "#2c2924", line: "#3e3a33", text: "#f3f2ef", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
   p4: { label: "P4", void: "#f0ebe5", panel: "#fcf6ee", band: "#e2dbd5", line: "#cfc7ba", text: "#23221f", accent: "#575349", s1: "#575349", s2: "#4f7bd6", s3: "#c3901c", s4: "#dd7436", ok: "#10a76f", warn: "#cf8a10", alert: "#e5485e" },
@@ -389,6 +389,13 @@ export type Tone = "accent" | "s1" | "s2" | "s3" | "s4" | "ok" | "warn" | "alert
 export function toneColor(tone: string | null | undefined, t = theme()): string {
   if (tone && tone in t && tone !== "label") return (t as unknown as Record<string, string>)[tone];
   return t.accent;
+}
+
+/** Blends two hex colors, from `a` at 0 to `b` at 1. */
+export function mix(a: string, b: string, k: number) {
+  const pa = parseInt(a.slice(1, 7), 16), pb = parseInt(b.slice(1, 7), 16);
+  const ch = (s: number) => Math.round(((pa >> s) & 255) * (1 - k) + ((pb >> s) & 255) * k).toString(16).padStart(2, "0");
+  return `#${ch(16)}${ch(8)}${ch(0)}`;
 }
 
 const DIMS = new Map<string, string>();

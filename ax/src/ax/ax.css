@@ -1,8 +1,8 @@
 :root {
-  --ax-void: #070a0d;
-  --ax-panel: #121b22;
-  --ax-band: #22303b;
-  --ax-line: #34454f;
+  --ax-void: #080a0c;
+  --ax-panel: #151a1f;
+  --ax-band: #272e36;
+  --ax-line: #3a434b;
   --ax-text: #e8eaee;
   --ax-tint: #93a6dc;
   --ax-accent: #f2f4f7;
@@ -80,7 +80,7 @@ ax-screen {
   inset: 0;
   background:
     radial-gradient(ellipse 120% 90% at 50% 45%, transparent 55%, var(--ax-vig, rgb(0 0 0 / 0.55)) 100%),
-    radial-gradient(ellipse 80% 90% at 22% 0%, color-mix(in srgb, var(--ax-s3) 17%, transparent), transparent 72%),
+    radial-gradient(ellipse 80% 90% at 22% 0%, color-mix(in srgb, var(--ax-s3) 12%, transparent), transparent 72%),
     radial-gradient(ellipse 55% 70% at 100% 70%, color-mix(in srgb, var(--ax-s2) 15%, transparent), transparent 72%),
     radial-gradient(ellipse 50% 45% at 12% 104%, color-mix(in srgb, var(--ax-s4) 9%, transparent), transparent 72%);
 }
