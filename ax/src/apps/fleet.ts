@@ -447,7 +447,7 @@ export class FleetFloor extends AxCanvas {
         for (let r = 0; r < RACKS; r++) for (let i = 0; i < 32; i++) p.rect(G.cx(r) + 0.5, G.cy(i) + 0.5, Math.max(1, G.cw - 1), Math.max(1, G.ch - 1));
         this.bed = { key: bk, p };
       }
-      g.fillStyle = alpha(th.text, 0.05);
+      g.fillStyle = alpha(th.text, 0.075);
       g.fill(this.bed.p);
       // marks and dots ease toward the sample's values, so a straggler fades in and out instead of blinking
       const box = new Map<number, Path2D>(), cross = new Map<number, Path2D>(), slash = new Map<number, Path2D>();
@@ -484,7 +484,7 @@ export class FleetFloor extends AxCanvas {
         if (tr > 0.25 && lvs < 0.3) ghosts.rect(x + 0.5, y + 0.5, w - 1, hgt - 1);
       }
       dots.forEach((path, b) => {
-        g.fillStyle = alpha(th.text, 0.14 + b * 0.1);
+        g.fillStyle = alpha(th.text, 0.24 + b * 0.12);
         g.fill(path);
       });
       g.strokeStyle = alpha(th.text, 0.22);

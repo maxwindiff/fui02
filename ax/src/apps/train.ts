@@ -219,10 +219,10 @@ export class TrainLoss extends AxCanvas {
       this.hair(x, gapY + 5, x, bot, th.line, 0.9);
       this.label(String(s), x, gapY, alpha(th.text, 0.5), 7.5, "center");
     }
-    this.label("STEP", R + 4, gapY, alpha(th.text, 0.35), 7.5);
-    this.label("LOSS", L - 30, B.loss[0] + 2, alpha(th.text, 0.35), 7.5);
-    this.label("GRAD", L - 30, B.g[0] + 3, alpha(th.text, 0.35), 7.5);
-    this.label("LR", L - 30, B.lr[0] + 3, alpha(th.text, 0.35), 7.5);
+    this.label("STEP", R + 4, gapY, alpha(th.text, 0.55), 7.5);
+    this.label("LOSS", L - 30, B.loss[0] + 2, alpha(th.text, 0.55), 7.5);
+    this.label("GRAD", L - 30, B.g[0] + 3, alpha(th.text, 0.55), 7.5);
+    this.label("LR", L - 30, B.lr[0] + 3, alpha(th.text, 0.55), 7.5);
 
     const warm = this.x(d.meta.warmup);
     g.fillStyle = alpha(th.text, 0.03);
@@ -346,6 +346,13 @@ export class TrainLoss extends AxCanvas {
       gr.addColorStop(1, alpha(th.s1, a * 0.15));
       return gr;
     };
+    // the validation loss as translucent steps down to the floor, one per interval between evals
+    evals.forEach((e, i) => {
+      const x0 = i ? this.x(evals[i - 1].step) : L, x1 = this.x(e.step), y = Math.max(B.loss[0], this.yLoss(e.val!));
+      g.fillStyle = alpha(th.s3, (i % 2 ? 0.06 : 0.105) + (hub.isLit(`eval:${e.step}`) ? 0.08 : 0));
+      g.fillRect(x0, y, x1 - x0, B.loss[1] - y);
+      this.hair(x0, y, x1, y, th.s3, 0.4);
+    });
     g.fillStyle = front(0.07);
     g.fill(area(y3, y0));
     g.fillStyle = front(0.15);
