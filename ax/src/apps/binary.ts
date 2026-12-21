@@ -386,13 +386,29 @@ interface Edge { a: Node; b: Node; kind: string; pts: number[]; len: number; t: 
  * the whole wave fits in IGNITE. A lit block's rows wipe in from the left one after another, ROW_GAP apart, each
  * over WIPE, and SETTLE covers the last row of an eight-row block.
  */
-const IGNITE = 900, TRACE = 140, FLASH = 220, ROW_GAP = 20, WIPE = 90, SETTLE = 40 + 7 * ROW_GAP + WIPE, FLOW = 600;
+const IGNITE = 900, TRACE = 140, FLASH = 220, ROW_GAP = 20, WIPE = 90, SETTLE = 40 + 7 * ROW_GAP + WIPE;
 /**
- * The flow texture on a moving edge: faint bands BAND long, BAND_GAP apart, in BAND_STEPS slices that fade out from
- * the band's middle. While live data is on, the bands on loop edges travel LAP_RUN in each LAP seconds, which is a
- * whole number of BAND_GAP so the cycle has no seam.
+ * The light on the edges: noise sampled every FLOW_STEP graph units along each edge, drifting toward the edge's head
+ * and changing shape as it goes, in FLOW_LEVELS strengths. An edge at rest carries REST of the light a selected or
+ * hovered one does, and eases between the two over about EASE seconds.
  */
-const BAND = 18, BAND_GAP = 50, BAND_STEPS = 5, LAP = 4, LAP_RUN = 100;
+const FLOW_STEP = 3, FLOW_LEVELS = 8, REST = 0.5, EASE = 0.12;
+
+const GRAD = Float32Array.from({ length: 512 }, (_, i) => {
+  const v = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+  return (v - Math.floor(v)) * Math.PI * 2;
+});
+/** Gradient noise over the plane, about -0.7 to 0.7. */
+function noise(x: number, y: number) {
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+  const at = (i: number, j: number) => {
+    const a = GRAD[(Math.imul(ix + i, 73) + Math.imul(iy + j, 179)) & 511];
+    return Math.cos(a) * (fx - i) + Math.sin(a) * (fy - j);
+  };
+  const u = fx * fx * fx * (fx * (fx * 6 - 15) + 10), v = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+  const a = at(0, 0), b = at(1, 0), c = at(0, 1), d = at(1, 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
 const edgeInk = (th: Theme, kind: string) => (kind === "taken" ? th.ok : kind === "fall" ? th.alert : kind === "back" ? th.warn : th.s1);
 const inBlock = (n: Node, a: number) => a >= n.b.start && a < n.b.end;
 
@@ -413,20 +429,6 @@ function trace(g: CanvasRenderingContext2D, pts: number[], len: number) {
   }
   g.stroke();
   return [x, y];
-}
-
-/** Adds the part of the polyline `pts` from `d0` to `d1` units along it to the current path. */
-function span(g: CanvasRenderingContext2D, pts: number[], d0: number, d1: number) {
-  let at = 0;
-  for (let k = 2; k < pts.length && at < d1; k += 2) {
-    const dx = pts[k] - pts[k - 2], dy = pts[k + 1] - pts[k - 1], s = Math.hypot(dx, dy);
-    if (at + s > d0) {
-      const u0 = Math.max(0, d0 - at) / s, u1 = Math.min(s, d1 - at) / s;
-      g.moveTo(pts[k - 2] + dx * u0, pts[k - 1] + dy * u0);
-      g.lineTo(pts[k - 2] + dx * u1, pts[k - 1] + dy * u1);
-    }
-    at += s;
-  }
 }
 
 /** Cuts `text` with an ellipsis so it fits `w` pixels in the current font. */
@@ -459,10 +461,10 @@ export class CfgView extends AxCanvas {
   private rippleEnd = 0;
   private selId = -1;
   private hovId = -1;
-  private flowUntil = 0;
-  private flowPos = 0;
+  /** Seconds of flow so far, and each edge's eased strength from 0 at rest to 1 when lit. */
+  private flowT = 0;
   private flowAt = 0;
-  private amb = 0;
+  private lift = new WeakMap<Edge, number>();
   private ver = 0;
   /** The calls in the laid-out function, one per callee and block, for the orbit's call cluster. */
   private calls: { n: Node; r: number; a: number; name: string; refs: number }[] = [];
@@ -493,10 +495,12 @@ export class CfgView extends AxCanvas {
     });
     this.addEventListener("reveal", () => this.laid === bin.fn && this.centerOn(false, true));
     this.whileConnected(() => {
-      const off = ambientLoop(LAP, (p) => {
-        this.amb = p;
-        if (this.edges.some((e) => e.kind === "back")) this.invalidate();
-      }, 20);
+      let last = -1;
+      const off = ambientLoop(1, (p) => {
+        if (last >= 0) this.flowT += (p - last + 1) % 1;
+        last = p;
+        this.invalidate();
+      });
       return () => void off();
     });
     hub.anchor((id) => {
@@ -709,8 +713,8 @@ export class CfgView extends AxCanvas {
   }
 
   /**
-   * Starts the edge flow when the selected or hovered block changes, and a ripple through the selected block's
-   * ancestors and descendants when the selection moves to another block of the same function.
+   * Starts a ripple through the selected block's ancestors and descendants when the selection moves to another block
+   * of the same function.
    */
   private track(sel: Node | null, hov: Node | null, now: number) {
     const s = sel?.b.id ?? -1, h = hov?.b.id ?? -1;
@@ -719,8 +723,7 @@ export class CfgView extends AxCanvas {
     this.selId = s;
     this.hovId = h;
     if (reducedMotion.matches) return;
-    this.flowUntil = now + FLOW * dur();
-    redrawFor(this, FLOW * dur() + 32);
+    redrawFor(this, EASE * 6000);
     if (!moved || !sel) return;
     const dist = new Map<Node, number>([[sel, 0]]);
     for (const dir of [1, -1]) {
@@ -765,23 +768,15 @@ export class CfgView extends AxCanvas {
     const sel = this.nodes.find((n) => inBlock(n, bin.ins)) ?? null;
     const hov = this.hovered();
     this.track(sel, hov, now);
-    const ambient = store.s.live && !reducedMotion.matches;
-    const flowing = now < this.flowUntil;
-    const near = (e: Edge) => e.a === sel || e.b === sel || (hov != null && (e.a === hov || e.b === hov));
-    const moving = (e: Edge) => (flowing && near(e)) || (ambient && e.kind === "back");
-    // the flow eases in and out with the bands' strength, so they neither pop in nor stop dead
-    const fade = Math.min(clamp((now - this.flowUntil + FLOW * dur()) / (120 * dur())), clamp((this.flowUntil - now) / (250 * dur())));
-    if (flowing) this.flowPos += Math.min(50, now - this.flowAt) * 0.03 * fade;
-    this.flowAt = now;
     const busy = tau < this.span || now < this.rippleEnd || now < stampEnd;
-    const key = busy ? String(now) : [this.laid, this.pan.x, this.pan.y, this.pan.k, bin.ins, hov?.b.id, this.ver, flowing, ambient, document.fonts?.status, this.w, this.h].join();
+    const key = busy ? String(now) : [this.laid, this.pan.x, this.pan.y, this.pan.k, bin.ins, hov?.b.id, this.ver, document.fonts?.status, this.w, this.h].join();
     if (this.inOrbit) this.place(th, now);
     else this.outs = [];
     this.layer("edges", key, () => {
-      this.paintEdges(th, tau, (e) => !moving(e), sel, hov);
+      this.paintEdges(th, tau, sel, hov);
       this.paintLeads(th, tau, sel, hov);
     });
-    this.paintEdges(th, tau, moving, sel, hov, (e) => [(flowing && near(e) ? this.flowPos : 0) + (e.kind === "back" && ambient ? this.amb * LAP_RUN : 0), e.kind === "back" && ambient ? 1 : fade]);
+    this.paintFlow(th, tau, sel, hov, now);
     this.layer("blocks", key, () => {
       this.paintBlocks(th, f, tau, now);
       this.paintCallouts(th, tau, sel, hov);
@@ -916,11 +911,8 @@ export class CfgView extends AxCanvas {
     return t != null && now >= t ? 0.5 * (1 - steps(clamp((now - t) / (FLASH * dur())))) : 0;
   }
 
-  /**
-   * Strokes the picked edges solid. With `flow`, a lit edge also carries bands of the flow texture, at the offset and
-   * strength from 0 to 1 that `flow(e)` gives.
-   */
-  private paintEdges(th: Theme, tau: number, pick: (e: Edge) => boolean, sel: Node | null, hov: Node | null, flow?: (e: Edge) => [number, number]) {
+  /** Strokes the edges solid, each as far as the ignition wave has traced it. */
+  private paintEdges(th: Theme, tau: number, sel: Node | null, hov: Node | null) {
     const g = this.g;
     const now = performance.now();
     const lw = 1 / this.pan.k + 0.3;
@@ -931,14 +923,13 @@ export class CfgView extends AxCanvas {
     g.translate(this.pan.x, this.pan.y);
     g.scale(this.pan.k, this.pan.k);
     for (const e of this.edges) {
-      if (!pick(e)) continue;
       const u = steps(clamp((tau - e.t) / e.d));
       if (u <= 0) continue;
       const hot = e.a === sel || e.b === sel || e.a === hov || e.b === hov;
       const ringed = inRipple(e.a) && inRipple(e.b);
       const rip = ringed ? 2 * Math.max(this.rip(e.a, now), this.rip(e.b, now)) : 0;
       const rest = now < this.rippleEnd && !ringed ? 0.2 : e.kind === "back" ? 0.6 : 0.45;
-      g.strokeStyle = g.fillStyle = alpha(edgeInk(th, e.kind), hot || u < 1 ? 1 : Math.max(rip, rest));
+      g.strokeStyle = g.fillStyle = alpha(edgeInk(th, e.kind), hot || u < 1 ? (e.kind === "jump" && u >= 1 ? 0.6 : 1) : Math.max(rip, rest));
       g.lineWidth = lw + (rip > 0 ? 0.6 * rip : 0);
       const [hx, hy] = trace(g, e.pts, u * e.len);
       if (u < 1) {
@@ -960,23 +951,48 @@ export class CfgView extends AxCanvas {
       g.lineTo(cx + 3.5, cy + 3.5);
       g.stroke();
     }
-    if (flow) for (const e of this.edges) if (pick(e) && tau - e.t >= e.d) this.paintFlow(th, e, ...flow(e), lw);
     g.restore();
   }
 
-  /** One path per slice across all of the edge's bands, so the texture costs BAND_STEPS strokes per edge. */
-  private paintFlow(th: Theme, e: Edge, at: number, k: number, lw: number) {
-    const g = this.g;
-    const w = BAND / BAND_STEPS, first = (at % BAND_GAP) - BAND_GAP;
-    // dark ink over a light ground reads much stronger than white over a dark one
-    const peak = (th.light ? 0.2 : 0.4) * k;
-    g.lineWidth = lw;
-    for (let j = 0; j < BAND_STEPS; j++) {
-      g.strokeStyle = alpha(th.text, peak * (1 - Math.abs(j + 0.5 - BAND_STEPS / 2) / (BAND_STEPS / 2)));
-      g.beginPath();
-      for (let d = first; d < e.len; d += BAND_GAP) span(g, e.pts, Math.max(0, d + j * w), Math.min(e.len, d + (j + 1) * w));
-      g.stroke();
-    }
+  /** Lays the drifting light over the traced edges, gathered into one path per strength across all of them. */
+  private paintFlow(th: Theme, tau: number, sel: Node | null, hov: Node | null, now: number) {
+    const g = this.g, { x, y, k } = this.pan;
+    const ease = 1 - Math.exp(-Math.min(0.1, (now - this.flowAt) / 1000) / EASE);
+    this.flowAt = now;
+    const paths = Array.from({ length: FLOW_LEVELS }, () => new Path2D());
+    this.edges.forEach((e, i) => {
+      const hot = e.a === sel || e.b === sel || (hov != null && (e.a === hov || e.b === hov)) ? 1 : 0, was = this.lift.get(e) ?? hot;
+      const lift = was + (hot - was) * ease;
+      this.lift.set(e, lift);
+      if (tau - e.t < e.d) return;
+      const amp = REST + (1 - REST) * lift;
+      let at = 0;
+      for (let j = 2; j < e.pts.length; j += 2) {
+        const x0 = e.pts[j - 2], y0 = e.pts[j - 1], dx = e.pts[j] - x0, dy = e.pts[j + 1] - y0, s = Math.hypot(dx, dy);
+        for (let d = 0; d < s; d += FLOW_STEP) {
+          const ax = x0 + (dx * d) / s, ay = y0 + (dy * d) / s, sx = ax * k + x, sy = ay * k + y;
+          if (sx < -8 || sy < -8 || sx > this.w + 8 || sy > this.h + 8) continue;
+          const u = at + d - this.flowT * 26;
+          // broad swells with finer grain inside them, and the troughs cut to nothing so the line's own color shows
+          const n = noise(u / 32 + i * 17.3, this.flowT * 0.45 + i * 5.1) + 0.45 * noise(u / 11 + i * 31.7, this.flowT * 0.9);
+          const v = clamp((n - 0.02) / 0.36) * amp;
+          if (v < 0.5 / FLOW_LEVELS) continue;
+          const end = Math.min(s, d + FLOW_STEP), p = paths[Math.min(FLOW_LEVELS - 1, Math.floor(v * FLOW_LEVELS))];
+          p.moveTo(ax, ay);
+          p.lineTo(x0 + (dx * end) / s, y0 + (dy * end) / s);
+        }
+        at += s;
+      }
+    });
+    g.save();
+    g.translate(x, y);
+    g.scale(k, k);
+    g.lineWidth = 1 / k + 0.5;
+    paths.forEach((p, i) => {
+      g.strokeStyle = alpha(th.text, ((i + 0.5) / FLOW_LEVELS) * (th.light ? 0.5 : 0.95));
+      g.stroke(p);
+    });
+    g.restore();
   }
 
   private paintBlocks(th: Theme, f: Fn, tau: number, now: number) {
