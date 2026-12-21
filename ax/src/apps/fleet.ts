@@ -353,24 +353,26 @@ export class FleetRidges extends AxCanvas {
       body.closePath();
       g.fillStyle = th.void;
       g.fill(body);
-      g.strokeStyle = alpha(th.text, 0.2);
+      g.strokeStyle = alpha(th.text, 0.1);
       g.lineWidth = dpr * 0.75;
       g.stroke(ridge);
-      // the stretches past a fifth of full strength again, bucketed by cause and by a quarter of full strength
+      // the risen stretches again in the cause's ink, bucketed by an eighth of full strength, so brightness and weight
+      // climb with the rise and a ripple stays nearly as faint as a flat ridge
       const seg = new Map<number, Path2D>();
       for (let s = 1; s <= c; s++) {
         const v = Math.max(vs[s], vs[s - 1]);
-        if (v <= 0.2) continue;
+        if (v <= 0) continue;
         const at = vs[s] >= vs[s - 1] ? s : s - 1;
-        const k = f.cause[at * N + p.who[r * S + at]] * 4 + Math.min(3, Math.floor(v * 4));
+        const k = f.cause[at * N + p.who[r * S + at]] * 8 + Math.min(7, Math.floor(v * 8));
         let q = seg.get(k);
         if (!q) seg.set(k, (q = new Path2D()));
         q.moveTo(X(s - 1), ys[s - 1]);
         q.lineTo(X(s), ys[s]);
       }
       for (const [k, q] of seg) {
-        g.strokeStyle = alpha(tones[k >> 2], 0.35 + 0.2 * (k & 3));
-        g.lineWidth = dpr * (0.9 + 0.15 * (k & 3));
+        const v = ((k & 7) + 0.5) / 8;
+        g.strokeStyle = alpha(tones[k >> 3], 0.1 + 0.9 * v ** 1.5);
+        g.lineWidth = dpr * (0.75 + 0.75 * v);
         g.stroke(q);
       }
     }
@@ -382,7 +384,10 @@ export class FleetRidges extends AxCanvas {
     const g = this.g, G = this.geom(), c = cur(), p = rackPool();
     const dom = lossDom(d.meta.steps);
     g.fillStyle = th.void;
-    g.fillRect(G.L, this.pad.t, G.R - G.L, G.bot - this.pad.t + 2);
+    for (let q = 0; q < 8; q++) {
+      const y0 = this.base(q * 16) - G.sp - (q ? 2 : AMP), y1 = this.base(q * 16 + 15) + 2;
+      g.fillRect(G.L, y0, G.R - G.L, y1 - y0);
+    }
     this.paint(th, c);
     const xe = this.x((c + 1) * EVERY);
     g.drawImage(this.img.cv, 0, 0, this.img.cv.width, this.img.cv.height, G.L, this.pad.t, xe - G.L, this.img.cv.height / this.dpr);
@@ -559,7 +564,7 @@ export class FleetPhases extends AxCanvas {
     const yOf = (k: number, v: number) => Math.min(G.bot + 6, Math.max(G.top, G.top + (k + 1) * G.bt + (v - m[k]) * mag));
     const fills = PH_INK.map((k, i) => {
       const gr = g.createLinearGradient(0, G.top + i * G.bt, 0, G.top + (i + 1) * G.bt);
-      const lo = [0.18, 0.06, 0.22, 0.12, 0.18][i], hi = [0.6, 0.28, 0.62, 0.5, 0.6][i];
+      const lo = [0.1, 0.03, 0.1, 0.05, 0.08][i], hi = [0.38, 0.14, 0.34, 0.26, 0.34][i];
       gr.addColorStop(0, alpha(th[k] as string, lo));
       gr.addColorStop(1, alpha(th[k] as string, hi));
       return gr;
@@ -587,8 +592,8 @@ export class FleetPhases extends AxCanvas {
         if (col.ex > worst.ex) worst = col;
       });
       // the compute-end skyline in bright ink, with the slowest twentieth of the pod in the accent
-      g.lineWidth = 1;
-      g.strokeStyle = alpha(th.text, 0.85);
+      g.lineWidth = 1.5;
+      g.strokeStyle = alpha(th.text, 0.95);
       g.stroke(sky);
       const tail = Math.floor(cols[q].length * 0.95);
       const tp = new Path2D();
