@@ -1410,31 +1410,29 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   stage.innerHTML = `
     <div class="tr-page">
     <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
-    <ax-split id="tr-main" dir="col" sizes="53,47">
-      <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
-        <span slot="meta" id="tr-transport"></span>
-        <span slot="fold" class="t5" id="tr-fold-loss"></span>
-        <tr-loss></tr-loss>
-      </ax-panel>
-      <ax-split id="tr-bottom" dir="row" sizes="38,34,28">
-        <div class="col">
-          <ax-panel code="T2" title="Rank" id="tr-t2" foldable class="fill"></ax-panel>
-          <ax-panel code="T3" title="Phase" sub="Split" foldable style="flex:0 0 38%">
-            <tr-phases class="fill"></tr-phases>
-          </ax-panel>
-        </div>
-        <div class="col">
-          <ax-panel code="T4" title="Update" sub="Ratio" foldable class="fill">
-            <div class="fill" style="display:flex;min-height:0">
-              <tr-layers style="flex:3 1 0;min-width:0"></tr-layers>
-              <tr-tower style="flex:1 1 0;min-width:0"></tr-tower>
-            </div>
-          </ax-panel>
-          <ax-panel code="T5" title="Head" sub="Entropy" foldable style="flex:0 0 40%">
-            <tr-heads class="fill"></tr-heads>
-          </ax-panel>
-        </div>
+    <ax-split id="tr-cols" dir="row" sizes="70,30">
+      <ax-split id="tr-left" dir="col" sizes="46,22,32">
+        <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
+          <span slot="meta" id="tr-transport"></span>
+          <span slot="fold" class="t5" id="tr-fold-loss"></span>
+          <tr-loss></tr-loss>
+        </ax-panel>
+        <ax-panel code="T2" title="Rank" id="tr-t2" foldable></ax-panel>
+        <ax-panel code="T4" title="Update" sub="Ratio" foldable>
+          <div class="fill" style="display:flex;min-height:0">
+            <tr-layers style="flex:5 1 0;min-width:0"></tr-layers>
+            <tr-tower style="flex:1 1 0;min-width:0"></tr-tower>
+          </div>
+        </ax-panel>
+      </ax-split>
+      <ax-split id="tr-right" dir="col" sizes="40,26,34">
         <ax-panel code="T6" id="tr-side"></ax-panel>
+        <ax-panel code="T3" title="Phase" sub="Split" foldable>
+          <tr-phases class="fill"></tr-phases>
+        </ax-panel>
+        <ax-panel code="T5" title="Head" sub="Entropy" foldable>
+          <tr-heads class="fill"></tr-heads>
+        </ax-panel>
       </ax-split>
     </ax-split>
     </div>`;
@@ -1551,10 +1549,10 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       glo = Math.min(glo, rk.gnorm[c]);
       ghi = Math.max(ghi, rk.gnorm[c]);
     }
-    rLoss(wlo, whi, rlo, rhi, run.ewma[c]);
-    rStepT(win[0], win[win.length - 1], p50, p95, run.step[c]);
-    rTok(0, peakTok, 0, tok, tok);
-    rG(0, 2, glo, ghi, gn, 1);
+    rLoss.set(wlo, whi, rlo, rhi, run.ewma[c]);
+    rStepT.set(win[0], win[win.length - 1], p50, p95, run.step[c]);
+    rTok.set(0, peakTok, 0, tok, tok);
+    rG.set(0, 2, glo, ghi, gn, 1);
     const pe = ev[ev.length - 2], le = ev[ev.length - 1];
     if (le) kVal.setAttribute("foot", pe ? `Δ ${signed(le.val! - pe.val!, 3)} · S${le.step}` : `S${le.step}`);
     else kVal.removeAttribute("foot");
@@ -1623,7 +1621,10 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   const stopData = onData(() => {
     if (moved) (moved = false), update();
   });
-  const stop = () => (stopFrame(), stopData());
+  const stopBars = ticker.add((dt) => {
+    for (const r of [rLoss, rStepT, rTok, rG]) r.tick(dt);
+  });
+  const stop = () => (stopFrame(), stopData(), stopBars());
   tr.onSeek = (s) => {
     run.cursor = run.at = s;
     acc = 0;
@@ -1637,22 +1638,18 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
 
 /**
  * A range under a KPI: a track with end ticks and its bounds printed above them, a filled span inside it, a tick at
- * the current value and an optional mark, such as a clip threshold. The inputs move several steps per update, so
- * the bar eases each of them over about half a second, and a seek jumps straight to the new values.
+ * the current value and an optional mark, such as a clip threshold. `set` takes new values on the data clock, and
+ * `tick` eases the drawn values toward them every frame, with a time constant of a quarter second, so the span and
+ * the tick glide instead of stepping at 10 Hz. A seek of more than 50 steps jumps straight to the new values.
  */
 function rangeBar(host: HTMLElement, text: (a: number, b: number) => [string, string]) {
   const root = el("div", "tr-range");
   const span = el("i"), tick = el("b"), mark = el("u"), lo = el("span", "tr-range__lo"), hi = el("span", "tr-range__hi");
   root.append(span, mark, tick, lo, hi);
   host.append(root);
-  let cur: number[] | null = null, last = -1;
-  return (...raw: [number, number, number, number, number, number?]) => {
-    const at = raw[5];
-    const want = raw.slice(0, 5) as number[];
-    const jump = !cur || Math.abs(run.cursor - last) > 50;
-    last = run.cursor;
-    cur = jump ? want : cur!.map((x, i) => x + (want[i] - x) * 0.18);
-    const [a, b, s0, s1, v] = cur;
+  let cur: number[] | null = null, want: number[] = [], at: number | undefined, last = -1;
+  const paint = () => {
+    const [a, b, s0, s1, v] = cur!;
     const [loT, hiT] = text(a, b);
     const pct = (x: number) => Math.max(0, Math.min(100, ((x - a) / (b - a || 1)) * 100));
     span.style.left = `${pct(s0)}%`;
@@ -1662,6 +1659,23 @@ function rangeBar(host: HTMLElement, text: (a: number, b: number) => [string, st
     if (at != null) mark.style.left = `${pct(at)}%`;
     setText(lo, loT);
     setText(hi, hiT);
+  };
+  return {
+    set(...raw: [number, number, number, number, number, number?]) {
+      want = raw.slice(0, 5) as number[];
+      at = raw[5];
+      const jump = !cur || Math.abs(run.cursor - last) > 50;
+      last = run.cursor;
+      if (jump) (cur = [...want]), paint();
+    },
+    tick(dt: number) {
+      if (!cur) return;
+      const eps = Math.max(1e-9, Math.abs(want[1] - want[0]) * 1e-4);
+      if (cur.every((x, i) => Math.abs(want[i] - x) <= eps)) return;
+      const k = 1 - Math.exp(-dt / 0.25);
+      cur = cur.map((x, i) => x + (want[i] - x) * k);
+      paint();
+    },
   };
 }
 
