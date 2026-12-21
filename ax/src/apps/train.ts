@@ -1110,7 +1110,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   });
   // a light palette cannot carry the flow, so there T2 has only the floor
   seatBackdrop(stage, flow, t2, (lit) => {
-    t2.querySelector<HTMLElement>(".ax-ptabs")!.hidden = !lit;
+    t2.querySelector<HTMLElement>(".ax-ptabs")!.style.display = lit ? "" : "none";
     views.select(lit ? "flow" : "floor");
   });
   const side = stage.querySelector<HTMLElement>("#tr-side")!;
