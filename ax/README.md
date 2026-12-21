@@ -97,6 +97,8 @@ Every color comes from a palette of thirteen inks, written to `:root` as `--ax-*
 - series: `s1` to `s4`
 - status: `ok`, `warn`, `alert`
 
+A dark palette can also set `tint`. The neutral inks (`text`, `accent`, `s1`) take that hue as they dim, so a faint mark reads as a dark shade of the display's color, while a bright one stays white. `alpha(ink, a)`, `hair()` and `label()` apply it on canvas, and `--ax-tint` carries it into CSS. On P1 the tint is indigo, which keeps dimmed white marks apart from the petrol ground and from the cyan of `s3`.
+
 The text ink also comes at fixed strengths (`--ax-t70`, `--ax-t45`, `--ax-t22`, `--ax-t08`), so muted text and empty cells stay inside the palette. An element with `tone="s3"` or `tone="warn"` sets `--ax-tone`, and its meters, chips and edges draw in that ink.
 
 P1 to P5 are presets. P2 and P4 are light palettes. On a light ground additive halos wash out, so the store sets glow to zero there. Canvas views read the same inks through `theme()`, which also reports `light`, so a view can darken pale inks where single-pixel marks would vanish.

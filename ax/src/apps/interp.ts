@@ -822,7 +822,13 @@ export class PatternView extends AxCanvas {
     const e = prog(now, this.nums.t0, Math.min(180, 240 / dur()));
     const [ind, prv, dla, ab] = this.nums.from.map((v, i) => v + (this.nums.to[i] - v) * e);
     const sg = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}`;
-    this.label(`IND ${ind.toFixed(2)}  PREV ${prv.toFixed(2)}  DLA ${sg(dla)}  ABL ${sg(ab)}`, 52, 8, alpha(th.text, 0.6), 7.5);
+    // each score keeps a fixed share of the width, and a narrow panel drops PREV
+    const nums = [["IND", ind.toFixed(2)], ["PREV", prv.toFixed(2)], ["DLA", sg(dla)], ["ABL", sg(ab)]].filter(([k]) => k !== "PREV" || this.w > 270);
+    nums.forEach(([k, v], i) => {
+      const x = 50 + (i * (this.w - 50)) / nums.length;
+      this.label(k, x, 8, alpha(th.text, 0.5), 7);
+      this.label(v, x + (k.length + 0.8) * 4.7, 8, th.text, 7.5, "left", 0.85);
+    });
 
     const rows = ms === Infinity ? T : Math.max(0, Math.min(T, Math.floor((ms - 60) / tokStep(T)) + 1));
     const hl = ip.query >= 0 ? ip.query : ip.pin;
