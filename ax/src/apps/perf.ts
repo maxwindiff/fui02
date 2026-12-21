@@ -1,4 +1,4 @@
-import { AxCanvas, TEXT, alpha, el, fmt, type Theme, type AxTable, type Column, type Row, hub, within, type Spot, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job, rangeDrag, log10 } from "../ax";
+import { AxCanvas, TEXT, alpha, el, fmt, hatchPattern, type Theme, type AxTable, type Column, type Row, hub, within, type Spot, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job, rangeDrag, log10 } from "../ax";
 
 /* data ------------------------------------------------------------------------------------------------------- */
 
@@ -8,6 +8,8 @@ interface RankTrace { rank: number; pid: number; threads: Thread[]; flows: [numb
 interface TraceFile { meta: { unit: string; steps: [number, number]; host: string; torch: string }; names: string[]; args: Record<string, unknown>[]; ranks: RankTrace[] }
 
 interface Lane { rank: number; thread: number; depth: number; idx: number[]; maxDur: number }
+/** An all-reduce as every rank enters it: each rank's arrival, the last arrival that releases it, and its end. */
+interface Coll { name: string; arr: number[]; release: number; gate: number; end: number }
 
 export const perf = {
   t: null as TraceFile | null,
@@ -18,7 +20,14 @@ export const perf = {
   view: [0, 1] as [number, number],
   sel: null as null | { r: number; t: number; i: number },
   ops: [] as OpRow[],
+  colls: [] as Coll[],
 };
+
+/** The release time of the collective that rank `r` waits in at time `ts`, or null when none holds it there. */
+function releaseAt(r: number, ts: number) {
+  for (const c of perf.colls) if (c.arr[r] <= ts + 1 && ts < c.end) return c.release;
+  return null;
+}
 
 interface OpRow extends Row { name: string; calls: number; self: number; total: number; mean: number; share: number; cls: string }
 
@@ -97,6 +106,23 @@ function prep(t: TraceFile) {
   });
   perf.span = [lo, hi];
   perf.view = [lo, hi];
+  // the n-th entry into a bucket's all-reduce on each rank is the same collective, since every rank runs the same steps
+  perf.colls = [];
+  const seen = new Map<string, number>();
+  t.ranks[0].threads[0].slices.forEach((s0) => {
+    const name = t.names[s0[3]];
+    if (!name.startsWith("allreduce:")) return;
+    const n = seen.get(name) ?? 0;
+    seen.set(name, n + 1);
+    const arr: number[] = [], ends: number[] = [];
+    for (const rk of t.ranks) {
+      const hit = rk.threads[0].slices.filter((x) => t.names[x[3]] === name)[n];
+      arr.push(hit ? hit[0] : s0[0]);
+      ends.push(hit ? hit[0] + hit[1] : s0[0] + s0[1]);
+    }
+    const release = Math.max(...arr);
+    perf.colls.push({ name, arr, release, gate: arr.indexOf(release), end: Math.max(...ends) });
+  });
   const agg = new Map<string, OpRow>();
   let all = 0;
   t.ranks.forEach((rk, r) =>
@@ -160,7 +186,7 @@ export class TraceView extends AxCanvas {
   protected textZoom = 1.2 / TEXT;
   /** Height of a labelled lane, sized to its slice labels. */
   private lane = LANE;
-  private rows: { lane: Lane | null; y: number; h: number; label?: string; rank?: number }[] = [];
+  private rows: { lane: Lane | null; y: number; h: number; label?: string; rank?: number; deep?: Lane[]; extra?: Lane[] }[] = [];
   private scrollY0 = 0;
   private drag: { x: number; v: [number, number]; moved: boolean } | null = null;
   private hit: { r: number; t: number; i: number } | null = null;
@@ -320,12 +346,31 @@ export class TraceView extends AxCanvas {
         y += GAP;
         return;
       }
+      // the main thread's lanes past depth 3 hold short leaf ops, so they fold into one strip that shows how busy they are
+      const deep: Lane[] = [];
       for (const lane of perf.lanes) {
         if (lane.rank !== r) continue;
         if (lane.thread > 0 && lane.idx.length === 0) continue;
-        const h = lane.thread === 0 && lane.depth >= 4 ? 7 : this.lane;
-        this.rows.push({ lane, y, h });
-        y += h;
+        if (lane.thread === 0 && lane.depth >= 4) {
+          deep.push(lane);
+          continue;
+        }
+        if (lane.thread === 1 && deep.length) {
+          this.rows.push({ lane: null, y, h: 6, deep: deep.splice(0) });
+          y += 6;
+        }
+        // the gloo threads share a row, since their collectives never overlap in time
+        const prev = this.rows[this.rows.length - 1];
+        if (lane.thread > 0 && prev.lane && prev.lane.rank === r && prev.lane.thread > 0 && prev.lane.depth === lane.depth) {
+          (prev.extra ??= []).push(lane);
+          continue;
+        }
+        this.rows.push({ lane, y, h: this.lane });
+        y += this.lane;
+      }
+      if (deep.length) {
+        this.rows.push({ lane: null, y, h: 6, deep });
+        y += 6;
       }
       y += GAP;
     });
@@ -336,15 +381,15 @@ export class TraceView extends AxCanvas {
     if (px < LEFT) return null;
     const row = this.rows.find((r) => r.lane && py >= r.y - this.scrollY0 && py < r.y - this.scrollY0 + r.h);
     if (!row?.lane) return null;
-    const lane = row.lane;
-    const th = perf.t!.ranks[lane.rank].threads[lane.thread];
     const tm = this.timeAt(px);
     const tol = ((perf.view[1] - perf.view[0]) / (this.w - LEFT)) * 2;
-    const lo = this.first(lane, tm - tol);
-    for (let k = lo; k < lane.idx.length; k++) {
-      const s = th.slices[lane.idx[k]];
-      if (s[0] > tm + tol) break;
-      if (s[0] - tol <= tm && s[0] + s[1] + tol >= tm) return { r: lane.rank, t: lane.thread, i: lane.idx[k] };
+    for (const lane of [row.lane, ...(row.extra ?? [])]) {
+      const th = perf.t!.ranks[lane.rank].threads[lane.thread];
+      for (let k = this.first(lane, tm - tol); k < lane.idx.length; k++) {
+        const s = th.slices[lane.idx[k]];
+        if (s[0] > tm + tol) break;
+        if (s[0] - tol <= tm && s[0] + s[1] + tol >= tm) return { r: lane.rank, t: lane.thread, i: lane.idx[k] };
+      }
     }
     return null;
   }
@@ -361,6 +406,12 @@ export class TraceView extends AxCanvas {
     return lo;
   }
 
+  /** The row that draws rank `r`'s thread `t` at `depth`, including a row that thread shares. */
+  private rowOf(r: number, t: number, depth: number) {
+    const is = (l: Lane) => l.rank === r && l.thread === t && l.depth === depth;
+    return this.rows.find((x) => x.lane && (is(x.lane) || x.extra?.some(is)));
+  }
+
   private anchorOf(id: string) {
     if (!perf.t || !this.isConnected) return null;
     const rc = this.cv.getBoundingClientRect();
@@ -368,7 +419,7 @@ export class TraceView extends AxCanvas {
     if (id.startsWith("slice:")) {
       const [r, t, i] = id.slice(6).split(":").map(Number);
       const s = slice(r, t, i);
-      const row = this.rows.find((x) => x.lane && x.lane.rank === r && x.lane.thread === t && x.lane.depth === s[2]);
+      const row = this.rowOf(r, t, s[2]);
       if (!row) return null;
       const x0 = Math.max(LEFT, this.x(s[0])), x1 = Math.min(this.w, this.x(s[0] + s[1]));
       if (x1 < LEFT || x0 > this.w) return null;
@@ -420,71 +471,114 @@ export class TraceView extends AxCanvas {
         this.label(`PID ${t.ranks[r].pid}`, LEFT + 4, y + row.h / 2, alpha(th.text, 0.4), 7.5);
         continue;
       }
-      const lane = row.lane!;
-      if (lane.depth === 0) this.label(lane.thread === 0 ? "MAIN" : t.ranks[lane.rank].threads[lane.thread].name.toUpperCase(), 10, y + row.h / 2, alpha(th.text, 0.55), 7.5);
-      else if (lane.thread === 0) this.label(`d${lane.depth}`, 40, y + row.h / 2, alpha(th.text, 0.3), 7);
-      const slices = t.ranks[lane.rank].threads[lane.thread].slices;
-      const start = this.first(lane, va);
-      let mergeX = -1, mergeEnd = -1, mergeCls = "";
-      let prevEnd = -1, prevTone = "";
-      const flush = () => {
-        if (mergeX < 0) return;
-        g.fillStyle = alpha(th[CLS_TONE[mergeCls]] as string, 0.35);
-        g.fillRect(mergeX, y + 1, Math.max(1, mergeEnd - mergeX), row.h - 2);
-        mergeX = -1;
-      };
-      for (let k = start; k < lane.idx.length; k++) {
-        const i = lane.idx[k];
-        const s = slices[i];
-        if (s[0] > vb) break;
-        if (s[0] + s[1] < va) continue;
-        const x0 = Math.max(LEFT, this.x(s[0]));
-        const x1 = Math.min(this.w, this.x(s[0] + s[1]));
-        const name = t.names[s[3]];
-        const cls = classOf(name);
-        if (x1 - x0 < 1.2) {
-          if (mergeX >= 0 && x0 - mergeEnd < 1) mergeEnd = Math.max(mergeEnd, x1);
-          else (flush(), (mergeX = x0), (mergeEnd = x1), (mergeCls = cls));
-          continue;
+      if (row.deep) {
+        this.label("d4+", 40, y + row.h / 2, alpha(th.text, 0.3), 6.5);
+        const W = Math.max(1, Math.ceil(this.w - LEFT)), cov = new Float32Array(W);
+        for (const ln of row.deep) {
+          const sl = t.ranks[ln.rank].threads[ln.thread].slices;
+          for (let k = this.first(ln, va); k < ln.idx.length; k++) {
+            const sx = sl[ln.idx[k]];
+            if (sx[0] > vb) break;
+            const a0 = this.x(sx[0]) - LEFT, a1 = this.x(sx[0] + sx[1]) - LEFT;
+            for (let c = Math.max(0, Math.floor(a0)); c < Math.min(W, Math.ceil(a1)); c++) cov[c] += Math.min(c + 1, a1) - Math.max(c, a0);
+          }
+        }
+        for (let c = 0; c < W; c++) {
+          if (cov[c] <= 0.02) continue;
+          g.fillStyle = alpha(th.text, Math.min(0.6, 0.08 + cov[c] * 0.22));
+          g.fillRect(LEFT + c, y + 1, 1, row.h - 2);
+        }
+        continue;
+      }
+      for (const lane of [row.lane!, ...(row.extra ?? [])]) {
+        const tname = t.ranks[lane.rank].threads[lane.thread].name.toUpperCase();
+        if (lane.depth === 0 && lane === row.lane) this.label(lane.thread === 0 ? "MAIN" : row.extra ? tname.replace(/\s*\d+$/, "") : tname, 10, y + row.h / 2, alpha(th.text, 0.55), 7.5);
+        else if (lane.thread === 0) this.label(`d${lane.depth}`, 40, y + row.h / 2, alpha(th.text, 0.3), 7);
+        const slices = t.ranks[lane.rank].threads[lane.thread].slices;
+        const start = this.first(lane, va);
+        let mergeX = -1, mergeEnd = -1, mergeCls = "";
+        let prevEnd = -1, prevTone = "";
+        const flush = () => {
+          if (mergeX < 0) return;
+          g.fillStyle = alpha(th[CLS_TONE[mergeCls]] as string, 0.35);
+          g.fillRect(mergeX, y + 1, Math.max(1, mergeEnd - mergeX), row.h - 2);
+          mergeX = -1;
+        };
+        for (let k = start; k < lane.idx.length; k++) {
+          const i = lane.idx[k];
+          const s = slices[i];
+          if (s[0] > vb) break;
+          if (s[0] + s[1] < va) continue;
+          const x0 = Math.max(LEFT, this.x(s[0]));
+          const x1 = Math.min(this.w, this.x(s[0] + s[1]));
+          const name = t.names[s[3]];
+          const cls = classOf(name);
+          if (x1 - x0 < 1.2) {
+            if (mergeX >= 0 && x0 - mergeEnd < 1) mergeEnd = Math.max(mergeEnd, x1);
+            else (flush(), (mergeX = x0), (mergeEnd = x1), (mergeCls = cls));
+            continue;
+          }
+          flush();
+          const id = ID(lane.rank, lane.thread, i);
+          const on = lit.has(id) || inspect.has(id);
+          const opLit = hoverOp === name;
+          const tone = sliceTone(th, name, cls);
+          const a = cls === "mem" || cls === "other" ? 0.3 : s[5] ? 0.5 : 0.62;
+          // edges snap to device pixels so back-to-back slices share an edge with no seam
+          const sx0 = Math.round(x0 * dpr) / dpr, sx1 = Math.round(x1 * dpr) / dpr;
+          // a collective that waits for a later rank draws its wait as a hatched hairline track and only the transfer
+          // after the release as a full bar with a bright top edge
+          const rel = cls === "ar" ? releaseAt(lane.rank, s[0]) : null;
+          const xr = rel != null && rel - s[0] > 0.5 ? Math.min(sx1, Math.max(sx0, Math.round(this.x(rel) * dpr) / dpr)) : sx0;
+          if (xr > sx0 + 1) {
+            g.fillStyle = hatchPattern(g, tone, dpr);
+            g.fillRect(sx0, y + 2, xr - sx0, row.h - 4);
+            this.hair(sx0, y + row.h / 2, xr, y + row.h / 2, tone, 0.7);
+            this.hair(sx0, y + 1, sx0, y + row.h - 1, tone, 0.8);
+            if (xr - sx0 > 70 && row.h >= this.lane) {
+              const wl = `WAIT ${fmtTime(rel! - s[0])}`;
+              g.fillStyle = th.void;
+              g.fillRect(sx0 + 3, y + 1, wl.length * 4.6 + 6, row.h - 2);
+              this.label(wl, sx0 + 6, y + row.h / 2 + 0.5, alpha(th.text, 0.7), 7);
+            }
+          }
+          g.fillStyle = alpha(tone, on || opLit ? Math.min(1, a + 0.35) : a);
+          g.fillRect(xr, y + 1, Math.max(1 / dpr, sx1 - xr), row.h - 2);
+          if (xr > sx0 + 1) {
+            g.fillStyle = alpha(tone, 1);
+            g.fillRect(xr, y + 1, Math.max(1 / dpr, sx1 - xr), 1);
+          }
+          if (prevEnd === s[0] && prevTone === tone && sx1 - sx0 >= 3) {
+            g.fillStyle = alpha(th.void, 0.45);
+            g.fillRect(sx0, y + 1, 1 / dpr, row.h - 2);
+          }
+          prevEnd = s[0] + s[1];
+          prevTone = tone;
+          if (on) {
+            g.strokeStyle = inspect.has(id) ? (hub.inspect?.severity === "alert" ? th.alert : th.warn) : th.text;
+            g.lineWidth = 1;
+            g.strokeRect(x0 + 0.5, y + 0.5, x1 - x0 - 1, row.h - 1);
+          }
+          const mk = hub.mark(id);
+          if (mk) {
+            cornerMark(g, th, x0, y + 1, Math.max(5, x1 - x0 - 1), mk.sev);
+            if (mk.notes.length) tags.push({ text: mk.notes.join(" "), sev: mk.sev, x0, x1, y, h: row.h, open: inspect.has(id) });
+          }
+          if (x1 - xr > 34 && row.h >= this.lane) {
+            g.save();
+            g.beginPath();
+            g.rect(xr, y, x1 - xr - 2, row.h);
+            g.clip();
+            const short = name.replace(/^aten::/, "").replace(/^autograd::engine::evaluate_function: /, "⟵ ");
+            this.label(`${short}${x1 - xr > 110 ? "  " + fmtTime(s[1] - (rel != null && xr > sx0 + 1 ? rel - s[0] : 0)) : ""}`, xr + 3, y + row.h / 2 + 0.5, cls === "mem" ? alpha(th.text, 0.6) : th.text, 7.5);
+            g.restore();
+          }
         }
         flush();
-        const id = ID(lane.rank, lane.thread, i);
-        const on = lit.has(id) || inspect.has(id);
-        const opLit = hoverOp === name;
-        const tone = sliceTone(th, name, cls);
-        const a = cls === "mem" || cls === "other" ? 0.3 : s[5] ? 0.5 : 0.62;
-        g.fillStyle = alpha(tone, on || opLit ? Math.min(1, a + 0.35) : a);
-        // edges snap to device pixels so back-to-back slices share an edge with no seam
-        const sx0 = Math.round(x0 * dpr) / dpr, sx1 = Math.round(x1 * dpr) / dpr;
-        g.fillRect(sx0, y + 1, Math.max(1 / dpr, sx1 - sx0), row.h - 2);
-        if (prevEnd === s[0] && prevTone === tone && sx1 - sx0 >= 3) {
-          g.fillStyle = alpha(th.void, 0.45);
-          g.fillRect(sx0, y + 1, 1 / dpr, row.h - 2);
-        }
-        prevEnd = s[0] + s[1];
-        prevTone = tone;
-        if (on) {
-          g.strokeStyle = inspect.has(id) ? (hub.inspect?.severity === "alert" ? th.alert : th.warn) : th.text;
-          g.lineWidth = 1;
-          g.strokeRect(x0 + 0.5, y + 0.5, x1 - x0 - 1, row.h - 1);
-        }
-        const mk = hub.mark(id);
-        if (mk) {
-          cornerMark(g, th, x0, y + 1, Math.max(5, x1 - x0 - 1), mk.sev);
-          if (mk.notes.length) tags.push({ text: mk.notes.join(" "), sev: mk.sev, x0, x1, y, h: row.h, open: inspect.has(id) });
-        }
-        if (x1 - x0 > 34 && row.h >= this.lane) {
-          g.save();
-          g.beginPath();
-          g.rect(x0, y, x1 - x0 - 2, row.h);
-          g.clip();
-          const short = name.replace(/^aten::/, "").replace(/^autograd::engine::evaluate_function: /, "⟵ ");
-          this.label(`${short}${x1 - x0 > 110 ? "  " + fmtTime(s[1]) : ""}`, x0 + 3, y + row.h / 2 + 0.5, cls === "mem" ? alpha(th.text, 0.6) : th.text, 7.5);
-          g.restore();
-        }
       }
-      flush();
     }
+
+    this.drawGates(th);
 
     for (const tg of tags) {
       const inside = tg.x1 - tg.x0 > 150;
@@ -532,6 +626,55 @@ export class TraceView extends AxCanvas {
     }
   }
 
+  /**
+   * The staircase at each collective that waits: a tick where each rank arrives, a release line down all the ranks
+   * at the last arrival, the late rank's lag behind the earliest rank as an accent bar under its main lane, and a tag
+   * naming it.
+   */
+  private drawGates(th: Theme) {
+    const g = this.g, n = perf.t!.ranks.length;
+    const mainY = (r: number) => {
+      const row = this.rows.find((x) => x.lane && x.lane.rank === r && x.lane.thread === 0 && x.lane.depth === 0);
+      return row ? row.y - this.scrollY0 : null;
+    };
+    const ys = Array.from({ length: n }, (_, r) => mainY(r));
+    g.save();
+    g.beginPath();
+    g.rect(LEFT, 14, this.w - LEFT, this.h - 14);
+    g.clip();
+    for (const c of perf.colls) {
+      const early = Math.min(...c.arr);
+      if (c.release - early < 2000 || c.release < perf.view[0] || early > perf.view[1]) continue;
+      const xr = this.x(c.release), yTop = ys.find((v) => v != null), yBot = ys[ys.length - 1];
+      if (yTop == null) continue;
+      this.hair(xr, yTop - 3, xr, (yBot ?? yTop) + this.lane + 1, th.accent, 0.55, [2, 2]);
+      // the lag runs from the earliest arrival, as the arrival-skew finding measures it
+      const first = Math.min(...c.arr.filter((_, r) => r !== c.gate));
+      c.arr.forEach((a, r) => {
+        const y = ys[r];
+        if (y == null) return;
+        const xa = this.x(a);
+        g.fillStyle = r === c.gate ? th.accent : alpha(th.text, 0.8);
+        g.fillRect(xa - 0.5, y - 2, 1.5, this.lane + 3);
+        if (r === c.gate) {
+          // the late rank's lag behind the earliest rank, under its main lane
+          const x0 = this.x(first);
+          g.fillStyle = alpha(th.accent, 0.85);
+          g.fillRect(x0, y + this.lane - 2, xr - x0, 2);
+          g.fillStyle = alpha(th.accent, 0.12);
+          g.fillRect(x0, y, xr - x0, this.lane);
+        }
+      });
+      const yg = ys[c.gate];
+      if (yg == null) continue;
+      const text = `R${c.gate} LATE +${fmtTime(c.release - first)}`;
+      g.fillStyle = th.accent;
+      g.fillRect(xr + 2, yg - 10, text.length * 4.6 + 8, 9);
+      this.label(text, xr + 6, yg - 5.5, th.void, 7, "left", 1, true, 600);
+    }
+    g.restore();
+  }
+
   /** Flow arrows from the selected slice: forward to backward pairs, and the same collective on the other ranks. */
   private drawRelations(th: Theme, _px: number) {
     const t = perf.t!;
@@ -540,7 +683,7 @@ export class TraceView extends AxCanvas {
     const s = slice(sel.r, sel.t, sel.i);
     const name = t.names[s[3]];
     const rowY = (r: number, ti: number, depth: number) => {
-      const row = this.rows.find((x) => x.lane && x.lane.rank === r && x.lane.thread === ti && x.lane.depth === depth);
+      const row = this.rowOf(r, ti, depth);
       return row ? row.y - this.scrollY0 + row.h / 2 : null;
     };
     const y0 = rowY(sel.r, sel.t, s[2]);
