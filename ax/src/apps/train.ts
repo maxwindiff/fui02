@@ -952,30 +952,41 @@ function toneColor(th: Theme, p: string) {
  * Every sample up to the replay step also leaves a short dash along the ring at its own ratio. The ticks add up, so
  * the ring brightens where the layer spent most of the run, and the spread of ticks is the layer's range. Recent
  * samples draw brighter, so the last few form a tail behind the arc's end that shows which way the ratio is moving.
- * The rings overlap like stacked discs and add up where they cross. A drag turns them.
+ * The rings overlap like stacked discs and add up where they cross. A drag turns them. Each ring's group is named in
+ * the left margin, in its finding's tone when a finding marks it.
  */
 const TOWER = (ratio: number) => Math.max(0, Math.min(1, (Math.log10(ratio + 1e-12) + 5) / 3.5));
 
 export class LayerTower extends AxCanvas {
   /** The arcs run counterclockwise from the back right, so the ratios most layers take lie along the near side. */
   private yaw = -0.31;
-  /** The same top and bottom margins as the history, so each ring sits on its row. */
-  private pad = { t: 4, b: 14 };
+  private pad = { t: 8, b: 14, l: 52 };
+  private dragging = false;
 
   protected setup() {
     this.listen(hub, "change", () => this.invalidate());
+    hub.anchor((id) => {
+      if (!run.d || !this.isConnected || !id.startsWith("layer:")) return null;
+      const r = run.d.model.groups.indexOf(id.slice(6));
+      if (r < 0) return null;
+      const rc = this.cv.getBoundingClientRect();
+      const p: Spot = { x: rc.left + this.pad.l / 2, y: rc.top + this.yOf(r), w: this.pad.l - 6, h: this.gap() - 1, kind: "row" };
+      return within(this, p) ? p : null;
+    });
     let d: { x: number; yaw: number } | null = null;
     this.cv.addEventListener("pointerdown", (e) => {
       d = { x: e.clientX, yaw: this.yaw };
+      this.dragging = true;
       this.cv.setPointerCapture(e.pointerId);
     });
-    this.cv.addEventListener("pointerup", () => (d = null));
+    this.cv.addEventListener("pointerup", () => ((d = null), (this.dragging = false)));
     this.cv.addEventListener("pointermove", (e) => {
       if (d) {
         this.yaw = d.yaw - (e.clientX - d.x) * 0.01;
         this.invalidate();
         return;
       }
+      this.invalidate();
       const r = this.rowAt(this.hover!.y);
       hub.setHover(r != null ? `layer:${run.d!.model.groups[r]}` : null);
     });
@@ -1002,7 +1013,19 @@ export class LayerTower extends AxCanvas {
     const g = this.g, m = d.model, groups = m.groups, n = groups.length;
     const last = m.steps.findIndex((s) => s > run.cursor);
     const c = Math.max(0, (last < 0 ? m.steps.length : last) - 1);
-    const cx = this.w / 2, R = Math.max(8, Math.min(this.w / 2 - 8, 90)), gap = this.gap();
+    const half = (this.w - this.pad.l) / 2;
+    const cx = this.pad.l + half, R = Math.max(8, Math.min(half - 8, 90)), gap = this.gap();
+    for (let r = 0; r < n; r++) {
+      const name = groups[r], lit = hub.isLit(`layer:${name}`), mk = hub.mark(`layer:${name}`);
+      const y = this.yOf(r);
+      if (mk) {
+        g.fillStyle = sevTone(th, mk.sev);
+        g.fillRect(1, y - 3, 2, 6);
+      }
+      const ink = lit ? th.accent : mk ? sevTone(th, mk.sev) : alpha(th.text, name.endsWith("mlp") ? 0.5 : 0.75);
+      this.label(name.toUpperCase(), this.pad.l - 6, y, ink, 7, "right");
+      if (name === "wpe" || name.endsWith("mlp")) this.hair(6, y + gap / 2, this.pad.l - 4, y + gap / 2, th.text, 0.15);
+    }
     const ry = Math.min(R * 0.3, gap * 0.9);
     // an arc of a ring in two strokes, the far half at 45% of the near half's strength, so the rings read as stacked
     const ell = (y: number, a0: number, a1: number, ink: string, a: number) => {
@@ -1052,84 +1075,8 @@ export class LayerTower extends AxCanvas {
     this.hair(tx, this.yOf(0) + tz, tx, this.yOf(n - 1) + tz, alpha(th.text, front ? 0.6 : 0.3), 1, [2, 2]);
     for (let r = 0; r < n; r++) this.hair(tx - 2.5, this.yOf(r) + tz, tx + 2.5, this.yOf(r) + tz, th.text, front ? 0.9 : 0.45);
     this.label("1e-3", tx, this.h - 5, alpha(th.text, 0.5), 7, "center");
-  }
-}
-
-/* per-layer update ratio and attention entropy ---------------------------------------------------------------- */
-
-export class LayerHeat extends AxCanvas {
-  private pad = { l: 58, r: 8, t: 4, b: 14 };
-
-  protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
-    hub.anchor((id) => this.anchorOf(id));
-    this.cv.addEventListener("pointermove", () => {
-      const r = this.rowAt(this.hover!.y);
-      hub.setHover(r != null ? `layer:${run.d!.model.groups[r]}` : null);
-    });
-    this.cv.addEventListener("pointerleave", () => hub.setHover(null));
-  }
-
-  private rows() {
-    return run.d!.model.groups;
-  }
-
-  private rowAt(y: number) {
-    const n = this.rows().length;
-    const r = Math.floor((y - this.pad.t) / ((this.h - this.pad.t - this.pad.b) / n));
-    return r >= 0 && r < n ? r : null;
-  }
-
-  private anchorOf(id: string) {
-    if (!run.d || !this.isConnected || !id.startsWith("layer:")) return null;
-    const r = this.rows().indexOf(id.slice(6));
-    if (r < 0) return null;
-    const rh = (this.h - this.pad.t - this.pad.b) / this.rows().length;
-    const rc = this.cv.getBoundingClientRect();
-    const p: Spot = { x: rc.left + this.pad.l / 2, y: rc.top + this.pad.t + rh * (r + 0.5), w: this.pad.l - 6, h: rh - 1, kind: "row" };
-    return within(this, p) ? p : null;
-  }
-
-  protected draw(th: Theme) {
-    const d = run.d;
-    if (!d) return;
-    const g = this.g;
-    const m = d.model;
-    const rows = this.rows();
-    const rh = (this.h - this.pad.t - this.pad.b) / rows.length;
-    const W = this.w - this.pad.l - this.pad.r;
-    const last = m.steps.findIndex((s) => s > run.cursor);
-    const nCols = last < 0 ? m.steps.length : last;
-    const cw = W / m.steps.length;
-    rows.forEach((name, r) => {
-      const y = this.pad.t + r * rh;
-      const lit = hub.isLit(`layer:${name}`);
-      this.label(name.toUpperCase(), this.pad.l - 6, y + rh / 2, lit ? th.accent : alpha(th.text, name.endsWith("mlp") ? 0.55 : 0.75), 7.5, "right");
-      for (let c = 0; c < nCols; c++) {
-        const ratio = m.u[c][r] / (m.w[c][r] + 1e-9);
-        const v = (Math.log10(ratio + 1e-9) + 4.2) / 2.4;
-        g.fillStyle = ratio > 1e-2 ? alpha(th.warn, Math.min(1, 0.45 + (v - 0.92) * 4)) : alpha(th.s1, 0.03 + Math.max(0, Math.min(1, (Math.log10(ratio + 1e-12) + 3.2) / 1.2)) ** 1.6 * 0.42);
-        g.fillRect(this.pad.l + c * cw, y + 0.5, cw + 0.4, rh - 1);
-      }
-      if (lit) {
-        g.strokeStyle = th.accent;
-        g.strokeRect(this.pad.l - 0.5, y + 0.5, W + 1, rh - 1);
-      }
-      if (name === "wpe" || name.endsWith("mlp")) this.hair(this.pad.l - 50, y + rh, this.pad.l + W, y + rh, th.text, 0.18);
-      const mk = hub.mark(`layer:${name}`);
-      if (mk?.notes.length) noteTag(g, th, mk.notes.join(" "), this.pad.l + nCols * cw - 3, y + rh / 2, mk.sev, "right", lit);
-    });
-    const base = this.h - this.pad.b;
-    for (let s = 0; s < d.meta.steps; s += 100) {
-      const x = this.pad.l + (s / (m.steps[m.steps.length - 1] + 10)) * W;
-      this.hair(x, base, x, base + (s % 500 ? 2 : 4), th.text, s % 500 ? 0.25 : 0.5);
-      if (!(s % 500)) this.label(String(s), x, this.h - 5, alpha(th.text, 0.4), 7.5, "center");
-    }
-    const cx = this.pad.l + nCols * cw;
-    this.hair(cx, this.pad.t, cx, this.h - this.pad.b, th.accent, 0.9);
-    const r = this.hover ? this.rowAt(this.hover.y) : null;
-    if (r == null || !nCols) return cardAt(this, this.cv, null, null);
-    const c = Math.max(0, Math.min(nCols - 1, Math.floor((this.hover!.x - this.pad.l) / cw)));
+    const r = this.hover && !this.dragging ? this.rowAt(this.hover.y) : null;
+    if (r == null) return cardAt(this, this.cv, null, null);
     const ratio = (k: number) => m.u[k][r] / (m.w[k][r] + 1e-9);
     const kv: [string, string][] = [
       ["RATIO", ratio(c).toExponential(2)],
@@ -1139,13 +1086,15 @@ export class LayerHeat extends AxCanvas {
     if (c > 0) kv.push(["VS PREV", pct(ratio(c) / ratio(c - 1) - 1)]);
     cardAt(this, this.cv, this.hover, {
       tone: ratio(c) > 1e-2 ? th.warn : th.s1,
-      chip: m.groups[r].toUpperCase(),
+      chip: groups[r].toUpperCase(),
       right: `S${m.steps[c]}`,
       title: "Update / weight norm",
       rows: kv,
     });
   }
 }
+
+/* attention entropy per head ------------------------------------------------------------------------------------- */
 
 export class HeadEntropy extends AxCanvas {
   protected setup() {
@@ -1175,7 +1124,7 @@ export class HeadEntropy extends AxCanvas {
   private geom() {
     const d = run.d!;
     const L = d.meta.layers, H = d.meta.heads;
-    const c = Math.min((this.w - 30 - 96) / H, (this.h - 22) / L);
+    const c = Math.min((this.w - 30 - (this.w > 300 ? 96 : 0)) / H, (this.h - 22) / L);
     return { x0: 24, y0: 12, c, L, H };
   }
 
@@ -1192,8 +1141,8 @@ export class HeadEntropy extends AxCanvas {
     this.label(`ENTROPY @S${m.steps[idx]}  NATS / ${maxE.toFixed(1)} MAX`, 0, 5, alpha(th.text, 0.45), 7.5);
     // each cell holds the head's last k × k samples as dots in reading order, the newest at the bottom right
     const k = c >= 15 ? 3 : 1, ds = (c - 3) / k;
-    const bx = x0 + H * c + 14, bw = Math.max(20, Math.min(72, this.w - bx - 30));
-    this.label("LAYER MEAN", bx, y0 - 6, alpha(th.text, 0.35), 6.5);
+    const bx = x0 + H * c + 14, bw = Math.max(20, Math.min(72, this.w - bx - 30)), means = this.w > 300;
+    if (means) this.label("LAYER MEAN", bx, y0 - 6, alpha(th.text, 0.35), 6.5);
     for (let l = 0; l < L; l++) {
       this.label(`L${l}`, x0 - 4, y0 + l * c + c / 2, alpha(th.text, 0.6), 7.5, "right");
       for (let h = 0; h < H; h++) {
@@ -1217,6 +1166,7 @@ export class HeadEntropy extends AxCanvas {
         if (mk) cornerMark(g, th, x + 1, y + 1, c - 2, mk.sev, Math.min(6, c / 3));
       }
       // the layer's mean entropy against the scale's maximum, with a tick where it stood at the previous sample
+      if (!means) continue;
       const mean = (q: number) => m.ent[q][l].reduce((u, v) => u + v, 0) / H;
       const my = y0 + l * c + c / 2;
       this.hair(bx, my, bx + bw, my, th.text, 0.2);
@@ -1497,27 +1447,24 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     <div class="tr-page">
     <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
     <ax-split id="tr-cols" dir="row" sizes="70,30">
-      <ax-split id="tr-left" dir="col" sizes="46,22,32">
+      <ax-split id="tr-left" dir="col" sizes="60,40">
         <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
           <span slot="meta" id="tr-transport"></span>
           <span slot="fold" class="t5" id="tr-fold-loss"></span>
           <tr-loss></tr-loss>
         </ax-panel>
         <ax-panel code="T2" title="Rank" id="tr-t2" foldable></ax-panel>
-        <ax-panel code="T4" title="Update" sub="Ratio" foldable>
-          <div class="fill" style="display:flex;min-height:0">
-            <tr-layers style="flex:5 1 0;min-width:0"></tr-layers>
-            <tr-tower style="flex:1 1 0;min-width:0"></tr-tower>
-          </div>
-        </ax-panel>
       </ax-split>
-      <ax-split id="tr-right" dir="col" sizes="40,26,34">
-        <ax-panel code="T6" id="tr-side"></ax-panel>
+      <ax-split id="tr-right" dir="col" sizes="36,24,40">
+        <ax-panel code="T5" id="tr-side"></ax-panel>
         <ax-panel code="T3" title="Phase" sub="Split" foldable>
           <tr-phases class="fill"></tr-phases>
         </ax-panel>
-        <ax-panel code="T5" title="Head" sub="Entropy" foldable>
-          <tr-heads class="fill"></tr-heads>
+        <ax-panel code="T4" title="Layers" sub="Entropy · Update" foldable>
+          <div class="fill" style="display:flex;min-height:0">
+            <tr-heads style="flex:1 1 0;min-width:0"></tr-heads>
+            <tr-tower style="flex:0 0 44%;min-width:0"></tr-tower>
+          </div>
         </ax-panel>
       </ax-split>
     </ax-split>
@@ -1696,7 +1643,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       lastScan = bucket;
       analyzer.submit(trainJobs());
     }
-    for (const n of stage.querySelectorAll("tr-loss, tr-ranks, tr-phases, tr-layers, tr-tower, tr-heads, #tr-t2 .fill:not([hidden])")) (n as AxCanvas).invalidate();
+    for (const n of stage.querySelectorAll("tr-loss, tr-ranks, tr-phases, tr-tower, tr-heads, #tr-t2 .fill:not([hidden])")) (n as AxCanvas).invalidate();
   };
 
   hub.anchor((id) => {
@@ -1857,7 +1804,7 @@ export async function loadTrain() {
 
 export function defineTrain() {
   const defs: [string, CustomElementConstructor][] = [
-    ["tr-loss", TrainLoss], ["tr-ranks", RankHeat], ["fl-raster", FleetRaster], ["fl-disc", FleetDisc], ["fl-ridges", FleetRidges], ["fl-cube", FleetCube], ["fl-map", FleetMap], ["fl-scatter", FleetScatter], ["tr-phases", PhaseBars], ["tr-layers", LayerHeat], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
+    ["tr-loss", TrainLoss], ["tr-ranks", RankHeat], ["fl-raster", FleetRaster], ["fl-disc", FleetDisc], ["fl-ridges", FleetRidges], ["fl-cube", FleetCube], ["fl-map", FleetMap], ["fl-scatter", FleetScatter], ["tr-phases", PhaseBars], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
   ];
   for (const [n, c] of defs) if (!customElements.get(n)) customElements.define(n, c);
 }
