@@ -1003,6 +1003,152 @@ export class TraceOverview extends AxCanvas {
   }
 }
 
+/* step dial -------------------------------------------------------------------------------------------------- */
+
+/** The window of step `k` across all ranks: the earliest data loading to the latest end. */
+function stepWindow(k: number): [number, number] {
+  let a = Infinity, b = -Infinity;
+  phases.forEach((ps, r) => {
+    const d = ps.filter((p) => p[2] === "data")[k];
+    if (!d) return;
+    a = Math.min(a, d[0]);
+    b = Math.max(b, d[0] + (perf.ranks[r]?.step[k] ?? 0));
+  });
+  return [a, b];
+}
+
+/**
+ * The step under the middle of the trace's window as a dial, with time running clockwise from the top. Each rank is
+ * a band, rank 0 outermost. A band draws its phases as solid arcs, the wait inside a collective as a dashed hairline
+ * arc, and the ops under the phases as a ring of radial ticks, longer and brighter for longer ops. A release line
+ * crosses the bands where the last rank arrives, and a fan of leaders runs from the late rank's gap to a tag. The
+ * step's time sits in the middle over a dim offset copy.
+ */
+export class StepDial extends AxCanvas {
+  private step() {
+    const mid = (perf.view[0] + perf.view[1]) / 2, ds = phases[0]?.filter((p) => p[2] === "data") ?? [];
+    let k = 0;
+    ds.forEach((d, i) => d[0] <= mid && (k = i));
+    return k;
+  }
+
+  protected setup() {
+    this.listen(hub, "change", () => this.invalidate());
+  }
+
+  protected draw(th: Theme) {
+    const t = perf.t;
+    if (!t || !phases.length) return;
+    const g = this.g, k = this.step(), [a, b] = stepWindow(k), P = Math.max(1, b - a);
+    const cx = this.w / 2, cy = this.h / 2 + 2, R = Math.min(this.w * 0.48, this.h / 2 - 14);
+    if (R < 30) return;
+    const n = t.ranks.length, bw = (R * 0.5) / n;
+    const ang = (ts: number) => -Math.PI / 2 + ((ts - a) / P) * Math.PI * 2;
+    const arc = (r0: number, t0: number, t1: number) => {
+      g.beginPath();
+      g.arc(cx, cy, r0, ang(t0), ang(Math.max(t0 + P * 0.002, t1)));
+    };
+    // the outer scale: a tick per 5 ms, longer per 25 ms, with a label per 50 ms
+    for (let ms = 0; ms * 1000 < P; ms += 5) {
+      const th0 = ang(a + ms * 1000), long = ms % 25 === 0;
+      const r0 = R + 2, r1 = R + (long ? 7 : 4);
+      g.strokeStyle = alpha(th.text, long ? 0.6 : 0.25);
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(th0) * r0, cy + Math.sin(th0) * r0);
+      g.lineTo(cx + Math.cos(th0) * r1, cy + Math.sin(th0) * r1);
+      g.stroke();
+      if (ms % 50 === 0 && ms) this.label(String(ms), cx + Math.cos(th0) * (R + 13), cy + Math.sin(th0) * (R + 13), alpha(th.text, 0.5), 6.5, "center");
+    }
+    for (let r = 0; r < n; r++) {
+      const ro = R - r * bw, rp = ro - bw * 0.22, rt = ro - bw * 0.5, gate = perf.ranks[r]?.gates > 0;
+      // the band's track
+      g.strokeStyle = alpha(th.text, 0.06);
+      g.lineWidth = bw * 0.3;
+      g.beginPath();
+      g.arc(cx, cy, rp, 0, Math.PI * 2);
+      g.stroke();
+      for (const [p0, p1, cls] of phases[r]) {
+        if (p1 < a || p0 > b) continue;
+        const tone = th[PHASE_TONE[cls]] as string;
+        let s0 = p0;
+        if (cls === "ar") {
+          const rel = releaseAt(r, p0);
+          if (rel != null && rel - p0 > 500) {
+            g.setLineDash([2, 2]);
+            g.strokeStyle = alpha(th.s2, 0.7);
+            g.lineWidth = 1;
+            arc(rp, p0, rel);
+            g.stroke();
+            g.setLineDash([]);
+            s0 = rel;
+          }
+        }
+        g.strokeStyle = alpha(tone, cls === "data" && gate ? 0.9 : 0.6);
+        g.lineWidth = bw * 0.3;
+        arc(rp, s0, p1);
+        g.stroke();
+      }
+      // the ops as radial ticks inside the phase arc
+      const sl = t.ranks[r].threads[0].slices, ticks = new Map<string, Path2D>();
+      for (const s of sl) {
+        if (s[2] < 1 || s[2] > 2 || s[0] < a || s[0] > b || s[1] < P / 4000) continue;
+        const name = t.names[s[3]], cls = classOf(name), [tone, ink] = traceInk(th, r, 0, s, name, cls);
+        const len = Math.min(1, Math.log10(1 + s[1] / 50) / 2.5) * bw * 0.4, th0 = ang(s[0]);
+        const key = `${tone}|${Math.round(ink * 10)}`;
+        let path = ticks.get(key);
+        if (!path) ticks.set(key, (path = new Path2D()));
+        path.moveTo(cx + Math.cos(th0) * rt, cy + Math.sin(th0) * rt);
+        path.lineTo(cx + Math.cos(th0) * (rt - len), cy + Math.sin(th0) * (rt - len));
+      }
+      g.lineWidth = 0.6;
+      for (const [key, path] of ticks) {
+        const [tone, ink] = key.split("|");
+        g.strokeStyle = alpha(tone, Number(ink) / 10);
+        g.stroke(path);
+      }
+      this.label(`R${r}`, cx - 4, cy - rp, gate ? th.alert : alpha(th.text, 0.6), 6, "right", 1, true, 600);
+    }
+    // the release line where the last rank arrives, and a fan from the late rank's gap to its tag
+    const c = perf.colls.find((x) => x.arr.some((v) => v >= a && v <= b) && x.release - Math.min(...x.arr) > 2000);
+    if (c) {
+      const tr = ang(c.release), inner = R - n * bw, gr = R - c.gate * bw - bw * 0.22;
+      g.strokeStyle = th.alert;
+      g.lineWidth = 1;
+      g.beginPath();
+      g.moveTo(cx + Math.cos(tr) * (inner + 2), cy + Math.sin(tr) * (inner + 2));
+      g.lineTo(cx + Math.cos(tr) * (R + 8), cy + Math.sin(tr) * (R + 8));
+      g.stroke();
+      const first = Math.min(...c.arr.filter((_, r) => r !== c.gate));
+      g.strokeStyle = th.alert;
+      g.lineWidth = 2;
+      arc(gr - bw * 0.2, first, c.release);
+      g.stroke();
+      const tx = cx + R + 18, ty = cy + R * 0.55;
+      g.lineWidth = 0.75;
+      for (let i = 0; i <= 4; i++) {
+        const ta = ang(first + ((c.release - first) * i) / 4);
+        g.strokeStyle = alpha(th.alert, 0.25 + i * 0.12);
+        g.beginPath();
+        g.moveTo(cx + Math.cos(ta) * (gr - bw * 0.2), cy + Math.sin(ta) * (gr - bw * 0.2));
+        g.lineTo(tx - 4, ty);
+        g.stroke();
+      }
+      const text = `R${c.gate} LATE +${fmtTime(c.release - first)}`;
+      g.fillStyle = th.alert;
+      g.fillRect(tx - 4, ty - 5, text.length * 4.6 + 8, 10);
+      this.label(text, tx, ty, th.void, 7, "left", 1, true, 600);
+    }
+    // the step's time in the middle over a dim copy offset behind it
+    const big = fmtTime(P);
+    this.label(big, cx + 1.5, cy + 1.5, alpha(th.text, 0.18), 12, "center", 1, true, 300);
+    this.label(big, cx, cy, th.text, 12, "center", 1, true, 300);
+    this.label(`STEP ${t.meta.steps[0] + k}`, cx, cy - 12, alpha(th.text, 0.55), 6, "center");
+    const w = perf.ranks.map((q) => q.wait[k] ?? 0).reduce((u, v) => u + v, 0) / n;
+    this.label(`WAIT ${fmtTime(w)}`, cx, cy + 11, alpha(th.s2, 0.9), 6, "center");
+  }
+}
+
 /* roofline --------------------------------------------------------------------------------------------------- */
 
 interface Pt { name: string; shape: string; ai: number; gf: number; n: number; mean: number; flops: number; bytes: number; ids: string[] }
@@ -1323,7 +1469,7 @@ export async function loadPerf() {
 }
 
 export function definePerf() {
-  for (const [n, c] of [["pf-trace", TraceView], ["pf-overview", TraceOverview], ["pf-roof", Roofline]] as [string, CustomElementConstructor][])
+  for (const [n, c] of [["pf-trace", TraceView], ["pf-overview", TraceOverview], ["pf-roof", Roofline], ["pf-dial", StepDial]] as [string, CustomElementConstructor][])
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
@@ -1345,10 +1491,12 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
         </ax-panel>
       </ax-split>
     </ax-split>`;
+  const insightsEl = el("div", "pf-insights");
+  insightsEl.append(document.createElement("ax-issues"), document.createElement("pf-dial"));
   const detailEl = el("div", "pf-detail");
   detailEl.id = "pf-detail";
   const sideTabs = panelTabs(stage.querySelector<HTMLElement>("#pf-side")!, [
-    { key: "insights", label: "Insights", node: document.createElement("ax-issues"), count: true },
+    { key: "insights", label: "Insights", node: insightsEl, count: true },
     { key: "slice", label: "Slice", node: detailEl },
   ]);
   const span = perf.span[1] - perf.span[0];
@@ -1363,7 +1511,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   const over = stage.querySelector("pf-overview") as TraceOverview;
   const roof = stage.querySelector("pf-roof") as Roofline;
   over.onView = (v) => view.setView(v);
-  view.addEventListener("view", () => over.invalidate());
+  view.addEventListener("view", () => (over.invalidate(), (stage.querySelector("pf-dial") as AxCanvas | null)?.invalidate()));
   roof.pts = roofPoints();
 
   const table = stage.querySelector("#pf-ops") as AxTable;

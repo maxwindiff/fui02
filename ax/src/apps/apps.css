@@ -85,6 +85,10 @@ ax-panel > .ax-panel__body > .ax-canvas { flex: 1; min-height: 0; }
 .tr-prog i { display: block; height: 3px; background: currentColor; }
 .tr-alerts { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .tr-alerts > ax-issues { flex: 0 1 auto; }
+.pf-insights { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.pf-insights[hidden] { display: none; }
+.pf-insights > ax-issues { flex: 0 1 auto; }
+.pf-insights > pf-dial { flex: 1 1 0; min-height: 90px; }
 .tr-log { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; padding: 4px 8px 2px; font: 500 calc(7px * var(--ax-scale)) / 1.35 var(--ax-m); color: var(--ax-t45); letter-spacing: 0.02em; white-space: pre; box-shadow: inset 0 1px 0 var(--ax-t08); }
 .tr-log__l { flex: none; overflow: hidden; text-overflow: clip; }
 .tr-range { position: relative; height: calc(13px * var(--ax-scale)); margin-top: 1px; font: 500 calc(7px * var(--ax-scale)) / 1 var(--ax-m); }
