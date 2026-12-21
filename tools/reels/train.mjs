@@ -12,6 +12,19 @@ const box = (sel) => {
   return [b.left, b.top, b.width, b.height];
 };
 
+/** Progress of a sweep that creeps off, gathers speed most of the way across, then brakes hard. */
+const whip = (() => {
+  const N = 400, at = [0];
+  for (let i = 0; i < N; i++) {
+    const u = (i + 0.5) / N;
+    at.push(at[i] + 0.06 * (1 - u) + u ** 1.8 * (1 - u) ** 0.45);
+  }
+  return (u) => {
+    const k = Math.min(N - 1, Math.floor(u * N));
+    return (at[k] + (at[k + 1] - at[k]) * (u * N - k)) / at[N];
+  };
+})();
+
 export default {
   url: "http://localhost:5299/#train",
   ready: "tr-racks canvas",
@@ -20,33 +33,25 @@ export default {
     const [l, t, w, h] = await s.js(box, ".transport__scrub");
     await s.jump(l + w * 0.24, t + h / 2);
     await s.click();
-    // the log under the alerts reacts to nothing, so the pointer waits there for the red alert
-    await s.jump(s.W * 0.83, s.H * 0.33);
+    // the pointer waits on the panel's header, so it reaches the red alert without lighting the others on the way
+    await s.jump(s.W * 0.93, s.H * 0.176);
     await s.until(red);
     await s.wait(1);
   },
   async play(s) {
     const node = await s.js(alert, "Node 205"), stage = await s.js(alert, "Pipeline stage 9");
     const [l, t, w, h] = await s.js(box, "tr-racks canvas"), y = t + h * 0.36;
-    const alerts = { x: s.W - 640, y: 112, w: 640 }, floor = { x: 0, y: s.H - 647, w: 1150 }, tight = { x: 0, y: s.H - 381, w: 640 };
     await s.shot(async () => {
-      await s.move(node, 0.4);
-      await s.wait(0.3);
-    }, alerts);
-    await s.shot(() => s.wait(0.55));
-    await s.shot(async () => {
-      await s.wait(0.1);
+      await s.move(node, 0.4, { bow: 0 });
+      await s.wait(0.6);
       await s.move(stage, 0.2);
-      await s.wait(0.15);
-    }, alerts);
-    await s.shot(() => s.wait(0.6), floor);
+      await s.wait(0.75);
+    });
     await s.jump(l + 40, y);
     await s.wait(0.15);
-    // the sweep is under way at the first cut, carries through the second, and slows only at the far side
-    await s.shot(() => s.along((u) => [l + 40 + 400 * u, y + Math.sin(u * Math.PI) * h * 0.04], 0.8, (u) => u), tight);
     await s.shot(async () => {
-      await s.along((u) => [l + 440 + (w - 500) * u, y - Math.sin(u * Math.PI) * h * 0.04], 1.1, (u) => 1 - (1 - u) ** 1.6);
-      await s.wait(0.15);
-    }, floor);
+      await s.along((u) => [l + 40 + (w - 100) * u, y + Math.sin(u * Math.PI * 2) * h * 0.04], 2.2, whip);
+      await s.wait(0.2);
+    });
   },
 };
