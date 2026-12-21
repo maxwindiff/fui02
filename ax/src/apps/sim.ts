@@ -339,7 +339,10 @@ function buildParts() {
 
 /* 3d scene --------------------------------------------------------------------------------------------------- */
 
-interface Face { z: number; xy: number[]; layer: Layer; a: number }
+interface Face { z: number; xy: number[]; layer: Layer; a: number; /** How square the face stands to the key light, from 0 to 1. */ lit: number }
+
+/** The key light's direction in world axes, high over the site's near left. */
+const KEY = [-0.42, -0.36, 0.83];
 
 /**
  * The site in 3D: the lidar point cloud, a heading ring around the excavator, and the excavator and truck as
@@ -493,7 +496,10 @@ export class SimScene extends AxView3D {
         f.push(xy[i * 2], xy[i * 2 + 1]);
       }
       z /= fc.length;
-      this.faces.push({ z, xy: f, layer, a: this.fade(z) });
+      const [p, q, r] = [pts[fc[0]], pts[fc[1]], pts[fc[2]]], u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], v = [r[0] - q[0], r[1] - q[1], r[2] - q[2]];
+      const nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
+      const lit = Math.abs(nx * KEY[0] + ny * KEY[1] + nz * KEY[2]) / (Math.hypot(nx, ny, nz) || 1);
+      this.faces.push({ z, xy: f, layer, a: this.fade(z), lit });
     }
     for (const [a, b] of m.e) this.edges.push({ xy: [xy[a * 2], xy[a * 2 + 1], xy[b * 2], xy[b * 2 + 1]], layer, a: this.fade((zs[a] + zs[b]) / 2) });
   }
@@ -569,8 +575,8 @@ export class SimScene extends AxView3D {
 
     this.faces.sort((a, b) => a.z - b.z);
     const tone = (l: Layer) => (l === "shell" ? th.text : l === "glass" || l === "sensor" ? th.s3 : l === "load" ? th.warn : l === "hot" ? th.alert : th.s4);
-    const fillA: Record<Layer, number> = { shell: 0.045, core: 0.035, glass: 0.07, hyd: 0.0175, sensor: 0.2, load: 0.22, hot: 0.16 };
-    const lineA: Record<Layer, number> = { shell: 0.5, core: 0.375, glass: 0.55, hyd: 0.2, sensor: 0.95, load: 0.7, hot: 1 };
+    const fillA: Record<Layer, number> = { shell: 0.07, core: 0.035, glass: 0.07, hyd: 0.0175, sensor: 0.2, load: 0.22, hot: 0.16 };
+    const lineA: Record<Layer, number> = { shell: 0.68, core: 0.375, glass: 0.55, hyd: 0.2, sensor: 0.95, load: 0.7, hot: 1 };
     // faces stay flat tints on a print palette, since stacked halftone screens turn the models into noise
     if (S.sceneGlass)
       solid(g, () => {
@@ -579,7 +585,12 @@ export class SimScene extends AxView3D {
           g.moveTo(f.xy[0], f.xy[1]);
           for (let i = 2; i < f.xy.length; i += 2) g.lineTo(f.xy[i], f.xy[i + 1]);
           g.closePath();
-          g.fillStyle = alpha(tone(f.layer), fillA[f.layer] * f.a);
+          // each skin face shades what is behind it before it takes its own light, so the machine stands off the cloud
+          if (!th.light && (f.layer === "shell" || f.layer === "glass")) {
+            g.fillStyle = alpha(th.void, 0.3);
+            g.fill();
+          }
+          g.fillStyle = alpha(tone(f.layer), fillA[f.layer] * f.a * (th.light ? 1 : 0.35 + 2.4 * f.lit * f.lit));
           g.fill();
         }
       });
@@ -835,6 +846,8 @@ export class SimScene extends AxView3D {
     // instead of dropping every dot past a threshold (which cut a hard hole in the terrain).
     const bins = Array.from({ length: nb }, () => Array.from({ length: nf }, () => new Path2D()));
     const hot = Array.from({ length: nf }, () => new Path2D());
+    // returns near a half-meter level draw bright, so the cloud carries the ground's contours
+    const level = bins.map((row) => row.map(() => new Path2D()));
     const sz = Math.max(1.1, 1.25 * this.zoom * (this.w / 900));
     // The scan reaches about 1.5 times past the surveyed grid, at a coarser spacing so the dot count stays about the
     // same. Its outline is a wobbling oval, and the dots thin out toward it. Past the grid, each point takes the
@@ -862,19 +875,23 @@ export class SimScene extends AxView3D {
           hot[fb].rect(px - 0.3, py - 0.3, sz + 0.6, sz + 0.6);
           continue;
         }
-        bins[k][fb].rect(px, py, sz, sz);
+        const q = h / 0.5;
+        (Math.abs(q - Math.round(q)) < 0.13 ? level : bins)[k][fb].rect(px, py, sz, sz);
       }
     // on a light ground the series inks are too pale for single-pixel dots, so they are pulled toward the text
     // color. A print palette grades from the text ink to the second series ink instead, as two overprinted inks would.
     // On a dark ground they lean toward a mid grey, so the tip paths in the same inks stand out over the cloud.
     const grey = mix(th.text, th.void, 0.45);
-    const ink = (k: number) => (th.print ? mix(th.text, th.s2, k) : th.light ? mix(mix(th.s3, th.s4, k), th.text, 0.35) : mix(mix(th.s3, th.s4, k), grey, 0.45));
+    const ink = (k: number) => (th.print ? mix(th.text, th.s2, k) : th.light ? mix(mix(th.s3, th.s4, k), th.text, 0.35) : mix(k < 0.5 ? mix(th.s3, th.s2, k * 2) : mix(th.s2, th.s4, k * 2 - 1), grey, 0.2));
     solid(g, () => {
       bins.forEach((row, k) => {
         const ha = 0.6 + 0.4 * (k / (nb - 1));
         row.forEach((p, fb) => {
-          g.fillStyle = alpha(ink(k / (nb - 1)), ha * (0.45 + (fb / (nf - 1)) * 0.55));
+          const a = ha * (0.45 + (fb / (nf - 1)) * 0.55);
+          g.fillStyle = alpha(ink(k / (nb - 1)), th.light ? a : a * 0.5);
           g.fill(p);
+          g.fillStyle = alpha(ink(k / (nb - 1)), a);
+          g.fill(level[k][fb]);
         });
       });
       hot.forEach((p, fb) => {
@@ -902,7 +919,7 @@ export class SimScene extends AxView3D {
       g.lineTo(x, y);
     }
     g.closePath();
-    g.fillStyle = alpha(th.s4, 0.26 * o);
+    g.fillStyle = alpha(th.s4, 0.14 * o);
     g.fill("evenodd");
     g.strokeStyle = alpha(th.s4, 0.7 * o);
     g.lineWidth = 1;
