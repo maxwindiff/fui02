@@ -1,4 +1,4 @@
-import { AxView3D, Light, canGlow, hub, lin, reducedMotion, store, theme, type Batch, type Theme } from "../ax";
+import { AxView3D, Light, canGlow, hub, reducedMotion, store, theme } from "../ax";
 
 /**
  * A lit 3D scene that lies under a whole page. One panel of the page, its window, stays clear, and the camera centers
@@ -12,7 +12,6 @@ export abstract class Backdrop extends AxView3D {
   /** The scene units that span the window's width and height. The tighter of the two sets the scale. */
   protected span = [2, 1.4];
   protected swayBy = 0.06;
-  private dust: { L: Light; b: Batch } | null = null;
 
   protected setup3d() {
     this.setAttribute("still", "");
@@ -58,32 +57,6 @@ export abstract class Backdrop extends AxView3D {
     this.cam();
     draw();
     this.yaw -= by;
-  }
-
-  /** Motes through the whole volume, sharp near the origin's depth and soft away from it. */
-  protected motes(L: Light, th: Theme, k = 1) {
-    if (this.dust?.L !== L) {
-      const v: number[] = [];
-      for (let i = 0; i < 2600; i++) v.push((Math.random() - 0.5) * 9, (Math.random() - 0.5) * 4.4, (Math.random() - 0.5) * 5, Math.random());
-      const b = L.batch([4]);
-      L.fill(b, v, true);
-      this.dust = { L, b };
-    }
-    const P = L.program("motes", /* glsl */ `
-      layout(location=0) in vec4 aP; out float a;
-      void main() {
-        vec3 p = aP.xyz + vec3(sin(uTime * 0.05 + aP.w * 40.0), sin(uTime * 0.04 + aP.w * 90.0), cos(uTime * 0.045 + aP.w * 60.0)) * 0.12;
-        vec4 c = clipOf(viewOf(p)); if (c.w < 0.5) { gl_Position = vec4(2.0); return; }
-        float coc = abs(1.0 - uProj.y / c.w) * 9.0; a = (0.05 + 0.5 * pow(aP.w, 8.0)) / (1.0 + coc * coc * 0.45);
-        gl_Position = c; gl_PointSize = (1.3 + coc) * uView.z;
-      }`, /* glsl */ `
-      in float a; out vec4 o; uniform vec3 uTint;
-      void main() { float r = length(gl_PointCoord - 0.5) * 2.0; o = vec4(uTint * a * (1.0 - smoothstep(0.7, 1.0, r)), 0.0); }`);
-    const gl = L.use(P), c = lin(th.s3, k);
-    gl.uniform3f(P.u("uTint"), ...c);
-    L.blend("add");
-    L.depth("less");
-    L.drawPoints(this.dust.b);
   }
 }
 

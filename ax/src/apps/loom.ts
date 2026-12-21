@@ -131,7 +131,7 @@ export class Loom extends Backdrop {
     if (!any) (this.sel = ip.head), (this.on[ip.head[0] * 12 + ip.head[1]] = 1);
     this.swaying(() => {
       const [ox, oy] = this.origin();
-      L.render(this.g, this.w, this.h, this.dpr, this.lightCam(ox, oy), this.t, () => this.scene(L, th, grow), { bloom: 0.42, knee: 0.6, exposure: 0.8, grain: 0.02, fringe: 1.5 });
+      L.render(this.g, this.w, this.h, this.dpr, this.lightCam(ox, oy), this.t, () => this.scene(L, th, grow), { bloom: 0.16, knee: 0.7, exposure: 0.85, grain: 0, fringe: 0 });
       this.type(th);
     });
     const h = this.hit();
@@ -157,8 +157,6 @@ export class Loom extends Backdrop {
       gl.uniform1fv(P.u("uOn"), this.on);
     };
     const T = /* glsl */ `uniform vec3 uIce, uInk, uOk, uFoil; uniform float uGrow; uniform vec2 uSel; const float LOW = ${LOW}, TOP = ${TOP}, STEP = ${((TOP - LOW) / 12).toFixed(6)};`;
-    this.motes(L, th, 0.4);
-
     /* a plate per layer, felt more than seen */
     tones(L.program("loom.plate", T + /* glsl */ `
       out vec2 q; flat out float l;
