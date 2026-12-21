@@ -455,7 +455,7 @@ function artEl(cls: string) {
  * Puts tabs in a panel's head and shows one body child per tab. Each tab's node joins the panel body, and only the
  * selected one is visible. A tab with `count` gets a badge, which an `ax-issues` inside the panel keeps current.
  */
-export function panelTabs(panel: HTMLElement, tabs: { key: string; label: string; node: HTMLElement; count?: boolean }[], start = tabs[0].key, onPick?: (key: string) => void) {
+export function panelTabs(panel: HTMLElement, tabs: { key: string; label: string; node: HTMLElement; count?: boolean }[], start = tabs[0].key) {
   const head = panel.querySelector(":scope > .ax-panel__head")!;
   const body = panel.querySelector<HTMLElement>(":scope > .ax-panel__body")!;
   const bar = el("div", "ax-ptabs");
@@ -483,7 +483,6 @@ export function panelTabs(panel: HTMLElement, tabs: { key: string; label: string
         t.node.hidden = t.key !== k;
         btns.get(t.key)!.classList.toggle("is-on", t.key === k);
       }
-      onPick?.(k);
     },
   };
   api.select(start);

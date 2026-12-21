@@ -260,7 +260,7 @@ const hash = (i: number) => {
  * `to()`, which moves it part of the way toward its target, then calls `end()`, which asks for another frame until
  * the values settle.
  */
-export class Fade {
+class Fade {
   private last = 0;
   private k = 1;
   private moving = false;
@@ -297,7 +297,7 @@ let shown: Float32Array | null = null;
  * Each rack's excess for the tags. Compute and network excess take the median of five samples, so a steady
  * straggler reads as a plateau instead of noise, and a data stall, which holds up single samples, stays raw.
  */
-export function shownEx() {
+function shownEx() {
   if (shown) return shown;
   const f = getFleet(), p = rackPool(), out = new Float32Array(RACKS * S), w: number[] = [];
   for (let r = 0; r < RACKS; r++)

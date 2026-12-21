@@ -2,8 +2,6 @@ import { AxCanvas, alpha, el, fmt, signed, onData, setText, store, ticker, type 
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
 import { FleetFloor, FleetSpectra, fleetJob } from "./fleet";
-import { FleetFlow } from "./flow";
-import { seatBackdrop } from "./backdrop";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -348,13 +346,6 @@ export class TrainLoss extends AxCanvas {
       gr.addColorStop(1, alpha(th.s1, a * 0.15));
       return gr;
     };
-    this.glow((g) => {
-    // light falls from the curve to the floor of the band
-    const fall = g.createLinearGradient(0, B.loss[0], 0, B.loss[1]);
-    fall.addColorStop(0, alpha(th.s3, 0.07));
-    fall.addColorStop(1, alpha(th.s3, 0));
-    g.fillStyle = fall;
-    g.fill(area(y1, xs.map(() => B.loss[1])));
     g.fillStyle = front(0.07);
     g.fill(area(y3, y0));
     g.fillStyle = front(0.15);
@@ -373,13 +364,6 @@ export class TrainLoss extends AxCanvas {
     });
     this.line(old, th.s1, 1.2);
     this.line(fresh, th.s1, 2);
-    const flare = g.createRadialGradient(cx, this.yLoss(run.ewma[cur]), 0, cx, this.yLoss(run.ewma[cur]), 16);
-    flare.addColorStop(0, alpha(th.s1, 0.9));
-    flare.addColorStop(0.12, alpha(th.s1, 0.35));
-    flare.addColorStop(1, alpha(th.s3, 0));
-    g.fillStyle = flare;
-    g.fillRect(cx - 16, this.yLoss(run.ewma[cur]) - 16, 32, 32);
-    }, 0.4);
 
     // evals: a diamond on the curve, a drop line with a heavy foot, and a feed of the latest at the lower left
     for (const e of evals) {
@@ -717,7 +701,6 @@ export class LayerTower extends AxCanvas {
       }
     };
     const ell = (y: number, a0: number, a1: number, ink: string, a: number, ph: number) => {
-      const g = this.g;
       for (const near of [false, true]) {
         const p = new Path2D();
         arc(p, y, a0, a1, ph, near);
@@ -727,7 +710,6 @@ export class LayerTower extends AxCanvas {
     };
     // the spine through the rings and their tracks, adding up where the rings cross
     this.hair(cx, this.yOf(0) - ry, cx, this.yOf(n - 1) + ry, alpha(th.text, 0.2), 1);
-    this.glow((g) => {
     this.blend(() => {
       g.lineWidth = 1;
       for (let r = 0; r < n; r++) ell(this.yOf(r), 0, Math.PI * 2, th.text, 0.16, RING_PH[r]);
@@ -770,7 +752,6 @@ export class LayerTower extends AxCanvas {
         g.stroke(p);
       }
     });
-    }, 0.4);
     // the 1e-3 mark on every ring, a short tick across the ring at the ring's own phase
     g.lineWidth = 1;
     for (let r = 0; r < n; r++) {
@@ -1075,17 +1056,18 @@ export function trainJobs(): Job[] {
 
 export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-    <tr-flow></tr-flow>
-    <div class="tr-page ax-over">
+    <div class="tr-page">
     <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
     <ax-split id="tr-cols" dir="row" sizes="70,30">
-      <ax-split id="tr-left3" dir="col" sizes="52,48">
+      <ax-split id="tr-left" dir="col" sizes="60,40">
         <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
           <span slot="meta" id="tr-transport"></span>
           <span slot="fold" class="t5" id="tr-fold-loss"></span>
           <tr-loss></tr-loss>
         </ax-panel>
-        <ax-panel code="T2" id="tr-t2" title="Fleet" foldable></ax-panel>
+        <ax-panel code="T2" title="Racks" sub="Floor" foldable>
+          <tr-racks class="fill"></tr-racks>
+        </ax-panel>
       </ax-split>
       <ax-split id="tr-right" dir="col" sizes="36,24,40">
         <ax-panel code="T5" id="tr-side"></ax-panel>
@@ -1101,18 +1083,6 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       </ax-split>
     </ax-split>
     </div>`;
-  const t2 = stage.querySelector<HTMLElement>("#tr-t2")!, flow = stage.querySelector("tr-flow") as FleetFlow;
-  const floor = document.createElement("tr-racks"), pane = el("div");
-  floor.className = "fill";
-  const views = panelTabs(t2, [{ key: "flow", label: "Flow", node: pane }, { key: "floor", label: "Floor", node: floor }], "flow", (k) => {
-    flow.hidden = k !== "flow";
-    t2.classList.toggle("is-window", k === "flow");
-  });
-  // a light palette cannot carry the flow, so there T2 has only the floor
-  seatBackdrop(stage, flow, t2, (lit) => {
-    t2.querySelector<HTMLElement>(".ax-ptabs")!.style.display = lit ? "" : "none";
-    views.select(lit ? "flow" : "floor");
-  });
   const side = stage.querySelector<HTMLElement>("#tr-side")!;
   const alerts = el("div", "tr-alerts");
   const logEl = el("div", "tr-log");
@@ -1254,14 +1224,14 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       lastScan = bucket;
       analyzer.submit(trainJobs());
     }
-    for (const n of stage.querySelectorAll("tr-flow, tr-loss, tr-racks, tr-phases, tr-tower, tr-heads")) (n as AxCanvas).invalidate();
+    for (const n of stage.querySelectorAll("tr-loss, tr-racks, tr-phases, tr-tower, tr-heads")) (n as AxCanvas).invalidate();
   };
 
   // the cursor advances every frame so the loss plot grows smoothly. The rank strip draws whole steps, so it redraws
   // only when the cursor passes one. Readouts and the slower plots follow on the data clock.
   let acc = 0, moved = false;
   const loss = stage.querySelectorAll<AxCanvas>("tr-loss");
-  const ranks = stage.querySelectorAll<AxCanvas>("tr-racks, tr-flow");
+  const ranks = stage.querySelectorAll<AxCanvas>("tr-racks");
   const stopFrame = ticker.add((dt) => {
     if (!run.playing || !store.s.live || run.cursor >= d.meta.steps - 1) return;
     acc += dt * run.rate;
@@ -1403,7 +1373,7 @@ export async function loadTrain() {
 
 export function defineTrain() {
   const defs: [string, CustomElementConstructor][] = [
-    ["tr-loss", TrainLoss], ["tr-racks", FleetFloor], ["tr-flow", FleetFlow], ["tr-phases", FleetSpectra], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
+    ["tr-loss", TrainLoss], ["tr-racks", FleetFloor], ["tr-phases", FleetSpectra], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
   ];
   for (const [n, c] of defs) if (!customElements.get(n)) customElements.define(n, c);
 }

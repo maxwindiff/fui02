@@ -165,11 +165,11 @@ export abstract class AxView3D extends AxCanvas {
     return { yaw: this.yaw, pitch: this.pitch, dist: this.dist, f: this.f * 0.42 * this.dist, cx: cx + this.offX, cy: cy + this.offY };
   }
 
-  protected hud(th: Theme, title: string, h = this.h) {
+  protected hud(th: Theme, title: string) {
     const deg = (r: number) => (((r * 180) / Math.PI) % 360 + 360) % 360;
     this.label(`${title} · AZ ${deg(-this.yaw).toFixed(1).padStart(5, "0")}° EL ${((this.pitch * 180) / Math.PI).toFixed(1)}° R ${(this.dist / this.zoom).toFixed(2)}`, 6, 8, th.text, 7.5, "left", 0.6);
     // axis gizmo
-    const ox = 22, oy = h - 20;
+    const ox = 22, oy = this.h - 20;
     const axes: [number, number, number, string, string][] = [
       [1, 0, 0, th.alert, "X"],
       [0, 1, 0, th.ok, "Y"],

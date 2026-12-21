@@ -1123,50 +1123,6 @@ export abstract class AxCanvas extends AxElement {
     additive(this.g, this.theme(), draw);
   }
 
-  private halo: { cv: HTMLCanvasElement; g: CanvasRenderingContext2D }[] = [];
-
-  /**
-   * Runs `draw` and lets what it drew bloom: the marks land on the canvas as usual, and soft copies of them at two
-   * radii add up around them. `draw` gets the context to draw on, which is an offscreen layer, and `this.g` points at
-   * it too. Type stays out of `draw`, so it keeps its edges. On a light palette nothing blooms.
-   */
-  protected glow(draw: (g: CanvasRenderingContext2D) => void, k = 1) {
-    const th = this.store.theme(), main = this.g;
-    if (th.light || th.print) return draw(main);
-    const { width: W, height: H } = this.cv;
-    // the full layer, then copies at a quarter and a sixteenth of the size, which blur as they are drawn back large
-    [1, 4, 16].forEach((q, i) => {
-      const w = Math.max(1, Math.ceil(W / q)), h = Math.max(1, Math.ceil(H / q));
-      let L = this.halo[i];
-      if (!L) {
-        const cv = document.createElement("canvas");
-        this.halo[i] = L = { cv, g: cv.getContext("2d")! };
-      }
-      if (L.cv.width !== w || L.cv.height !== h) (L.cv.width = w), (L.cv.height = h);
-      else L.g.setTransform(1, 0, 0, 1, 0, 0), L.g.clearRect(0, 0, w, h);
-    });
-    const [full, near, far] = this.halo;
-    full.g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.g = full.g;
-    try {
-      draw(full.g);
-    } finally {
-      this.g = main;
-    }
-    for (const [to, from] of [[near, full], [far, near]]) {
-      to.g.drawImage(from.cv, 0, 0, to.cv.width, to.cv.height);
-    }
-    main.save();
-    main.setTransform(1, 0, 0, 1, 0, 0);
-    main.drawImage(full.cv, 0, 0);
-    main.globalCompositeOperation = "lighter";
-    main.globalAlpha = 0.45 * k;
-    main.drawImage(near.cv, 0, 0, W, H);
-    main.globalAlpha = Math.min(1, 0.7 * k);
-    main.drawImage(far.cv, 0, 0, W, H);
-    main.restore();
-  }
-
   /** A data line with an optional soft additive halo from the glow setting. */
   protected line(path: Path2D, color: string, width = 1.25, a = 1) {
     const g = this.g;

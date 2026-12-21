@@ -19,14 +19,10 @@ These lessons come from the perf passes on Train, Sim, the VX seismic terrain an
 - Inside `blend()`, marks in a single path do not add up where they overlap, because the path rasterizes as one coverage. To keep the brightness that coinciding marks build up, count the marks that land on the same spot and draw the spot once at the summed alpha, `min(1, a * count)`. Train's tower does this for history ticks older than eight samples.
 - Stroke a set of contours or a glow once for the whole set, not once per element.
 
-- For bloom on a 2D canvas, call `AxCanvas.glow()` once per draw, around all the marks that should bloom. Leave `imageSmoothingQuality` at its default when downsampling: with three calls per frame at "high", Train fell from 60 to 21 fps.
-
 ### Lit scenes (WebGL)
 
 - All scenes share the context in `light.ts`, so a new scene adds programs and buffers, not a context. Put static geometry in a still buffer once and move it with uniforms.
 - Clamp every `pow()` base to 0 or more. A negative base gives NaN, and the bloom passes spread it into black rectangles.
-- Draw data as light: thin strands, points and moving pulses over a mostly black frame. Solid blocks, slabs and buildings that stand for data look like objects and lose the FUI quality. The Sim scene is the exception, since its machines are the subject.
-- When thousands of strands overlap, give most of them almost no light and a few of them most of it, for example with a random weight raised to a high power. Equal strands merge into a milky solid.
 - Keep dense marks dim before adding bloom. Thousands of additive edges reach white on their own.
 
 ### Caching

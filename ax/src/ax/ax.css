@@ -186,7 +186,7 @@ ax-panel[hidden]:not(#_), .ax-panel__head[hidden] { display: none; }
   flex: none;
   height: calc(15px * var(--ax-scale));
   padding: 0 7px 0 0;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--ax-band) 90%, transparent), color-mix(in srgb, var(--ax-band) 18%, transparent) 62%, color-mix(in srgb, var(--ax-band) 45%, transparent));
+  background: var(--ax-band);
   white-space: nowrap;
   overflow: hidden;
 }

@@ -1,5 +1,4 @@
-import { AxCanvas, AxView3D, Light, canGlow, DIALECTS, additive, alpha, ease, el, fmt, hatchPattern, reducedMotion, setText, sevTone, solid, store, theme, ticker, type Theme, type AxTable, type AxIssues, type ArtPainter, type Column, type Finding, hub, type Spot, within, markRow, noteTag, panelTabs, type Analyzer, type Job, stepFor, stepTicks } from "../ax";
-import { SiteLight, type SitePart } from "./site-light";
+import { AxCanvas, AxView3D, DIALECTS, additive, alpha, ease, el, fmt, hatchPattern, reducedMotion, setText, sevTone, solid, store, theme, ticker, type Theme, type AxTable, type AxIssues, type ArtPainter, type Column, type Finding, hub, type Spot, within, markRow, noteTag, panelTabs, type Analyzer, type Job, stepFor, stepTicks } from "../ax";
 
 interface Pass { k: number; t0: number; t_end?: number; psi_dig: number; psi_truck: number; swing: number; u: number; bank: number; fill: number; spill: number; relief: number; peak: number; hard: number; cycle: number }
 interface Ev { t: number; kind: string; pass: number; v?: number; joint?: string; phase?: string; hard?: boolean }
@@ -205,8 +204,7 @@ interface Mesh { p: V[]; f: number[][]; e: [number, number][] }
 type Layer = "shell" | "core" | "glass" | "hyd" | "sensor" | "load" | "hot";
 type FrameId = "base" | "upper" | "boom" | "stick" | "bucket" | "truck";
 interface Lbl { name: string; sub?: () => string; at: V }
-/** `fine` parts are the small fittings that only the lit scene draws. */
-interface Part { frame: FrameId; mesh: Mesh; layer: Layer; label?: Lbl; fine?: boolean }
+interface Part { frame: FrameId; mesh: Mesh; layer: Layer; label?: Lbl }
 
 function mesh(p: V[], f: number[][], e?: [number, number][]): Mesh {
   if (!e) {
@@ -336,93 +334,7 @@ function buildParts() {
       T(cyl("y", [x, y, 0.85], 0.4, 0.8, 10), "core");
     }
   T(prismY([[-6.4, 1.95], [-0.7, 1.75], [-0.45, 3.4], [-0.9, 3.55], [-6.55, 3.3]], -1.7, 1.7), "shell");
-  fittings((frame, m, layer = "shell") => P.push({ frame, mesh: m, layer, fine: true }));
   parts = P;
-}
-
-/** An open wire through `pts`, with no faces. */
-const wire = (...runs: V[][]): Mesh => {
-  const p: V[] = [], e: [number, number][] = [];
-  for (const r of runs) r.forEach((v, i) => (p.push(v), i && e.push([p.length - 2, p.length - 1])));
-  return { p, f: [], e };
-};
-
-/** The machines' small fittings: track shoes, tire lugs, grilles, rails, pins and ribs. */
-function fittings(add: (frame: FrameId, m: Mesh, layer?: Layer) => void) {
-  // shoes at even steps around the track's outline
-  const loop: [number, number][] = [[-2.45, 1.0], [-2.78, 0.72], [-2.78, 0.36], [-2.42, 0.0], [2.42, 0.0], [2.78, 0.36], [2.78, 0.72], [2.45, 1.0], [-2.45, 1.0]];
-  let left = 0;
-  for (let i = 0; i + 1 < loop.length; i++) {
-    const [a, b] = [loop[i], loop[i + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l;
-    let s = left;
-    for (; s < l; s += 0.21) {
-      const x = a[0] + ux * s, z = a[1] + uz * s, q = (du: number, dn: number): [number, number] => [x + ux * du + uz * dn, z + uz * du - ux * dn];
-      for (const y of [1.0, -1.75]) add("base", prismY([q(-0.085, -0.02), q(0.085, -0.02), q(0.085, 0.05), q(0.03, 0.05), q(0.02, 0.1), q(-0.02, 0.1), q(-0.03, 0.05), q(-0.085, 0.05)], y - 0.04, y + 0.79));
-    }
-    left = s - l;
-  }
-  for (const y of [1.375, -1.375]) for (const x of [-2.3, 2.3]) for (let k = 0; k < 6; k++) add("base", cyl("y", [x + Math.cos(k * 1.047) * 0.24, y, 0.52 + Math.sin(k * 1.047) * 0.24], 0.045, 0.6, 6), "core");
-  for (let k = 0; k < 28; k++) add("base", cyl("z", [Math.cos(k * 0.2244) * 0.93, Math.sin(k * 0.2244) * 0.93, 1.31], 0.035, 0.05, 5), "core");
-  // engine cover grilles, counterweight seams, exhaust, rails and the walkway
-  for (let x = -2.25; x < -0.5; x += 0.13) add("upper", box(x, x + 0.05, -1.63, -1.6, 1.8, 2.55));
-  for (let z = 1.55; z < 2.5; z += 0.16) add("upper", box(-3.72, -3.69, -0.62, 0.62, z, z + 0.06));
-  for (let y = -1.35; y < 0.2; y += 0.22) add("upper", box(-2.2, -0.6, y, y + 0.05, 2.75, 2.79));
-  add("upper", cyl("z", [-2.05, -0.2, 3.0], 0.1, 0.55, 10), "core");
-  add("upper", cyl("z", [-2.05, -0.2, 3.3], 0.13, 0.08, 10));
-  const rail = (y: number, x0: number, x1: number, z0: number, z1: number) => {
-    const posts: V[][] = [];
-    for (let k = 0; k <= 5; k++) posts.push([[x0 + ((x1 - x0) * k) / 5, y, z0], [x0 + ((x1 - x0) * k) / 5, y, z1]]);
-    return wire([[x0, y, z1], [x1, y, z1]], [[x0, y, (z0 + z1) / 2], [x1, y, (z0 + z1) / 2]], ...posts);
-  };
-  add("upper", rail(-1.55, -2.35, -0.35, 2.75, 3.25));
-  add("upper", rail(0.3, -2.35, -0.35, 2.75, 3.25));
-  add("upper", rail(-1.55, -0.25, 1.55, 2.6, 3.0));
-  // the cab: roof guard, door line, screen, wiper, seat back, joysticks, mirror and work lamps
-  for (let x = 0.25; x < 1.8; x += 0.19) add("upper", box(x, x + 0.04, 0.6, 1.55, 3.36, 3.4), "glass");
-  add("upper", wire([[0.95, 1.61, 1.6], [0.95, 1.61, 3.3]], [[0.2, 1.61, 2.35], [1.95, 1.61, 2.35]], [[1.98, 0.6, 2.3], [1.98, 1.55, 2.3]], [[1.95, 0.8, 2.4], [1.9, 1.3, 3.0]]), "glass");
-  add("upper", box(0.42, 0.55, 0.85, 1.35, 2.2, 2.95), "core");
-  for (const y of [0.78, 1.42]) add("upper", cyl("z", [1.15, y, 2.3], 0.03, 0.35, 5), "sensor");
-  add("upper", box(1.15, 1.45, 1.0, 1.25, 2.25, 2.5), "sensor");
-  for (const y of [0.72, 1.05, 1.4]) add("upper", box(1.83, 1.95, y, y + 0.13, 3.36, 3.48), "sensor");
-  add("upper", wire([[1.9, 1.6, 2.9], [2.15, 1.95, 2.95], [2.15, 1.95, 2.5]]));
-  add("upper", box(2.1, 2.2, 1.85, 2.05, 2.5, 2.8), "glass");
-  // boom, stick and bucket: pins, stiffeners, hose runs, wear plates
-  const pins: [FrameId, number, number, number, number][] = [["boom", 0, 0, 0.2, 1.0], ["boom", 7, 0, 0.19, 0.9], ["boom", 2.7, 0.1, 0.13, 1.35], ["boom", 3.5, 1.75, 0.13, 0.5], ["stick", 3.35, 0, 0.15, 0.75], ["stick", -0.95, 0.62, 0.12, 0.7], ["stick", 0.4, 0.5, 0.11, 0.6], ["bucket", 0, 0, 0.16, 0.9]];
-  for (const [f, x, z, r, l] of pins) {
-    add(f, cyl("y", [x, 0, z], r, l, 12), "core");
-    add(f, cyl("y", [x, 0, z], r * 0.45, l + 0.12, 8), "core");
-  }
-  for (const y of [-0.39, 0.39]) {
-    add("boom", wire([[0.5, y, 0.22], [1.7, y, 0.72], [3.4, y, 1.1], [5.3, y, 0.74], [6.7, y, 0.1]]));
-    add("boom", wire([[0.9, y, 0.72], [1.9, y, 1.12], [3.4, y, 1.42], [5.0, y, 1.12], [6.2, y, 0.62]]));
-    for (const x of [1.6, 2.5, 3.4, 4.4, 5.4]) add("boom", wire([[x, y, 0.75 - Math.abs(x - 3.4) * 0.12], [x, y, 1.5 - (x - 3.2) ** 2 * 0.085]]));
-    add("stick", wire([[-0.6, y * 0.78, 0.3], [0.4, y * 0.78, 0.05], [3.0, y * 0.7, 0.03]]));
-  }
-  for (const y of [-0.2, -0.12, -0.04]) add("boom", wire([[0.3, y, 0.35], [1.6, y, 1.24], [3.4, y, 1.7], [5.4, y, 1.2], [6.8, y, 0.35]]), "hyd");
-  for (const y of [0.1, 0.18]) add("stick", wire([[-0.4, y, 0.58], [1.0, y, 0.4], [2.8, y, 0.3]]), "hyd");
-  for (const v of [-0.88, -0.44, 0, 0.44, 0.88]) add("bucket", wire([[0.03, v, 0.45], [0.45, v, 0.88], [1.06, v, 0.98], [1.57, v, 0.62], [1.85, v, 0.02]]));
-  for (const v of [-0.72, -0.36, 0, 0.36, 0.72]) add("bucket", prismY([[1.9, -0.06], [2.12, -0.1], [1.92, 0.07]], v - 0.05, v + 0.05), "core");
-  // the truck: tire lugs and hubs, body ribs, grille, rails, lamps and steps
-  for (const x of [3.6, -3.1, -4.85])
-    for (const y of [1.45, -1.45]) {
-      for (let k = 0; k < 22; k++) {
-        const a = (k / 22) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), q = (r: number, t: number): [number, number] => [x + c * r - s * t, 0.85 + s * r + c * t];
-        add("truck", prismY([q(0.82, -0.05), q(0.91, -0.04), q(0.91, 0.04), q(0.82, 0.05)], k % 2 ? y - 0.37 : y - 0.05, k % 2 ? y + 0.05 : y + 0.37));
-      }
-      for (let k = 0; k < 8; k++) add("truck", cyl("y", [x + Math.cos(k * 0.785) * 0.27, y, 0.85 + Math.sin(k * 0.785) * 0.27], 0.04, 0.86, 5), "core");
-      add("truck", cyl("y", [x, y, 0.85], 0.6, 0.77, 20));
-    }
-  for (const y of [-1.76, 1.7]) for (let x = -6.0; x < -0.8; x += 0.62) add("truck", box(x, x + 0.1, y, y + 0.06, 1.95, 3.28));
-  for (const y of [-1.8, 1.7]) add("truck", box(-6.45, -0.6, y, y + 0.1, 3.3, 3.42));
-  for (let y = -0.95; y < 1.0; y += 0.16) add("truck", box(4.6, 4.64, y, y + 0.06, 1.35, 2.2));
-  for (const y of [-1.0, 0.82]) add("truck", box(4.6, 4.68, y, y + 0.18, 1.0, 1.2), "sensor");
-  add("truck", cyl("z", [2.4, 1.15, 2.9], 0.09, 1.3, 10), "core");
-  for (let k = 0; k < 5; k++) add("truck", box(2.55, 2.95, -1.35, -1.15, 0.6 + k * 0.3, 0.64 + k * 0.3));
-  add("truck", wire([[2.6, -1.15, 2.55], [2.6, -1.15, 3.1], [4.5, -1.15, 2.85], [4.5, -1.15, 2.3]], [[2.6, 1.15, 2.55], [2.6, 1.15, 3.1], [4.5, 1.15, 2.85], [4.5, 1.15, 2.3]]));
-  add("truck", wire([[0.95, -1.26, 2.5], [2.6, -1.26, 2.5]], [[1.7, -1.26, 1.4], [1.7, -1.26, 3.7]], [[2.6, -1.1, 2.6], [2.48, -1.1, 3.6]], [[2.6, 0.8, 2.6], [2.48, 0.8, 3.6]]), "glass");
-  add("truck", box(1.2, 1.7, -0.4, 0.2, 1.4, 2.2), "core");
-  add("truck", cyl("z", [1.5, -0.1, 3.86], 0.1, 0.16, 10), "sensor");
-  for (const y of [-0.45, 0.45]) add("truck", wire([[-6.2, y, 1.32], [0.4, y, 1.32]], [[0.4, y, 1.2], [3.0, y, 1.35]]), "hyd");
 }
 
 /* 3d scene --------------------------------------------------------------------------------------------------- */
@@ -447,9 +359,9 @@ export class SimScene extends AxView3D {
     for (const t of ["pointerdown", "wheel"]) this.cv.addEventListener(t, () => (this.fly = null));
     this.spin = 0;
     this.yaw = SimScene.YAW;
-    this.pitch = 0.42;
+    this.pitch = 0.5;
     this.dist = 4.5;
-    this.zoom = 1.2;
+    this.zoom = 1.05;
     this.setAttribute("still", "");
     this.listen(hub, "change", () => this.invalidate());
     hub.anchor((id) => {
@@ -468,28 +380,19 @@ export class SimScene extends AxView3D {
   }
 
   private cam() {
-    const free = this.h - this.low - this.high;
-    this.camera((0.9 * Math.min(this.w, free * 1.25)) / Math.min(this.w, this.h * 1.25));
+    this.camera(0.9);
   }
 
-  /** Widths in CSS px that panels cover along the right, bottom and top edges. The camera centers on the rest. */
+  /** Width in CSS px that a HUD covers along the right edge. */
   private inset = 0;
-  private low = 0;
-  private high = 0;
 
-  setInset(right: number, bottom: number, top: number) {
-    if (right === this.inset && bottom === this.low && top === this.high) return;
-    this.inset = right;
-    this.low = bottom;
-    this.high = top;
+  setInset(px: number) {
+    if (px === this.inset) return;
+    this.inset = px;
     this.invalidate();
   }
 
-  private get midY() {
-    return (this.high + this.h - this.low) / 2;
-  }
-
-  protected pr(x: number, y: number, z: number, cx = (this.w - this.inset) / 2, cyy = this.midY) {
+  protected pr(x: number, y: number, z: number, cx = (this.w - this.inset) / 2, cyy = this.h / 2) {
     super.pr(x, y, z, cx, cyy);
   }
 
@@ -510,7 +413,7 @@ export class SimScene extends AxView3D {
     this.cam();
     this.pr((w[0] - base[0] - 3) / 11, (w[2] - 1.2) / 11, -(w[1] - 3) / 11);
     to[3] = ((this.w - this.inset) / 2 - this.px) * 0.7;
-    to[4] = (this.midY + (this.h - this.low - this.high) * 0.05 - this.py) * 0.7;
+    to[4] = (this.h * 0.55 - this.py) * 0.7;
     if (reducedMotion.matches) {
       [this.yaw, this.pitch, this.zoom, this.offX, this.offY] = to;
       this.fly = null;
@@ -575,20 +478,7 @@ export class SimScene extends AxView3D {
     return [bx + r * c - y * s, r * s + y * c, bz + z];
   }
 
-  /** World-space geometry collected for the lit scene in place of `faces` and `edges`. */
-  private live: SitePart[] | null = null;
-  private grains: number[] | null = null;
-  private site: SiteLight | null = null;
-
-  /** The lit renderer, where the palette and the browser can carry it. */
-  private lit(th: Theme) {
-    const L = canGlow(th) ? Light.get() : null;
-    if (!L) return (this.site = null);
-    return (this.site ??= new SiteLight(L));
-  }
-
   private emit(pts: V[], m: Mesh, layer: Layer) {
-    if (this.live) return void this.live.push({ frame: "world", mesh: { ...m, p: pts }, layer });
     const xy: number[] = [], zs: number[] = [];
     for (const w of pts) {
       this.P(w[0], w[1], w[2]);
@@ -649,23 +539,17 @@ export class SimScene extends AxView3D {
       if (k >= 1) this.fly = null;
     }
     this.cam();
-    const site = this.lit(th);
+    if (S.sceneLidar) this.lidar(th);
+    if (S.sceneRing) this.ring(th);
+    this.rock(th);
+
     this.faces = [];
     this.edges = [];
     this.labels = [];
-    this.live = site ? [] : null;
-    this.grains = site ? [] : null;
-    if (!site) {
-      if (S.sceneLidar) this.lidar(th);
-      if (S.sceneRing) this.ring(th);
-      this.rock(th);
-    }
-
     for (const pt of parts) {
-      if (site && !pt.label) continue;
-      if (!site && pt.fine) continue;
       if (!S.sceneCore && (pt.layer === "core" || pt.layer === "hyd")) continue;
-      if (!site) this.emit(pt.mesh.p.map((p) => this.world(pt.frame, p)), pt.mesh, pt.layer);
+      const pts = pt.mesh.p.map((p) => this.world(pt.frame, p));
+      this.emit(pts, pt.mesh, pt.layer);
       if (pt.label) {
         const w = this.world(pt.frame, pt.label.at);
         this.P(w[0], w[1], w[2]);
@@ -683,13 +567,6 @@ export class SimScene extends AxView3D {
     this.bucketLoad(fr.fill / d.machine.rated);
     this.heap(th);
 
-    if (site) {
-      this.material(th);
-      this.light(site, th);
-      this.live = this.grains = null;
-      if (S.sceneRing) this.ring(th, true);
-      this.rock(th, true);
-    }
     this.faces.sort((a, b) => a.z - b.z);
     const tone = (l: Layer) => (l === "shell" ? th.text : l === "glass" || l === "sensor" ? th.s3 : l === "load" ? th.warn : l === "hot" ? th.alert : th.s4);
     const fillA: Record<Layer, number> = { shell: 0.045, core: 0.035, glass: 0.07, hyd: 0.0175, sensor: 0.2, load: 0.22, hot: 0.16 };
@@ -720,7 +597,7 @@ export class SimScene extends AxView3D {
         g.stroke(p);
       });
     }
-    if (!site) this.material(th);
+    this.material(th);
     // a hot cylinder gets corner brackets that close on its middle over the first 0.3 s of the flash
     for (const [j, a] of hot) {
       const [p, q] = j === "boom" ? [this.world("upper", [1.55, 0, 1.65]), this.world("boom", [2.7, 0, 0.1])] : j === "stick" ? [this.world("boom", [3.5, 0, 1.75]), this.world("stick", [-0.95, 0, 0.62])] : [this.world("stick", [0.4, 0, 0.5]), this.world("stick", [3.05, 0, 0.62])];
@@ -737,52 +614,13 @@ export class SimScene extends AxView3D {
       g.stroke();
       g.lineWidth = 1;
     }
-    if (S.sceneTrail && !site) this.trail(th);
+    if (S.sceneTrail) this.trail(th);
     this.reticle(th);
     // tip bracket
     this.P(fr.tip[0], fr.tip[1], fr.tip[2]);
     this.bracket(this.px, this.py, hub.isLit("tip") ? th.accent : alpha(th.text, 0.8), "TIP");
     if (S.sceneLabels) this.callouts(th);
     this.readouts(th);
-  }
-
-  /** Renders the site through `Light`: ground, lidar, machines, trails and loose material. */
-  private light(site: SiteLight, th: Theme) {
-    const S = store.s, fr = F(), d = D(), T = terrainNow(), t = d.terrain, ps = E().passes.find((p) => p.k === fr.pass);
-    const runs = new Map<number, V[][]>();
-    if (S.sceneTrail) {
-      const fs = E().frames, cur = fs[sim.f].pass;
-      let last = -1;
-      for (let i = 0; i <= sim.f; i++) {
-        const q = fs[i];
-        if (q.pass >= 0 && cur - q.pass <= 7) {
-          let r = runs.get(q.pass);
-          if (!r) runs.set(q.pass, (r = []));
-          if (last !== q.pass) r.push([]);
-          r[r.length - 1].push(q.tip as V);
-        }
-        last = q.pass;
-      }
-    }
-    const trails = [...runs].flatMap(([k, r]) => r.map((p) => ({ p, a: k === fr.pass ? 1 : 0.5 * (2 / 3) ** (fr.pass - k - 1), hot: k === fr.pass })));
-    site.render(this.g, this.w, this.h, this.dpr, this.lightCam((this.w - this.inset) / 2, this.midY), this.t, th, {
-      parts,
-      live: this.live!,
-      world: (f, p) => this.world(f as FrameId, p),
-      base: fr.base,
-      terrain: { x0: t.x0, y0: t.y0, cell: t.cell, nx: t.nx, ny: t.ny, h: T.cur, age: T.age },
-      t: fr.t,
-      heading: fr.q[0],
-      dig: ps?.psi_dig ?? null,
-      dump: ps?.psi_truck ?? null,
-      past: [],
-      truck: { x: fr.truck, y: E().spot[1], yaw: E().yaw },
-      rock: d.rock,
-      rockLit: hub.isLit("rock"),
-      trails,
-      grains: this.grains!,
-      show: { lidar: S.sceneLidar, cuts: S.sceneCuts, ring: S.sceneRing, glass: S.sceneGlass, core: S.sceneCore },
-    });
   }
 
   /**
@@ -843,7 +681,6 @@ export class SimScene extends AxView3D {
     // falling spill dots draw white with a warn core, since warn alone disappears over the dig face's orange returns
     const dots = new Path2D(), cores = new Path2D(), air = new Path2D(), airCores = new Path2D();
     const dot = (x: number, y: number, z: number, s: number, falling = false) => {
-      if (this.grains) return void this.grains.push(x, y, z, s, falling ? 1 : 0.25);
       this.P(x, y, z);
       (falling ? air : dots).rect(this.px - s / 2, this.py - s / 2, s, s);
       (falling ? airCores : cores).rect(this.px - 0.5, this.py - 0.5, 1, 1);
@@ -879,7 +716,6 @@ export class SimScene extends AxView3D {
         }
       }
     }
-    if (this.grains) return;
     solid(this.g, () => {
       this.g.fillStyle = alpha(th.warn, 0.95);
       this.g.fill(dots);
@@ -934,17 +770,6 @@ export class SimScene extends AxView3D {
     g.stroke();
     g.lineWidth = 1;
     if (k >= 1) this.label(f.id.toUpperCase(), x0, y0 - 7, sevTone(th, f.severity), 7, "left", 0.9, true, 600);
-  }
-
-  /** Over the lit scene, type gets a soft dark halo, so it reads against bright ground. */
-  protected label(s: string, x: number, y: number, color: string, px = 8, align: CanvasTextAlign = "left", a = 1, mono = true, weight = 500) {
-    if (!this.site) return super.label(s, x, y, color, px, align, a, mono, weight);
-    this.g.shadowColor = theme(this).void;
-    this.g.shadowBlur = 5 * this.dpr;
-    super.label(s, x, y, color, px, align, a, mono, weight);
-    super.label(s, x, y, color, px, align, a, mono, weight);
-    this.g.shadowBlur = 0;
-    this.g.shadowColor = "transparent";
   }
 
   private bracket(x: number, y: number, c: string, code: string) {
@@ -1060,14 +885,13 @@ export class SimScene extends AxView3D {
   }
 
   /** The heading ring around the swing axis: a thick band, degree ticks and labels, and heading markers. */
-  private ring(th: Theme, typeOnly = false) {
+  private ring(th: Theme) {
     const g = this.g;
     const o = 0.75;
     const fr = F();
     const [bx, bz] = fr.base;
     const at = (a: number, r: number) => (this.P(bx + Math.cos(a) * r, Math.sin(a) * r, bz + 0.05), [this.px, this.py] as const);
     const N = 120;
-    if (!typeOnly) {
     g.beginPath();
     for (let i = 0; i <= N; i++) {
       const [x, y] = at((i / N) * Math.PI * 2, 10.5);
@@ -1093,7 +917,6 @@ export class SimScene extends AxView3D {
     }
     g.strokeStyle = alpha(th.text, 0.4 * o);
     g.stroke();
-    }
     for (let dgr = 0; dgr < 360; dgr += 30) {
       const [x, y] = at((dgr * Math.PI) / 180, 12.2);
       this.label(String((360 - dgr) % 360).padStart(3, "0"), x, y, th.text, 7, "center", 0.55 * o);
@@ -1109,11 +932,11 @@ export class SimScene extends AxView3D {
       g.lineWidth = 1;
     };
     const ps = E().passes.find((p) => p.k === fr.pass);
-    if (ps && !typeOnly) {
+    if (ps) {
       mark(ps.psi_dig, alpha(th.s3, o), 10.3, 11.6);
       mark(ps.psi_truck, alpha(th.ok, o), 10.3, 11.6);
     }
-    if (store.s.sceneTrail && !typeOnly)
+    if (store.s.sceneTrail)
       for (let k = 4; k >= 1; k--) {
         const past = E().frames[Math.max(0, sim.f - k * 2)];
         if (Math.abs(past.q[0] - fr.q[0]) > 0.004) mark(past.q[0], alpha(th.text, (0.5 - k * 0.1) * o), 10.15, 11.65);
@@ -1161,12 +984,12 @@ export class SimScene extends AxView3D {
         noteTag(g, th, `+${deg(Math.abs(a1 - a0)).toFixed(0)}° THIS PASS`, lx, ly, "warn", "left", true);
       }
     }
-    if (!typeOnly) mark(fr.q[0], alpha(th.text, o), 10.0, 11.8);
+    mark(fr.q[0], alpha(th.text, o), 10.0, 11.8);
     const [hx, hy] = at(fr.q[0], 9.5);
     this.label(`${((360 - deg(fr.q[0])) % 360).toFixed(1).padStart(5, "0")}°`, hx, hy, th.text, 7.5, "center", 0.9 * o);
   }
 
-  private rock(th: Theme, typeOnly = false) {
+  private rock(th: Theme) {
     const [cx, cy, r] = D().rock;
     const g = this.g;
     const lit = hub.isLit("rock");
@@ -1184,7 +1007,7 @@ export class SimScene extends AxView3D {
     g.setLineDash([3, 3]);
     g.strokeStyle = alpha(th.alert, lit ? 0.95 : 0.45);
     g.lineWidth = lit ? 1.5 : 1;
-    if (!typeOnly) g.stroke();
+    g.stroke();
     g.setLineDash([]);
     g.lineWidth = 1;
     const b = F().base, aw = Math.atan2(cy, cx - b[0]);
@@ -1241,10 +1064,8 @@ export class SimScene extends AxView3D {
 
   private readouts(th: Theme) {
     const fr = F(), e = E();
-    this.g.save();
-    this.g.translate(6, this.high);
     const n = e.passes.length;
-    this.hud(th, `${e.id} · PASS ${fr.pass >= 0 ? fr.pass + 1 : "–"}/${n} · ${fr.phase.toUpperCase()} · T ${fr.t.toFixed(1)}s`, this.h - this.low - this.high);
+    this.hud(th, `${e.id} · PASS ${fr.pass >= 0 ? fr.pass + 1 : "–"}/${n} · ${fr.phase.toUpperCase()} · T ${fr.t.toFixed(1)}s`);
     this.label("352", 8, 40, th.text, 30, "left", 0.78, false, 300);
     this.label("CAT", 62, 32, th.text, 8, "left", 0.5, false, 600);
     this.label(`${D().truck.model.toUpperCase()} · ${D().trucks.length} TRUCKS`, 62, 44, th.text, 7, "left", 0.4);
@@ -1255,7 +1076,6 @@ export class SimScene extends AxView3D {
     };
     box(this.w - this.inset - 250, "SWING", `${((360 - deg(fr.q[0])) % 360).toFixed(1)}°`, th.s4);
     box(this.w - this.inset - 140, "PAYLOAD", `${fr.payload.toFixed(1)} T`, th.warn);
-    this.g.restore();
   }
 
   protected step() {
@@ -1820,14 +1640,12 @@ export class SimFold extends AxCanvas {
     }
     this.sweep = null;
     if (!cur) return;
-    this.glow(() => {
-      for (let j = 0; j < 4; j++) {
-        const { q, p, x } = this.paths(cur, j, sim.f);
-        this.line(q, th.s1, 1.25);
-        this.line(p, th.s4, 1);
-        if (j === 0) this.hair(x, 0, x, B, th.accent, 1);
-      }
-    }, 0.4);
+    for (let j = 0; j < 4; j++) {
+      const { q, p, x } = this.paths(cur, j, sim.f);
+      this.line(q, th.s1, 1.25);
+      this.line(p, th.s4, 1);
+      if (j === 0) this.hair(x, 0, x, B, th.accent, 1);
+    }
   }
 }
 
@@ -2368,11 +2186,11 @@ function lockPlan(f: Finding): Pick<Lock, "ep" | "f0" | "f1" | "aim" | "tip"> | 
 
 export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-    <sm-scene class="ax-back"></sm-scene>
-    <ax-split id="sm-left3" class="ax-over" dir="col" sizes="66,34">
-      <ax-panel code="S1" id="sm-site" class="is-window" title="Site" sub="Replay">
+    <ax-split id="sm-left3" dir="col" sizes="66,34">
+      <ax-panel code="S1" title="Site" sub="Replay">
         <div slot="meta" class="transport" id="sm-tr"></div>
         <div class="sm-stage fill">
+          <sm-scene class="fill"></sm-scene>
           <div class="sm-hud" id="sm-hud">
             <div class="sm-hud__head"><span>S2</span>JOINTS<i>PASSES · TRACKING</i></div>
             <div class="sm-hud__body">
@@ -2401,12 +2219,7 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
   const scene = stage.querySelector("sm-scene") as SimScene;
   // the scene centres its camera on the part of the stage the HUD leaves clear
   const hudEl = stage.querySelector<HTMLElement>("#sm-hud")!;
-  const clear = new ResizeObserver(() => {
-    const s = scene.getBoundingClientRect(), box = hudEl.parentElement!.getBoundingClientRect();
-    scene.setInset(s.right - hudEl.getBoundingClientRect().left + 16, s.bottom - box.bottom, box.top - s.top);
-  });
-  clear.observe(hudEl);
-  clear.observe(hudEl.parentElement!);
+  new ResizeObserver(() => scene.setInset(hudEl.parentElement!.clientWidth - hudEl.offsetLeft + 16)).observe(hudEl);
   // Chrome can keep the HUD's blurred backdrop from an older frame of the scene, so each new frame of the scene nudges
   // the backdrop's opacity by a hair, which makes the compositor sample it again
   let seen = -1, flip = false;
