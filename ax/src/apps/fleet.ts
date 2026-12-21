@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, hideCard, hub, sevTone, showCard, within, type Card, type Finding, type Job, type Spot, type Theme } from "../ax";
+import { AxCanvas, alpha, hideCard, hub, reducedMotion, sevTone, showCard, within, type Card, type Finding, type Job, type Spot, type Theme } from "../ax";
 import { hoverStep, run } from "./train";
 
 /*
@@ -255,6 +255,36 @@ const hash = (i: number) => {
   return v - Math.floor(v);
 };
 
+/**
+ * A view's easing clock. The view calls `begin()` at the top of each draw and passes every shown value through
+ * `to()`, which moves it part of the way toward its target, then calls `end()`, which asks for another frame until
+ * the values settle.
+ */
+class Fade {
+  private last = 0;
+  private k = 1;
+  private moving = false;
+  constructor(private view: AxCanvas, private tau = 0.2) {}
+
+  begin() {
+    const now = performance.now(), dt = this.last ? Math.min(0.1, (now - this.last) / 1000) : 1;
+    this.last = now;
+    this.k = reducedMotion.matches ? 1 : 1 - Math.exp(-dt / this.tau);
+    this.moving = false;
+  }
+
+  to(v: number, t: number) {
+    const nv = v + (t - v) * this.k;
+    if (Math.abs(t - nv) < 0.004) return t;
+    this.moving = true;
+    return nv;
+  }
+
+  end() {
+    if (this.moving) requestAnimationFrame(() => this.view.invalidate());
+  }
+}
+
 /* the fleet floor --------------------------------------------------------------------------------------------- */
 
 let shown: Float32Array | null = null;
@@ -296,6 +326,12 @@ export class FleetFloor extends AxCanvas {
   private pad = { l: 26, r: 8, t: 22, b: 16 };
   /** The height of the history under the floor, a pixel row per sample with the newest at the top. */
   private wf = 30;
+  private fade = new Fade(this);
+  /** Each GPU's shown mark strength, its cause, and its dot brightness, all easing toward the sample's values. */
+  private lvS = new Float32Array(N);
+  private ckS = new Uint8Array(N);
+  private dotS = new Float32Array(N);
+  private tagS = new Map<number, { a: number; ink: string; note: string; lit: boolean }>();
 
   protected setup() {
     this.listen(hub, "change", () => this.invalidate());
@@ -397,14 +433,22 @@ export class FleetFloor extends AxCanvas {
     for (let r = 0; r < RACKS; r++) for (let i = 0; i < 32; i++) bed.rect(G.cx(r) + 0.5, G.cy(i) + 0.5, Math.max(1, G.cw - 1), Math.max(1, G.ch - 1));
     g.fillStyle = alpha(th.text, 0.05);
     g.fill(bed);
+    // marks and dots ease toward the sample's values, so a straggler fades in and out instead of blinking
+    this.fade.begin();
     const box = new Map<number, Path2D>(), cross = new Map<number, Path2D>(), slash = new Map<number, Path2D>();
-    const ghosts = new Path2D(), dots = [new Path2D(), new Path2D(), new Path2D(), new Path2D()];
+    const ghosts = new Path2D(), dots = Array.from({ length: 6 }, () => new Path2D());
     let wg = 0;
     for (let gi = 0; gi < N; gi++) {
       const r = gi >> 5, x = G.cx(r) + 0.5, y = G.cy(gi & 31) + 0.5, i = s * N + gi, e = f.ex[i];
       if (e > f.ex[s * N + wg]) wg = gi;
-      if (e > 0.025) {
-        const lv = Math.min(3, Math.floor(Math.min(1, (e - 0.025) / 0.1) * 4)), k = f.cause[i], key = k * 4 + lv;
+      const want = e > 0.025 ? Math.max(0.05, Math.min(1, (e - 0.025) / 0.1)) : 0;
+      if (want > 0) this.ckS[gi] = f.cause[i];
+      const lvs = (this.lvS[gi] = this.fade.to(this.lvS[gi], want));
+      const dv = f.exc[i * 3 + 1], dw = want > 0 ? 0 : Math.max(0, Math.min(1, (dv + 0.015) / 0.04));
+      const ds = (this.dotS[gi] = this.fade.to(this.dotS[gi], dw));
+      if (lvs < 0.5) dots[Math.min(5, Math.floor(ds * (1 - lvs * 2) * 6))].rect(x, y, dot, dot);
+      if (lvs > 0.01) {
+        const lv = Math.min(7, Math.floor(lvs * 8)), k = this.ckS[gi], key = k * 8 + lv;
         const into = k === 0 ? cross : k === 1 ? box : slash;
         let path = into.get(key);
         if (!path) into.set(key, (path = new Path2D()));
@@ -418,30 +462,30 @@ export class FleetFloor extends AxCanvas {
           path.moveTo(x, y + hgt);
           path.lineTo(x + w, y);
         }
-        continue;
       }
+      if (want > 0) continue;
       let tr = 0;
       for (let t = 1; t <= TRAIL && s - t >= 0; t++) tr = Math.max(tr, f.ex[(s - t) * N + gi] > 0.03 ? 1 - t / (TRAIL + 1) : 0);
-      if (tr > 0.25) ghosts.rect(x + 0.5, y + 0.5, w - 1, hgt - 1);
-      const v = f.exc[i * 3 + 1], b = Math.max(0, Math.min(3, Math.floor((v + 0.015) / 0.01)));
-      dots[b].rect(x, y, dot, dot);
+      if (tr > 0.25 && lvs < 0.3) ghosts.rect(x + 0.5, y + 0.5, w - 1, hgt - 1);
     }
     dots.forEach((path, b) => {
-      g.fillStyle = alpha(th.text, [0.16, 0.28, 0.42, 0.6][b]);
+      g.fillStyle = alpha(th.text, 0.14 + b * 0.1);
       g.fill(path);
     });
     g.strokeStyle = alpha(th.text, 0.22);
     g.lineWidth = 0.75;
     g.stroke(ghosts);
+    // a mark's ink follows its strength bucket, and the weakest buckets thin out further so a fading mark dissolves
+    const thin = (b: number) => Math.min(1, (b + 0.5) / 1.5);
     for (const [key, path] of box) {
-      g.fillStyle = alpha(tones[key >> 2], 0.28 + 0.24 * (key & 3));
+      g.fillStyle = alpha(tones[key >> 3], (0.25 + 0.75 * ((key & 7) / 7)) * thin(key & 7));
       g.fill(path);
     }
     g.lineWidth = Math.max(1, w * 0.22);
     g.lineCap = "round";
     for (const m of [cross, slash])
       for (const [key, path] of m) {
-        g.strokeStyle = alpha(tones[key >> 2], 0.45 + 0.18 * (key & 3));
+        g.strokeStyle = alpha(tones[key >> 3], (0.4 + 0.6 * ((key & 7) / 7)) * thin(key & 7));
         g.stroke(path);
       }
     g.lineCap = "butt";
@@ -458,27 +502,35 @@ export class FleetFloor extends AxCanvas {
       g.strokeRect(G.cx(r) - 0.5, G.top - 1.5, G.cw + 1, G.wb - G.top + 3);
     }
 
-    // findings: each marked rack's name above its column, in two rows so neighbours clear each other
-    const tags: { r: number; ink: string; lit: boolean; note: string }[] = [];
+    // findings: each marked rack's name above its column, in two rows so neighbours clear each other. A tag fades
+    // in when a finding names the rack and fades out after the finding goes.
+    const want = new Map<number, { ink: string; note: string; lit: boolean }>();
     for (const fd of hub.findings) {
       const open = hub.inspect?.id === fd.id;
       if (fd.severity === "info" && !open) continue;
       for (const id of fd.evidence)
-        if (id.startsWith("rack:") && !tags.some((t) => t.r === Number(id.slice(5))))
-          tags.push({ r: Number(id.slice(5)), ink: sevTone(th, fd.severity), lit: open || hub.isLit(id), note: fd.notes?.[id] ?? "" });
+        if (id.startsWith("rack:") && !want.has(Number(id.slice(5))) && want.size < 8)
+          want.set(Number(id.slice(5)), { ink: sevTone(th, fd.severity), note: fd.notes?.[id] ?? "", lit: open || hub.isLit(id) });
     }
-    tags.sort((a, b) => a.r - b.r);
+    for (const [r, t] of want) if (!this.tagS.has(r)) this.tagS.set(r, { a: 0, ...t });
+    for (const [r, t] of this.tagS) {
+      const on = want.get(r);
+      if (on) Object.assign(t, on);
+      t.a = this.fade.to(t.a, on ? 1 : 0);
+      if (!on && t.a === 0) this.tagS.delete(r);
+    }
     const end = [-Infinity, -Infinity];
-    for (const t of tags.slice(0, 8)) {
-      const xm = G.cx(t.r) + G.cw / 2, text = `RK${t.r} ${t.note} +${(ex[t.r * S + s] * 100).toFixed(1)}`;
+    for (const [r, t] of [...this.tagS].sort((a, b) => a[0] - b[0])) {
+      const xm = G.cx(r) + G.cw / 2, text = `RK${r} ${t.note} +${(ex[r * S + s] * 100).toFixed(1)}`;
       const tw = text.length * 4.4 + 6, row = end[0] < xm - 2 ? 0 : end[1] < xm - 2 ? 1 : 0;
       end[row] = xm + tw;
-      const y = row ? 6 : 14, ink = t.lit ? t.ink : alpha(t.ink, 0.8);
-      this.hair(xm, y + 3, xm, G.top - 2, t.ink, t.lit ? 1 : 0.6);
+      const y = row ? 6 : 14, ink = alpha(t.ink, (t.lit ? 1 : 0.8) * t.a);
+      this.hair(xm, y + 3, xm, G.top - 2, t.ink, (t.lit ? 1 : 0.6) * t.a);
       g.fillStyle = ink;
       g.fillRect(xm - 1, y - 1, 2, 2);
       this.label(text, xm + 4, y, ink, 6.5);
     }
+    this.fade.end();
     this.label(`S${s * EVERY}`, this.w - this.pad.r, 6, alpha(th.text, 0.6), 7, "right");
     this.label("4,096 GPU · SYNTHETIC", this.w - this.pad.r, 14, alpha(th.text, 0.3), 6, "right");
 
@@ -514,6 +566,11 @@ const SPAN = 0.4;
  */
 export class FleetSpectra extends AxCanvas {
   private cache: { key: string; n: Float32Array; med: Float32Array; worst: Int32Array; dev: Float32Array } | null = null;
+  private fade = new Fade(this, 0.18);
+  /** The counts as drawn, easing toward the sample's, so the combs morph from step to step. */
+  private nS = new Float32Array(0);
+  /** Each phase's slowest-GPU tag, which slides to the new slowest GPU and fades out when none runs late. */
+  private tags = Array.from({ length: 5 }, () => ({ g: 0, dv: 0, ci: 0, a: 0 }));
 
   protected setup() {
     this.listen(hub, "change", () => this.invalidate());
@@ -577,7 +634,20 @@ export class FleetSpectra extends AxCanvas {
   protected draw(th: Theme) {
     if (!run.d) return;
     const g = this.g, G = this.geom(), s = this.sample(), f = getFleet();
-    const { n, worst, dev, cols } = this.counts(s);
+    const { n: raw, worst, dev, cols } = this.counts(s);
+    this.fade.begin();
+    if (this.nS.length !== raw.length) this.nS = raw.slice();
+    const n = this.nS;
+    for (let i = 0; i < n.length; i++) n[i] = this.fade.to(n[i], raw[i]);
+    this.tags.forEach((t, k) => {
+      const w = worst[k], dv = dev[w * 5 + k], on = dv > 0.03;
+      if (on) {
+        t.dv = t.a ? this.fade.to(t.dv, dv) : dv;
+        t.g = w;
+        t.ci = f.cause[s * N + w];
+      }
+      t.a = this.fade.to(t.a, on ? 1 : 0);
+    });
     this.label(`S${s * EVERY}`, 0, 5, alpha(th.text, 0.6), 7.5);
     this.label("4,096 GPU · SYNTHETIC", this.w - 4, 5, alpha(th.text, 0.3), 6.5, "right");
     // the scale: the median, and ticks at 5, 10 and 20% either side
@@ -607,7 +677,7 @@ export class FleetSpectra extends AxCanvas {
           g.fillStyle = lit ? alpha(th.accent, 0.5) : fade;
           for (let x = 0; x < cols; x++) {
             const c = n[row + x];
-            if (!c) continue;
+            if (c < 0.05) continue;
             const hh = Math.sqrt(c / top) * h;
             env[x] = Math.max(env[x], hh);
             g.globalAlpha = shimmer(k, x);
@@ -622,7 +692,7 @@ export class FleetSpectra extends AxCanvas {
       const outline = new Path2D();
       let on = false;
       for (let x = 0; x < cols; x++) {
-        if (!env[x]) {
+        if (env[x] < 0.3) {
           on = false;
           continue;
         }
@@ -633,14 +703,13 @@ export class FleetSpectra extends AxCanvas {
       g.lineWidth = 0.6;
       g.stroke(outline);
       // the slowest GPU in the phase: a drop from the baseline with its pod and rack
-      const w = worst[k], dv = dev[w * 5 + k];
-      if (dv > 0.03) {
-        const x = G.xd(dv), ci = f.cause[s * N + w];
-        const tone = dv > 0.08 ? (th[CAUSE_TONE[ci]] as string) : alpha(th.text, 0.7);
+      const t = this.tags[k];
+      if (t.a > 0) {
+        const x = G.xd(t.dv), tone = t.dv > 0.08 ? alpha(th[CAUSE_TONE[t.ci]] as string, t.a) : alpha(th.text, 0.7 * t.a);
         this.hair(x, b - h, x, b, tone, 0.8);
-        g.fillStyle = th.accent;
+        g.fillStyle = alpha(th.accent, t.a);
         g.fillRect(x - 1.5, b - h - 1.5, 3, 3);
-        this.label(`P${w >> 9} RK${rack(w)} +${(dv * 100).toFixed(1)}`, x - 4, b - h + 1, tone, 6.5, "right");
+        this.label(`P${t.g >> 9} RK${rack(t.g)} +${(t.dv * 100).toFixed(1)}`, x - 4, b - h + 1, tone, 6.5, "right");
       }
       // a rack lit elsewhere marks its 32 GPUs along the row
       for (let r = 0; r < RACKS; r++) {
@@ -649,6 +718,7 @@ export class FleetSpectra extends AxCanvas {
         for (let i = 0; i < 32; i++) g.fillRect(G.xd(dev[(r * 32 + i) * 5 + k]) - 0.5, b - 3, 1, 4);
       }
     }
+    this.fade.end();
     const h = this.hit();
     if (!h) return hideCard(this);
     const rc = this.cv.getBoundingClientRect();

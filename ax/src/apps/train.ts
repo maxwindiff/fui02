@@ -899,31 +899,6 @@ export function trainJobs(): Job[] {
   });
 
   jobs.push({
-    id: "clip", label: "clip rate",
-    run: function* () {
-      const g = d.ranks[0].gnorm;
-      const win = 100;
-      let last = -1;
-      for (let a = 0; a + win <= cur; a += win) {
-        const k = g.slice(a, a + win).filter((v) => v > 1).length / win;
-        if (k > 0.25) last = a + win;
-        yield a / cur;
-      }
-      const total = g.slice(0, cur + 1).filter((v) => v > 1).length;
-      if (cur < 300) return [];
-      return [{
-        id: "clip", job: "clip rate", severity: "info", title: "Clipping ends early", metric: `${fmt((total / (cur + 1)) * 100, 1)}%`, where: last > 0 ? `S0–${last}` : "",
-        facts: [
-          ["Clipped", `${total} of ${cur + 1} steps`],
-          ["Frequent until", last > 0 ? `S${last} (>25% of 100-step window)` : "never"],
-          ["Threshold", "grad norm 1.0"],
-        ],
-        evidence: [`gnorm:${Math.max(0, last - 50)}`, `step:${Math.max(0, last)}`],
-      }];
-    },
-  });
-
-  jobs.push({
     id: "fit", label: "loss forecast",
     run: function* () {
       if (cur < 400) return [];
@@ -944,20 +919,9 @@ export function trainJobs(): Job[] {
       }
       const resid = xs.map((s, i) => d.ranks[0].gloss[s] - (best.a + best.b * Math.pow(s, -best.c)));
       const sd = Math.sqrt(resid.reduce((u, v) => u + v * v, 0) / resid.length);
+      // the loss plot draws the forecast from the fit, so the fit raises no finding of its own
       run.fit = { a: best.a, b: best.b, c: best.c, sd, from };
-      const end = d.meta.steps - 1;
-      const proj = best.a + best.b * Math.pow(end, -best.c);
-      const dbl = best.a + best.b * Math.pow(end * 2, -best.c);
-      return [{
-        id: "fit", job: "loss forecast", severity: "info", title: "Projected final loss", metric: proj.toFixed(3), where: `S${end}`,
-        facts: [
-          ["Projection", `${proj.toFixed(3)} ± ${(sd * 2).toFixed(3)}`],
-          ["At 2× steps", dbl.toFixed(3)],
-          ["Fit", `a + b·s^-c, c = ${best.c.toFixed(2)}, floor ${best.a.toFixed(3)}`],
-          ["Window", `S${from}–${cur}`],
-        ],
-        evidence: ["forecast", `step:${cur}`],
-      }];
+      return [];
     },
   });
 
@@ -971,8 +935,9 @@ export function trainJobs(): Job[] {
       const k0 = Math.min(2, evs.length - 1);
       const last = gaps[gaps.length - 1], first = gaps[k0];
       const sg = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(3)}`;
+      if (last <= first + 0.03 && last <= 0.12) return [];
       return [{
-        id: "gap", job: "generalization gap", severity: last > 0.12 ? "warn" : "info", title: last > first + 0.03 ? "Validation gap widening" : "Validation tracks train", metric: sg(last), where: `S${evs[evs.length - 1].step}`,
+        id: "gap", job: "generalization gap", severity: last > 0.12 ? "warn" : "info", title: "Validation gap widening", metric: sg(last), where: `S${evs[evs.length - 1].step}`,
         facts: [
           ["Val − train", `${sg(first)} at S${evs[k0].step}, ${sg(last)} at S${evs[evs.length - 1].step}`],
           ["Epochs", (cur * d.meta.batch * d.meta.ctx * d.meta.world / d.meta.corpus_bytes).toFixed(1)],
@@ -1000,41 +965,23 @@ export function trainJobs(): Job[] {
       const hi = ratios.map((v, i) => [v, i] as const).filter(([v]) => v > med * 2.2).sort((x, y) => y[0] - x[0]);
       const lo = ratios.map((v, i) => [v, i] as const).filter(([v]) => v < med / 2.2).sort((x, y) => x[0] - y[0]);
       const names = (xs: (readonly [number, number])[]) => xs.map(([, i]) => m.groups[i].toUpperCase()).join(", ");
-      if (hi.length) out.push({
-        id: "layers:hi", job: "update ratio", severity: "info", title: hi.length === 1 ? "1 group updates fast" : `${hi.length} groups update fast`, metric: `${(hi[0][0] / med).toFixed(1)}×`, where: m.groups[hi[0][1]].toUpperCase(),
-        facts: [["Groups", names(hi)], ["Median |Δw|/|w|", med.toExponential(1)], ["Window", `last ${(idx - a) * 10} steps`]],
-        evidence: hi.map(([, i]) => `layer:${m.groups[i]}`), notes: Object.fromEntries(hi.map(([, i]) => [`layer:${m.groups[i]}`, "FAST"])),
-      });
-      if (lo.length) out.push({
-        id: "layers:lo", job: "update ratio", severity: "info", title: lo.length === 1 ? `${m.groups[lo[0][1]].toUpperCase()} nearly frozen` : `${lo.length} groups nearly frozen`, metric: `${(med / lo[0][0]).toFixed(1)}×`, where: m.groups[lo[0][1]].toUpperCase(),
-        facts: [["Groups", names(lo)], ["Median |Δw|/|w|", med.toExponential(1)], ["Window", `last ${(idx - a) * 10} steps`]],
-        evidence: lo.map(([, i]) => `layer:${m.groups[i]}`), notes: Object.fromEntries(lo.map(([, i]) => [`layer:${m.groups[i]}`, "SLOW"])),
+      // the fast and the frozen groups make a single finding, led by whichever sits further from the median
+      const off = [...hi.map(([v, i]) => [v / med, i, "FAST"] as const), ...lo.map(([v, i]) => [med / v, i, "SLOW"] as const)].sort((x, y) => y[0] - x[0]);
+      if (!off.length) return out;
+      const lead = m.groups[off[0][1]].toUpperCase();
+      out.push({
+        id: "layers", job: "update ratio", severity: "info",
+        title: off.length === 1 ? `${lead} ${off[0][2] === "FAST" ? "updates fast" : "nearly frozen"}` : `${off.length} groups off the median update`,
+        metric: `${off[0][0].toFixed(1)}×`, where: lead,
+        facts: [
+          ["Fast", hi.length ? names(hi) : "–"],
+          ["Frozen", lo.length ? names(lo) : "–"],
+          ["Median |Δw|/|w|", med.toExponential(1)],
+          ["Window", `last ${(idx - a) * 10} steps`],
+        ],
+        evidence: off.map(([, i]) => `layer:${m.groups[i]}`), notes: Object.fromEntries(off.map(([, i, n]) => [`layer:${m.groups[i]}`, n])),
       });
       return out;
-    },
-  });
-
-  jobs.push({
-    id: "heads", label: "attention sharpness",
-    run: function* () {
-      const m = d.model;
-      const idx = Math.max(0, m.steps.findIndex((s) => s > cur) - 1);
-      const e0 = m.ent[1], e1 = m.ent[idx];
-      const heads: { l: number; h: number; v: number; dv: number }[] = [];
-      e1.forEach((row, l) => row.forEach((v, h) => heads.push({ l, h, v, dv: e0[l][h] - v })));
-      yield 0.5;
-      heads.sort((a, b) => a.v - b.v);
-      const sharp = heads.slice(0, 4);
-      if (cur < 200) return [];
-      return [{
-        id: "heads", job: "attention sharpness", severity: "info", title: "Sharpest attention heads", metric: `${sharp[0].v.toFixed(2)} nats`, where: `L${sharp[0].l}H${sharp[0].h}`,
-        facts: [
-          ["Heads", sharp.map((x) => `L${x.l}H${x.h} ${x.v.toFixed(2)}`).join(", ")],
-          ["Drop since S10", `${sharp[0].dv.toFixed(2)} nats`],
-          ["Uniform", `${Math.log(d.meta.ctx).toFixed(2)} nats over ${d.meta.ctx} positions`],
-        ],
-        evidence: sharp.map((x) => `head:${x.l}:${x.h}`), notes: Object.fromEntries(sharp.map((x) => [`head:${x.l}:${x.h}`, "SHARP"])),
-      }];
     },
   });
 
@@ -1046,8 +993,9 @@ export function trainJobs(): Job[] {
       if (!ck.length) return [];
       const med = stepMedian(cur + 1);
       const mean = ck.reduce((u, e) => u + e.dur, 0) / ck.length;
+      if (mean <= med * 5) return [];
       return [{
-        id: "ckpt", job: "checkpoint cost", severity: mean > med * 5 ? "warn" : "info", title: "Checkpoints block all ranks", metric: `${fmt(mean * 1000, 0)} ms`, where: `${ck.length}× · R0`,
+        id: "ckpt", job: "checkpoint cost", severity: "warn", title: "Checkpoints block all ranks", metric: `${fmt(mean * 1000, 0)} ms`, where: `${ck.length}× · R0`,
         facts: [
           ["Checkpoints", ck.map((e) => `S${e.step}`).join(" ")],
           ["Size", `${fmt((ck[0].bytes ?? 0) / 1e6, 1)} MB`],
@@ -1093,8 +1041,6 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     </ax-split>
     </div>`;
   const side = stage.querySelector<HTMLElement>("#tr-side")!;
-  const samplesEl = el("div", "samples");
-  samplesEl.id = "tr-samples";
   const alerts = el("div", "tr-alerts");
   const logEl = el("div", "tr-log");
   const LOG = 48;
@@ -1106,10 +1052,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   });
   logEl.append(...logRows);
   alerts.append(document.createElement("ax-issues"), logEl);
-  panelTabs(side, [
-    { key: "alerts", label: "Alerts", node: alerts, count: true },
-    { key: "samples", label: "Eval samples", node: samplesEl },
-  ]);
+  panelTabs(side, [{ key: "alerts", label: "Alerts", node: alerts, count: true }]);
 
   const d = run.d!;
   ctx.innerHTML = "";
@@ -1167,8 +1110,6 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   };
   const tokRate = (s: number) => (s ? (d.meta.batch * d.meta.ctx * d.meta.world) / Math.max(1e-3, d.ranks[0].t1[s] - d.ranks[0].t1[s - 1]) : 0);
 
-  const samples = stage.querySelector("#tr-samples")!;
-  let shownEvals = 0;
   const foldLoss = stage.querySelector("#tr-fold-loss")!;
   let lastScan = -1;
 
@@ -1222,24 +1163,6 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     kG.data = series(c, (s) => d.ranks[0].gnorm[s]);
     kEta.data = series(c, (s) => (d.meta.steps - 1 - s) * run.step[s]);
     setText(foldLoss, `S${c} · ${run.ewma[c].toFixed(3)}`);
-    if (ev.length !== shownEvals) {
-      shownEvals = ev.length;
-      samples.replaceChildren(
-        ...ev.slice().reverse().map((e) => {
-          const row = el("div", "sample");
-          row.dataset.id = `eval:${e.step}`;
-          const k = el("div", "sample__k");
-          k.append(el("b", "", `S${e.step}`), document.createTextNode(`VAL ${e.val!.toFixed(3)}`));
-          const t = el("div", "sample__t");
-          const seed = e.sample!.slice(0, 48).replace(/\s+/g, " ").trim(), gen = e.sample!.slice(48);
-          t.append(el("mark", "", seed.slice(-28) + " "), document.createTextNode(gen.replace(/\n/g, "↵\n").replace(/ {4}/g, "  ")));
-          row.append(k, t);
-          row.addEventListener("pointerenter", () => hub.setHover(`eval:${e.step}`));
-          row.addEventListener("pointerleave", () => hub.setHover(null));
-          return row;
-        }),
-      );
-    }
     // the run's log: every tenth step, with evals and checkpoints on their own lines
     const lines: string[] = [];
     for (let s = Math.max(0, c - c % 10 - 10 * LOG); s <= c && lines.length < LOG * 2; s += 10) {
@@ -1260,18 +1183,6 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     }
     for (const n of stage.querySelectorAll("tr-loss, tr-racks, tr-phases, tr-tower, tr-heads")) (n as AxCanvas).invalidate();
   };
-
-  hub.anchor((id) => {
-    if (!id.startsWith("eval:")) return null;
-    const row = samples.querySelector<HTMLElement>(`[data-id="${id}"]`);
-    if (!row) return null;
-    const r = row.getBoundingClientRect();
-    const p: Spot = { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height, kind: "row" };
-    return within(samples, { x: r.left, y: r.top + 8 }) ? p : null;
-  });
-  hub.addEventListener("change", () => {
-    for (const row of samples.querySelectorAll<HTMLElement>(".sample")) row.classList.toggle("is-lit", hub.isLit(row.dataset.id!));
-  }, { signal: hub.signal });
 
   // the cursor advances every frame so the loss plot grows smoothly. The rank strip draws whole steps, so it redraws
   // only when the cursor passes one. Readouts and the slower plots follow on the data clock.
