@@ -1,23 +1,23 @@
 ---
 name: fui-reference-analyst
-description: Extract FUI design, layout, typography, material, and motion briefs from reference images, GIFs, video clips, or folders into reusable Markdown files in library/. Use when studying visual references in references/, analyzing movie/UI clips, or remixing multiple inspirations into a novel design brief.
+description: Extract FUI design, layout, typography, material, and motion briefs from reference images, GIFs, video clips, or folders into reusable Markdown files in docs/. Use when studying visual references in references/, analyzing movie/UI clips, or remixing multiple inspirations into a novel design brief.
 ---
 
 # FUI Reference Analyst
 
-Keep all visual understanding in the model—use `tools/fui_sheet.py` only to turn videos/GIFs and large image folders into compact contact sheets. Cache every extracted brief as Markdown in `library/` so downstream sessions read lightweight text instead of re-inspecting images.
+Keep all visual understanding in the model—use `tools/fui_sheet.py` only to turn videos/GIFs and large image folders into compact contact sheets. Cache every extracted brief as Markdown in `docs/` so downstream sessions read lightweight text instead of re-inspecting images.
 
 ## Execution Strategy (Cost & Context Efficiency)
 
-1. **Check `library/` first.** If a brief already exists (e.g., `library/themes/vector-crt.md`), read it instead of re-analyzing images.
+1. **Check `docs/` first.** If a brief already exists (e.g., `docs/themes/vector-crt.md`), read it instead of re-analyzing images.
 2. **Delegate visual inspection to a subagent.**
-   - **Under Claude Code:** Spawn a `sonnet` subagent (`model: "sonnet"`) to inspect the contact sheets, selectively zoom into 2–3 hero images, and write the final Markdown brief to `library/...`. This keeps heavy image tokens out of your main session context while maintaining strong visual fidelity. (Use `haiku` only for quick rough passes.)
+   - **Under Claude Code:** Spawn a `sonnet` subagent (`model: "sonnet"`) to inspect the contact sheets, selectively zoom into 2–3 hero images, and write the final Markdown brief to `docs/...`. This keeps heavy image tokens out of your main session context while maintaining strong visual fidelity. (Use `haiku` only for quick rough passes.)
    - **External / via `pi`:** Offload with a 1-line `pi` command using `openrouter/~google/gemini-hydrogen-latest` (swap to `gemini-neon-latest` only if a dark/complex clip needs a second opinion):
    ```bash
    pi -p --no-session --no-tools --no-extensions --no-skills --no-prompt-templates --no-context-files \
      --model openrouter/~google/gemini-hydrogen-latest --thinking low \
      @.fui-sheets/overview.png @path/to/hero.jpg \
-     "<paste rubric below>" > library/themes/my-theme.md
+     "<paste rubric below>" > docs/themes/my-theme.md
    ```
 
 ## Step 1 — Prepare Contact Sheets (Only for Folders or Clips)
@@ -37,11 +37,11 @@ python3 tools/fui_sheet.py motion references/themes/dark/IMG_4942.MOV -o .fui-sh
 **Smart two-pass inspection (for folders):**
 1. Inspect `.fui-sheets/<name>/overview.png` and any `motion_*.png` first.
 2. Pick the **2–3 most informative or distinctive tiles** by `[index]` and read their full-resolution source paths from the manifest to inspect micro-typography, stroke weights, and textures.
-3. Clean up `.fui-sheets/` once the Markdown brief is saved to `library/`.
+3. Clean up `.fui-sheets/` once the Markdown brief is saved to `docs/`.
 
 ## Step 2 — Write the Markdown Brief
 
-Save to `library/themes/<name>.md`, `library/elements/<name>.md`, `library/layouts/<name>.md`, or `library/motion/<name>.md`.
+Save to `docs/themes/<name>.md`, `docs/elements/<name>.md`, `docs/layouts/<name>.md`, or `docs/motion/<name>.md`.
 
 ### Full Reference / Theme Rubric
 
@@ -83,4 +83,4 @@ Read frames left-to-right, top-to-bottom using burned-in timestamps:
 5. **CSS / SVG / JS Implementation Hints** (easing curves, `stroke-dashoffset`, `clip-path` wipes, text scramble, Canvas/WebGL layers).
 
 ### Remixing Multiple Briefs into a Novel Design
-Never copy one reference wholesale. When starting a new UI, read 2–4 Markdown briefs from `library/` and synthesize a new brief in `library/briefs/<project>.md` by intentionally combining **orthogonal axes** (for example: spatial topology from `dark`, light matte surface palette from `light`, focal instrument from `terrain`, and ambient pulse rhythm from `vector-crt`).
+Never copy one reference wholesale. When starting a new UI, read 2–4 Markdown briefs from `docs/` and synthesize a new brief in `docs/briefs/<project>.md` by intentionally combining **orthogonal axes** (for example: spatial topology from `dark`, light matte surface palette from `light`, focal instrument from `terrain`, and ambient pulse rhythm from `vector-crt`).

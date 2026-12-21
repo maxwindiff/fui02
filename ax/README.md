@@ -12,7 +12,7 @@ Leaving reverses the chain within 150 ms. While a card or chip shows, moving to 
 
 AX is a dark FUI toolkit for data analysis applications. Its text runs at 8 to 11px, and its screens are dense with tables, plots and numbers. It is built from plain custom elements and has no framework dependency.
 
-The design brief is `library/briefs/ax-analyst.md`, and the reference analysis behind it is `library/themes/dark.md`. Motion references and their mapping to AX are in `library/motion/references.md`.
+The design brief is `docs/briefs/ax-analyst.md`, and the reference analysis behind it is `docs/themes/dark.md`. Motion references and their mapping to AX are in `docs/motion/references.md`.
 
 ## Run
 

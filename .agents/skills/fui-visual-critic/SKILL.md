@@ -48,7 +48,7 @@ Elements opened through a gesture often animate only after a real pointer press,
 ## Step 2 — Run Visual Critique
 
 Choose whichever fits your current harness:
-- **Under Claude Code (recommended):** Spawn a fresh `sonnet` subagent (`model: "sonnet"`) so it critiques with unbiased eyes and isolates image tokens from the main build context. Have it read `.fui-capture/report.md`, `.fui-capture/settled.png`, `.fui-capture/boot-sheet.png`, `.fui-capture/idle-sheet.png` (plus optional `interaction-sheet.png` and target `library/briefs/...md`) and return the rubric below.
+- **Under Claude Code (recommended):** Spawn a fresh `sonnet` subagent (`model: "sonnet"`) so it critiques with unbiased eyes and isolates image tokens from the main build context. Have it read `.fui-capture/report.md`, `.fui-capture/settled.png`, `.fui-capture/boot-sheet.png`, `.fui-capture/idle-sheet.png` (plus optional `interaction-sheet.png` and target `docs/briefs/...md`) and return the rubric below.
 - **External / via `pi` (`hydrogen`):** Offload to `openrouter/~google/gemini-hydrogen-latest` with a 1-line bash call:
 ```bash
 pi -p --no-session --no-tools --no-extensions --no-skills --no-prompt-templates --no-context-files \

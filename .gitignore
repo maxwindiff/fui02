@@ -6,3 +6,8 @@ dist/
 .DS_Store
 references/
 ax/lib/
+docs/**/*.jpg
+docs/**/*.jpeg
+docs/**/*.png
+docs/**/*.gif
+docs/**/*.webp

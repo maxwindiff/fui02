@@ -14,7 +14,7 @@ include `references/layouts/95D44904-…jpeg` (channel-response board), `IMG_317
 (OFA Systems), `references/themes/dark/cockpit.jpg`, `enders_holo-tablet_mockup_01_…`,
 `IMG_4453.JPG`, `references/themes/translucent/mkVII_POV_HUD_GFXonly_…`, a Stack Overflow
 white-ink telemetry render in `references/themes/light/` and the vector-CRT green/orange
-board. Briefs read: `library/briefs/ax-analyst.md`, `library/themes/dark.md`.
+board. Briefs read: `docs/briefs/ax-analyst.md`, `docs/themes/dark.md`.
 
 Earlier critiques in `docs/critiques` / `docs/critique` were **not** read before forming
 this view. No source files were changed.

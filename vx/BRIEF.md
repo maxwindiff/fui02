@@ -1,6 +1,6 @@
 # Brief: VX // vector-crt toolkit
 
-Sources: `library/themes/vector-crt.md`, with a second look at `references/themes/vector-crt/` tiles 1, 3, 7, 14, 19 and the MAGI defense-screen GIF.
+Sources: `docs/themes/vector-crt.md`, with a second look at `references/themes/vector-crt/` tiles 1, 3, 7, 14, 19 and the MAGI defense-screen GIF.
 
 ## What the existing theme brief undersells
 

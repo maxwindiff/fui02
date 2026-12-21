@@ -6,7 +6,7 @@
 - **Method:** `tools/fui_capture.mjs` headless Chrome, 1440×900
   - `http://localhost:5299/#overview`, `#spatial`, `#model`, `#plot`, `app.html`
   - Artifacts: `.fui-capture/ax-{overview,spatial,model,plot,app}/{settled,boot-sheet,idle-sheet}.png` + `report.md` (0 console errors, no overflow, 167 SVG / 24 canvas on gallery pages)
-- **References compared:** `references/layouts/95D44904-5993-4179-BF56-692E373141C3.jpeg` (Channel Response board), `references/themes/dark/evgeny-rodygin-scene01.jpg` (Rodygin reactor HUD), `references/themes/dark/cockpit.jpg`, `references/themes/dark/oleg-bercea-1.jpg` (Bercea holo-table), and the analysis in `library/themes/dark.md` / brief `library/briefs/ax-analyst.md`.
+- **References compared:** `references/layouts/95D44904-5993-4179-BF56-692E373141C3.jpeg` (Channel Response board), `references/themes/dark/evgeny-rodygin-scene01.jpg` (Rodygin reactor HUD), `references/themes/dark/cockpit.jpg`, `references/themes/dark/oleg-bercea-1.jpg` (Bercea holo-table), and the analysis in `docs/themes/dark.md` / brief `docs/briefs/ax-analyst.md`.
 
 ## Author's intentional choices (not counted as failures)
 

@@ -27,7 +27,7 @@ Give each worktree its own port, such as 5301 to 5307, and pass `BASE=http://loc
 
 ## Fixed decisions
 
-These come from the author and from `library/briefs/ax-analyst.md`:
+These come from the author and from `docs/briefs/ax-analyst.md`:
 
 - White is the primary ink. New colour goes only where colour already means something: series inks, edge kinds, severity.
 - There is no hero or focal panel. Panels keep equal weight.

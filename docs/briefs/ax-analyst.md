@@ -1,6 +1,6 @@
 # Brief: AX // analyst toolkit
 
-Sources: `library/themes/dark.md` (tile [3] most of all), plus `references/layouts/95D44904-...jpeg` (the channel-response board), which is the closest reference to an analysis screen.
+Sources: `docs/themes/dark.md` (tile [3] most of all), plus `references/layouts/95D44904-...jpeg` (the channel-response board), which is the closest reference to an analysis screen.
 
 AX is a dark FUI toolkit for data analysis applications. Its text runs small (8 to 11px) and its pages are dense with tables, plots and numbers. A second goal is to test whether the `fui-*` skills generalize beyond the vector-CRT theme they first produced.
 
@@ -100,3 +100,13 @@ AX grew from a gallery into a toolkit with five workbench apps (Train, Perf, Int
 
 - The `rail` and `bare` panel forms exist, but the apps use the `band` form almost everywhere.
 - Critiques of these screens, scored against both this brief and the Hollywood references, are in `docs/critiques/`. `synthesis-2ec5fd6.md` lists the author's constraints, and `ember-1.1-ba70b8b.md` is the latest critique.
+
+### Dec 10–12 (418a5fb, 2026-12-12): arrival, additive overlap, terrain, fold, collage
+
+- **A bounded boot returned.** Dec 9 removed boot sequences; Dec 10 (plan 07) re-added Arrival: ~700ms assembly (frame trace from the code corner, header wipe, title decode at 60ms with glyphs that never form another word, canvas reveal at 80ms), closable by any gesture, replaced by crossfade/cut settings, and skipped under live-off/reduced motion. The no-boot rule survives as: nothing longer, nothing looping.
+- **Overlap became information.** `AxCanvas.blend()` composites marks additively (`lighter` on dark, `multiply` on light/print): summed attention, converging CFG edges, folded Sim passes, leader crossings brighten or darken by density. Concentric ring gauges (`ax-rings`), a radial head wheel and polar discs joined the toolkit; dials move only when their data moves and stop dead when paused.
+- **Train's panels became a terrain.** The run terrain (floor + walls as chart planes, Front/Iso/Top presets, heatmap morph tied to camera altitude at 70°/80°) replaced the loss/rank/update panels; Sim's site replay filled its panel with the joints plots floating over it as a HUD, callouts standing beside their parts. Interp's 3D model volume (tokens × layers × heads) was tried and reverted the same day (Dec 11) — logged as a rejected direction in the skills.
+- **Interp became a collage (`Collage`, Dec 12).** Parts overlap and bite: `data-bite` notches panels below (clip-path 6px wider), contents step back so notches fall on empty frame, discs scale by the smaller axis. The single MIX layout: switchable hero (arcs/bloom/rings/lens), rigid prompt + findings, frameless tagged floats, a disc on a hero seam, and a per-finding scene reached by `morph()` — with the leader overlay hidden during the flight and its ripple replayed after. Leaders dropped their blend mode (full-screen compositing cost) and share one masked group.
+- **Sim details that generalize:** folded passes beside tracking (every pass on one cycle, additive); the fold view's erasing edge trails the replay cursor (tuned 1.2×→1.5×→2× on Dec 11); the joints HUD's backdrop blur dropped, then restored with a per-frame nudge so Chrome resamples it; wider ragged lidar scan; joint-angle labels only in the scene.
+- **Status line** reports the focused view's `stateName()`/`state()` every frame (Dec 11).
+- These deviations are now folded back into the `fui-*` skills (Dec 12): material (token palette, haze-only background, permitted flat fills, print compositing), motion (two clocks, finite triggered motion, ripple timing, still-document idle), spatial (orbit/collage/mix grammars, step-back rule, diegetic planes, HUD-over-scene), typography (AX tiers, tabular-digit constraint, decode safety), critic (settings-aware gates, overlap audit), reference-analyst (per-day snapshots, rejected directions).

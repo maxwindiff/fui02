@@ -1,6 +1,6 @@
 # FUI Reference Analysis: dark
 
-Tiles refer to the overview sheet: [1] control wall, [2] Tron-like glow render, [3] world-map tracking board, [4] curved war-room wall, [5] cockpit holo-panels, [6] holo-tablet, [7] Rodygin reactor HUD, [8] Bercea holo-table. Motion clips: IMG_4457 (red suit-diagnostics ring), the amber particle clip, IMG_4942 (see library/motion/IMG_4942.md).
+Tiles refer to the overview sheet: [1] control wall, [2] Tron-like glow render, [3] world-map tracking board, [4] curved war-room wall, [5] cockpit holo-panels, [6] holo-tablet, [7] Rodygin reactor HUD, [8] Bercea holo-table. Motion clips: IMG_4457 (red suit-diagnostics ring), the amber particle clip, IMG_4942 (see docs/motion/IMG_4942.md).
 
 ## 1. Essence & Visual Archetype
 - Cinematic night-ops instrumentation: near-black void with cool cyan-blue linework, and one warm accent (amber [2][8], orange city lights [3], red alerts [3][5][7]) per scene.

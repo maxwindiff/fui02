@@ -1,7 +1,7 @@
 # INTERP — motion & richness brainstorm
 
 Tab `#interp`, code `ax/src/apps/interp.ts` (688 lines, 5 canvas classes + DOM prompt strip).
-Looked at the live screen (headless Chrome, 1440×900), `library/briefs/ax-analyst.md`,
+Looked at the live screen (headless Chrome, 1440×900), `docs/briefs/ax-analyst.md`,
 `ax/src/ax/{core,motion,hub,links,layout,frame,split,card}.ts`, `ax.css`/`linked.css`/`apps.css`,
 and sampled frames from every clip in `references/motion/` plus the two Enders stills.
 
