@@ -24,6 +24,7 @@ export * from "./controls";
 export * from "./log";
 export * from "./dense";
 export * from "./space";
+export * from "./light";
 export { setNum, tail, decode, countTo, settle, syncAlert, watchAlerts } from "./motion";
 export { morph, unfold, assemble, endAssembly, swap, Zoom, Orbit, type Slot } from "./layout";
 export { installTips };

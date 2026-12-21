@@ -1,7 +1,8 @@
-import { AxCanvas, alpha, el, fmt, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt, reducedMotion } from "../ax";
+import { AxCanvas, Light, canGlow, theme, alpha, el, fmt, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt, reducedMotion } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
 import { FleetFloor, FleetSpectra, fleetJob } from "./fleet";
+import { FleetHall } from "./hall";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -1056,16 +1057,17 @@ export function trainJobs(): Job[] {
 
 export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-    <div class="tr-page">
+    <tr-hall class="tr-back"></tr-hall>
+    <div class="tr-page tr-over">
     <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
     <ax-split id="tr-cols" dir="row" sizes="70,30">
-      <ax-split id="tr-left" dir="col" sizes="60,40">
+      <ax-split id="tr-left2" dir="col" sizes="50,50">
         <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
           <span slot="meta" id="tr-transport"></span>
           <span slot="fold" class="t5" id="tr-fold-loss"></span>
           <tr-loss></tr-loss>
         </ax-panel>
-        <ax-panel code="T2" title="Racks" sub="Floor" foldable>
+        <ax-panel code="T2" id="tr-t2" title="Racks" sub="Hall" foldable>
           <tr-racks class="fill"></tr-racks>
         </ax-panel>
       </ax-split>
@@ -1083,6 +1085,20 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       </ax-split>
     </ax-split>
     </div>`;
+  // the hall lies under the whole page and centers on the part T2 leaves clear. A light palette, which cannot carry
+  // it, keeps the flat floor in T2.
+  const hall = stage.querySelector("tr-hall") as FleetHall, t2 = stage.querySelector<HTMLElement>("#tr-t2")!, floor = stage.querySelector<HTMLElement>("tr-racks")!;
+  const place = () => {
+    const a = hall.getBoundingClientRect(), b = t2.querySelector(".ax-panel__body")!.getBoundingClientRect(), on = canGlow(theme(stage)) && !!Light.get();
+    floor.hidden = on;
+    hall.hidden = !on;
+    t2.classList.toggle("is-window", on);
+    if (on && a.width) hall.setClear(b.left - a.left, b.top - a.top, a.right - b.right, a.bottom - b.bottom);
+  };
+  const seat = new ResizeObserver(place);
+  for (const n of [hall, t2]) seat.observe(n);
+  store.addEventListener("change", place, { signal: hub.signal });
+  place();
   const side = stage.querySelector<HTMLElement>("#tr-side")!;
   const alerts = el("div", "tr-alerts");
   const logEl = el("div", "tr-log");
@@ -1224,14 +1240,14 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       lastScan = bucket;
       analyzer.submit(trainJobs());
     }
-    for (const n of stage.querySelectorAll("tr-loss, tr-racks, tr-phases, tr-tower, tr-heads")) (n as AxCanvas).invalidate();
+    for (const n of stage.querySelectorAll("tr-hall, tr-loss, tr-racks, tr-phases, tr-tower, tr-heads")) (n as AxCanvas).invalidate();
   };
 
   // the cursor advances every frame so the loss plot grows smoothly. The rank strip draws whole steps, so it redraws
   // only when the cursor passes one. Readouts and the slower plots follow on the data clock.
   let acc = 0, moved = false;
   const loss = stage.querySelectorAll<AxCanvas>("tr-loss");
-  const ranks = stage.querySelectorAll<AxCanvas>("tr-racks");
+  const ranks = stage.querySelectorAll<AxCanvas>("tr-racks, tr-hall");
   const stopFrame = ticker.add((dt) => {
     if (!run.playing || !store.s.live || run.cursor >= d.meta.steps - 1) return;
     acc += dt * run.rate;
@@ -1373,7 +1389,7 @@ export async function loadTrain() {
 
 export function defineTrain() {
   const defs: [string, CustomElementConstructor][] = [
-    ["tr-loss", TrainLoss], ["tr-racks", FleetFloor], ["tr-phases", FleetSpectra], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
+    ["tr-loss", TrainLoss], ["tr-racks", FleetFloor], ["tr-hall", FleetHall], ["tr-phases", FleetSpectra], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
   ];
   for (const [n, c] of defs) if (!customElements.get(n)) customElements.define(n, c);
 }

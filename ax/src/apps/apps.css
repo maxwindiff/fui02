@@ -222,6 +222,20 @@ re-list, re-cfg { outline: none; }
 
 /* the site replay fills its panel, and the joint plots float over its right side as a HUD */
 .sm-stage { position: relative; display: flex; min-height: 0; }
+/* the site fills the stage, and the panels float over it as smoked glass */
+.sm-back, .tr-back { position: absolute; inset: 0; z-index: 0; }
+.sm-over { position: absolute; inset: 6px; height: auto; z-index: 1; pointer-events: none; }
+.sm-over ax-panel:not(#sm-site), .sm-over .ax-panel__head, .sm-over .split__gutter { pointer-events: auto; }
+.sm-over ax-panel:not(#sm-site) { background: color-mix(in srgb, var(--ax-void) 74%, transparent); }
+.sm-over #sm-site, .sm-over #sm-site > .ax-panel__body { background: none !important; box-shadow: none !important; }
+.sm-over #sm-site > .ax-panel__head { background: linear-gradient(90deg, color-mix(in srgb, var(--ax-void) 70%, transparent), transparent 40% 60%, color-mix(in srgb, var(--ax-void) 70%, transparent)); }
+.tr-over { z-index: 1; pointer-events: none; }
+.tr-over ax-panel:not(.is-window), .tr-over .ax-panel__head, .tr-over .split__gutter, .tr-over .tr-kpi-panel { pointer-events: auto; }
+.tr-over ax-panel:not(.is-window) { background: color-mix(in srgb, var(--ax-void) 78%, transparent); }
+.tr-over .is-window, .tr-over .is-window > .ax-panel__body { background: none !important; box-shadow: none !important; }
+.tr-back[hidden] { display: none; }
+.is-zoomed > .tr-back:has(+ .tr-over .is-window[zoomed]) { visibility: visible; }
+.is-zoomed > .sm-back:has(+ .sm-over #sm-site[zoomed]) { visibility: visible; }
 .sm-hud { position: absolute; top: 12px; right: 24px; height: 80%; width: min(32%, 480px); display: flex; flex-direction: column; pointer-events: none; }
 .sm-hud::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--ax-void) 20%, transparent), color-mix(in srgb, var(--ax-void) 58%, transparent) 22%); backdrop-filter: blur(1.5px); opacity: var(--nudge, 1); }
 .sm-hud::after { content: ""; position: absolute; inset: 0; pointer-events: none;
