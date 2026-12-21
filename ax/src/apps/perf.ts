@@ -21,7 +21,42 @@ export const perf = {
   sel: null as null | { r: number; t: number; i: number },
   ops: [] as OpRow[],
   colls: [] as Coll[],
+  /** Per rank: each step's time from data loading to the optimizer's end, its wait in collectives, and how often it gated. */
+  ranks: [] as { step: number[]; wait: number[]; gates: number }[],
 };
+
+/** Each rank's top-level phases on its main thread, in time order, as start, end and class. */
+let phases: [number, number, string][][] = [];
+
+/** The class of the top-level phase rank `r` runs at time `ts`; the gloo threads only ever run collectives. */
+function phaseAt(r: number, ts: number) {
+  const ps = phases[r];
+  let lo = 0, hi = ps.length - 1, best = "other";
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    if (ps[m][0] <= ts) (best = ts <= ps[m][1] ? ps[m][2] : "other"), (lo = m + 1);
+    else hi = m - 1;
+  }
+  return best;
+}
+
+const PHASE_TONE: Record<string, keyof Theme> = { data: "s4", fwd: "s3", bwd: "s1", ar: "s2", opt: "ok", barrier: "alert", other: "s2" };
+/** How strongly each op class fills its slice, so matmuls read first and memory shuffles last. */
+const CLS_INK: Record<string, number> = { gemm: 0.72, attn: 0.6, norm: 0.48, elem: 0.4, mem: 0.2, other: 0.3 };
+
+/**
+ * A slice's ink and fill strength in the trace. A top-level phase takes its phase's tone. An op inside a phase takes
+ * the same tone at a strength set by its class, with a small step per op name, so neighbours stay apart and a whole
+ * forward pass reads as one hue.
+ */
+function traceInk(th: Theme, r: number, t: number, s: Slice, name: string, cls: string): [string, number] {
+  if (FIXED[cls]) return [th[FIXED[cls]] as string, 0.62];
+  if (s[2] === 0 && t === 0 && PHASE_TONE[cls]) return [th[PHASE_TONE[cls]] as string, 0.5];
+  const ph = t > 0 ? "ar" : phaseAt(r, s[0]);
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
+  return [th[PHASE_TONE[ph] ?? "s2"] as string, (CLS_INK[cls] ?? 0.5) - ((h >>> 0) % 3) * 0.06];
+}
 
 /** The release time of the collective that rank `r` waits in at time `ts`, or null when none holds it there. */
 function releaseAt(r: number, ts: number) {
@@ -48,7 +83,6 @@ function classOf(name: string): string {
   return "other";
 }
 
-const CLS_TONE: Record<string, keyof Theme> = { data: "s4", fwd: "s1", bwd: "accent", ar: "s2", barrier: "alert", opt: "s3", gemm: "s1", attn: "s2", norm: "accent", mem: "text", elem: "s3", other: "text" };
 
 const FIXED: Record<string, keyof Theme> = { data: "s4", ar: "s2", barrier: "alert" };
 const nameTone = new Map<string, string>();
@@ -106,6 +140,7 @@ function prep(t: TraceFile) {
   });
   perf.span = [lo, hi];
   perf.view = [lo, hi];
+  phases = t.ranks.map((rk) => rk.threads[0].slices.filter((x) => x[2] === 0 && ["data", "fwd", "bwd", "ar", "opt"].includes(classOf(t.names[x[3]]))).map((x) => [x[0], x[0] + x[1], classOf(t.names[x[3]])] as [number, number, string]));
   // the n-th entry into a bucket's all-reduce on each rank is the same collective, since every rank runs the same steps
   perf.colls = [];
   const seen = new Map<string, number>();
@@ -122,6 +157,17 @@ function prep(t: TraceFile) {
     }
     const release = Math.max(...arr);
     perf.colls.push({ name, arr, release, gate: arr.indexOf(release), end: Math.max(...ends) });
+  });
+  perf.ranks = phases.map((ps, r) => {
+    // a step runs from its data loading to the end of the last phase before the next step's data loading
+    const starts = ps.filter((p) => p[2] === "data").map((p) => p[0]);
+    const step = starts.map((a, k) => Math.max(...ps.filter((p) => p[0] >= a && p[0] < (starts[k + 1] ?? Infinity)).map((p) => p[1])) - a);
+    const wait = starts.map(() => 0);
+    for (const c of perf.colls) {
+      const k = ps.filter((p) => p[2] === "data" && p[0] <= c.arr[r]).length - 1;
+      if (k >= 0) wait[k] += c.release - c.arr[r];
+    }
+    return { step, wait, gates: perf.colls.filter((c) => c.gate === r && c.release - Math.min(...c.arr) > 2000).length };
   });
   const agg = new Map<string, OpRow>();
   let all = 0;
@@ -232,8 +278,8 @@ export class TraceView extends AxCanvas {
       this.hit = h;
       if ((h && (!was || was.i !== h.i || was.t !== h.t || was.r !== h.r)) || (!h && was)) {
         hub.setHover(h ? `op:${perf.t!.names[slice(h.r, h.t, h.i)[3]]}` : null);
-        this.invalidate();
       }
+      this.invalidate();
     });
     this.cv.addEventListener("pointerup", (e) => {
       const d = this.drag;
@@ -255,6 +301,7 @@ export class TraceView extends AxCanvas {
     this.cv.addEventListener("pointerleave", () => {
       this.hit = null;
       hub.setHover(null);
+      this.invalidate();
     });
     this.addEventListener("keydown", (e) => {
       const k = e.key.toLowerCase();
@@ -469,6 +516,7 @@ export class TraceView extends AxCanvas {
         g.fillRect(0, y, LEFT, row.h - 1);
         this.label(`${this.collapsed.has(r) ? "▸" : "▾"} RANK ${r}`, 4, y + row.h / 2, rLit ? th.accent : th.text, 8.5, "left", 1, false, 600);
         this.label(`PID ${t.ranks[r].pid}`, LEFT + 4, y + row.h / 2, alpha(th.text, 0.4), 7.5);
+        this.rankGlyphs(th, r, LEFT + 84, y, row.h);
         continue;
       }
       if (row.deep) {
@@ -500,7 +548,7 @@ export class TraceView extends AxCanvas {
         let prevEnd = -1, prevTone = "";
         const flush = () => {
           if (mergeX < 0) return;
-          g.fillStyle = alpha(th[CLS_TONE[mergeCls]] as string, 0.35);
+          g.fillStyle = alpha(mergeCls, 0.3);
           g.fillRect(mergeX, y + 1, Math.max(1, mergeEnd - mergeX), row.h - 2);
           mergeX = -1;
         };
@@ -515,15 +563,14 @@ export class TraceView extends AxCanvas {
           const cls = classOf(name);
           if (x1 - x0 < 1.2) {
             if (mergeX >= 0 && x0 - mergeEnd < 1) mergeEnd = Math.max(mergeEnd, x1);
-            else (flush(), (mergeX = x0), (mergeEnd = x1), (mergeCls = cls));
+            else (flush(), (mergeX = x0), (mergeEnd = x1), (mergeCls = traceInk(th, lane.rank, lane.thread, s, name, cls)[0]));
             continue;
           }
           flush();
           const id = ID(lane.rank, lane.thread, i);
           const on = lit.has(id) || inspect.has(id);
           const opLit = hoverOp === name;
-          const tone = sliceTone(th, name, cls);
-          const a = cls === "mem" || cls === "other" ? 0.3 : s[5] ? 0.5 : 0.62;
+          const [tone, a] = traceInk(th, lane.rank, lane.thread, s, name, cls);
           // edges snap to device pixels so back-to-back slices share an edge with no seam
           const sx0 = Math.round(x0 * dpr) / dpr, sx1 = Math.round(x1 * dpr) / dpr;
           // a collective that waits for a later rank draws its wait as a hatched hairline track and only the transfer
@@ -587,6 +634,22 @@ export class TraceView extends AxCanvas {
 
     if (perf.sel) this.drawRelations(th, pxPer);
 
+    // under the pointer: a crosshair down the ranks, ticks that thicken near it on the ruler, and a time plate
+    const hv = this.hover;
+    if (hv && hv.x >= LEFT && !this.drag) {
+      this.hair(hv.x, 12, hv.x, this.h, th.text, 0.25);
+      const fine = tick / 10;
+      for (let k = Math.ceil(this.timeAt(hv.x - 60) / fine) * fine; k < this.timeAt(hv.x + 60); k += fine) {
+        const x = this.x(k), near = 1 - Math.abs(x - hv.x) / 60;
+        if (near > 0) this.hair(x, 12, x, 12 + 2 + near * 4, th.text, 0.25 + near * 0.6);
+      }
+      const text = `+${fmtTime(this.timeAt(hv.x) - perf.span[0])}`, pw = text.length * 4.8 + 8;
+      const px = Math.min(this.w - pw - 2, hv.x + 1);
+      g.fillStyle = th.text;
+      g.fillRect(px, 1, pw, 10);
+      this.label(text, px + 4, 6, th.void, 7, "left", 1, true, 600);
+    }
+
     if (this.hit && this.hover) {
       const { r, t: ti, i } = this.hit;
       const s = slice(r, ti, i);
@@ -609,7 +672,7 @@ export class TraceView extends AxCanvas {
       const thr = t.ranks[r].threads[ti].name.replace(/^thread\s*/i, "T").toUpperCase().slice(0, 8);
       const rc = this.cv.getBoundingClientRect();
       showCard(this, {
-        tone: sliceTone(th, name, classOf(name)),
+        tone: traceInk(th, r, ti, s, name, classOf(name))[0],
         chip: `R${r} · ${thr} · D${s[2]}`,
         right: fmtTime(s[1]),
         title: name.replace("autograd::engine::evaluate_function: ", "⟵ ").slice(0, 52),
@@ -624,6 +687,43 @@ export class TraceView extends AxCanvas {
       g.fillStyle = alpha(th.text, 0.18);
       g.fillRect(this.w - 3, 14 + (this.scrollY0 / max) * (this.h - 14) * (1 - k), 2, (this.h - 14) * k);
     }
+  }
+
+  /**
+   * Three small charts after a rank's name: its four step times as bars on a shared scale, the share of its steps
+   * spent waiting in collectives as a split bar, and a status ring, hollow in the alert tone when the rank gates the
+   * others. A short readout closes the row.
+   */
+  private rankGlyphs(th: Theme, r: number, x: number, y: number, h: number) {
+    const g = this.g, st = perf.ranks[r];
+    if (!st) return;
+    const top = Math.max(...perf.ranks.flatMap((q) => q.step)), cy = y + h / 2, gate = st.gates > 0;
+    st.step.forEach((v, k) => {
+      const bh = Math.max(1, (v / top) * (h - 4));
+      g.fillStyle = alpha(gate ? th.alert : th.text, 0.35 + 0.15 * k);
+      g.fillRect(x + k * 4, y + h - 2 - bh, 3, bh);
+    });
+    const tot = st.step.reduce((u, v) => u + v, 0), wt = st.wait.reduce((u, v) => u + v, 0), share = wt / Math.max(1, tot);
+    const bx = x + 22, bw = 40;
+    g.fillStyle = alpha(th.text, 0.5);
+    g.fillRect(bx, cy - 1.5, bw * (1 - share), 3);
+    g.fillStyle = hatchPattern(g, th.s2, this.dpr);
+    g.fillRect(bx + bw * (1 - share), cy - 2.5, bw * share, 5);
+    this.hair(bx + bw * (1 - share), cy - 3.5, bx + bw * (1 - share), cy + 3.5, th.text, 0.8);
+    const rx = bx + bw + 9;
+    g.lineWidth = 1;
+    g.strokeStyle = gate ? th.alert : alpha(th.text, 0.6);
+    g.beginPath();
+    g.arc(rx, cy, 3, 0, Math.PI * 2);
+    g.stroke();
+    if (!gate) {
+      g.fillStyle = th.text;
+      g.beginPath();
+      g.arc(rx, cy, 1.3, 0, Math.PI * 2);
+      g.fill();
+    }
+    const mean = tot / Math.max(1, st.step.length);
+    this.label(gate ? `GATES ${st.gates}/${st.step.length} · STEP ${fmtTime(mean)}` : `WAIT ${Math.round(share * 100)}% · STEP ${fmtTime(mean)}`, rx + 7, cy, gate ? th.alert : alpha(th.text, 0.55), 7);
   }
 
   /**
@@ -647,28 +747,28 @@ export class TraceView extends AxCanvas {
       if (c.release - early < 2000 || c.release < perf.view[0] || early > perf.view[1]) continue;
       const xr = this.x(c.release), yTop = ys.find((v) => v != null), yBot = ys[ys.length - 1];
       if (yTop == null) continue;
-      this.hair(xr, yTop - 3, xr, (yBot ?? yTop) + this.lane + 1, th.accent, 0.55, [2, 2]);
+      this.hair(xr, yTop - 3, xr, (yBot ?? yTop) + this.lane + 1, th.alert, 0.55, [2, 2]);
       // the lag runs from the earliest arrival, as the arrival-skew finding measures it
       const first = Math.min(...c.arr.filter((_, r) => r !== c.gate));
       c.arr.forEach((a, r) => {
         const y = ys[r];
         if (y == null) return;
         const xa = this.x(a);
-        g.fillStyle = r === c.gate ? th.accent : alpha(th.text, 0.8);
+        g.fillStyle = r === c.gate ? th.alert : alpha(th.text, 0.8);
         g.fillRect(xa - 0.5, y - 2, 1.5, this.lane + 3);
         if (r === c.gate) {
           // the late rank's lag behind the earliest rank, under its main lane
           const x0 = this.x(first);
-          g.fillStyle = alpha(th.accent, 0.85);
+          g.fillStyle = alpha(th.alert, 0.85);
           g.fillRect(x0, y + this.lane - 2, xr - x0, 2);
-          g.fillStyle = alpha(th.accent, 0.12);
+          g.fillStyle = alpha(th.alert, 0.12);
           g.fillRect(x0, y, xr - x0, this.lane);
         }
       });
       const yg = ys[c.gate];
       if (yg == null) continue;
       const text = `R${c.gate} LATE +${fmtTime(c.release - first)}`;
-      g.fillStyle = th.accent;
+      g.fillStyle = th.alert;
       g.fillRect(xr + 2, yg - 10, text.length * 4.6 + 8, 9);
       this.label(text, xr + 6, yg - 5.5, th.void, 7, "left", 1, true, 600);
     }
@@ -836,25 +936,48 @@ export class TraceOverview extends AxCanvas {
     const g = this.g;
     const n = this.n;
     const rh = (this.h - 6) / t.ranks.length;
-    const tones = [th.s4, th.s1, th.accent, th.s2, th.s3];
-    // the minimap is a recessed well with scanline bars, so it reads as an instrument above the tracks, not as one
     g.fillStyle = alpha(th.void, 0.55);
     g.fillRect(LEFT - 2, 0, n + 4, this.h - 3);
-    this.dens.forEach((d, r) => {
+    // each rank as a skyline of its phases: blocks with a bright top edge over a fill that fades downward, and the
+    // wait inside each collective as a hatched gap
+    phases.forEach((ps, r) => {
       const y = 1 + r * rh;
-      this.label(`R${r}`, 4, y + rh / 2, alpha(th.text, 0.5), 7.5);
-      for (let x = 0; x < n; x++) {
-        let c = -1;
-        for (let k = 0; k < 5; k++) if (d[x * 6 + k]) c = k;
-        if (d[x * 6 + 5] === 2) g.fillStyle = alpha(th.alert, 0.5);
-        else if (c >= 0) g.fillStyle = alpha(tones[c], 0.55);
-        else if (d[x * 6 + 5]) g.fillStyle = alpha(th.text, 0.15);
-        else continue;
-        g.fillRect(LEFT + x, y + 1, 1, rh - 2);
+      this.label(`R${r}`, 4, y + rh / 2, perf.ranks[r]?.gates ? th.alert : alpha(th.text, 0.5), 7.5);
+      for (const [p0, p1, cls] of ps) {
+        const tone = th[PHASE_TONE[cls]] as string;
+        let x0 = this.xOf(p0);
+        const x1 = this.xOf(p1);
+        if (cls === "ar") {
+          const rel = releaseAt(r, p0);
+          if (rel != null && rel - p0 > 500) {
+            const xr = this.xOf(rel);
+            g.fillStyle = hatchPattern(g, th.s2, this.dpr);
+            g.fillRect(x0, y + 2, xr - x0, rh - 3);
+            x0 = xr;
+          }
+        }
+        const gr = g.createLinearGradient(0, y + 1, 0, y + rh);
+        gr.addColorStop(0, alpha(tone, 0.7));
+        gr.addColorStop(1, alpha(tone, 0.08));
+        g.fillStyle = gr;
+        g.fillRect(x0, y + 1, Math.max(1, x1 - x0), rh - 1);
+        g.fillStyle = tone;
+        g.fillRect(x0, y + 1, Math.max(1, x1 - x0), 1);
       }
     });
-    g.fillStyle = alpha(th.void, 0.45);
-    for (let y = 2; y < this.h - 4; y += 2) g.fillRect(LEFT, y, n, 1);
+    this.dens.forEach((d, r) => {
+      const y = 1 + r * rh;
+      for (let x = 0; x < n; x++) {
+        if (d[x * 6 + 5] !== 2) continue;
+        g.fillStyle = alpha(th.alert, 0.5);
+        g.fillRect(LEFT + x, y + 1, 1, rh - 1);
+      }
+    });
+    phases[0]?.filter((p) => p[2] === "data").forEach((p, k) => {
+      const x = this.xOf(p[0]);
+      this.hair(x, 0, x, this.h - 3, th.text, 0.5);
+      this.label(`S${t.meta.steps[0] + k}`, x + 2, 4, alpha(th.text, 0.7), 6);
+    });
 
     const a = this.xOf(perf.view[0]), b = Math.max(a + 2, this.xOf(perf.view[1]));
     g.fillStyle = alpha(th.void, 0.35);
