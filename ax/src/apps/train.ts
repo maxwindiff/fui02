@@ -2,7 +2,7 @@ import { AxCanvas, alpha, el, fmt, signed, onData, setText, store, ticker, type 
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
 import { FleetFloor, FleetSpectra, fleetJob } from "./fleet";
-import { FleetHall } from "./hall";
+import { FleetFlow } from "./flow";
 import { seatBackdrop } from "./backdrop";
 
 interface RankCols {
@@ -351,7 +351,7 @@ export class TrainLoss extends AxCanvas {
     this.glow((g) => {
     // light falls from the curve to the floor of the band
     const fall = g.createLinearGradient(0, B.loss[0], 0, B.loss[1]);
-    fall.addColorStop(0, alpha(th.s3, 0.16));
+    fall.addColorStop(0, alpha(th.s3, 0.07));
     fall.addColorStop(1, alpha(th.s3, 0));
     g.fillStyle = fall;
     g.fill(area(y1, xs.map(() => B.loss[1])));
@@ -379,7 +379,7 @@ export class TrainLoss extends AxCanvas {
     flare.addColorStop(1, alpha(th.s3, 0));
     g.fillStyle = flare;
     g.fillRect(cx - 16, this.yLoss(run.ewma[cur]) - 16, 32, 32);
-    }, 0.7);
+    }, 0.4);
 
     // evals: a diamond on the curve, a drop line with a heavy foot, and a feed of the latest at the lower left
     for (const e of evals) {
@@ -770,7 +770,7 @@ export class LayerTower extends AxCanvas {
         g.stroke(p);
       }
     });
-    }, 0.8);
+    }, 0.4);
     // the 1e-3 mark on every ring, a short tick across the ring at the ring's own phase
     g.lineWidth = 1;
     for (let r = 0; r < n; r++) {
@@ -1075,19 +1075,17 @@ export function trainJobs(): Job[] {
 
 export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-    <tr-hall></tr-hall>
+    <tr-flow></tr-flow>
     <div class="tr-page ax-over">
     <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
     <ax-split id="tr-cols" dir="row" sizes="70,30">
-      <ax-split id="tr-left2" dir="col" sizes="50,50">
+      <ax-split id="tr-left3" dir="col" sizes="52,48">
         <ax-panel code="T1" title="Loss" sub="Trajectory" foldable>
           <span slot="meta" id="tr-transport"></span>
           <span slot="fold" class="t5" id="tr-fold-loss"></span>
           <tr-loss></tr-loss>
         </ax-panel>
-        <ax-panel code="T2" id="tr-t2" title="Racks" sub="Hall" foldable>
-          <tr-racks class="fill"></tr-racks>
-        </ax-panel>
+        <ax-panel code="T2" id="tr-t2" title="Fleet" foldable></ax-panel>
       </ax-split>
       <ax-split id="tr-right" dir="col" sizes="36,24,40">
         <ax-panel code="T5" id="tr-side"></ax-panel>
@@ -1103,9 +1101,18 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       </ax-split>
     </ax-split>
     </div>`;
-  // a light palette, which cannot carry the hall, keeps the flat floor in T2
-  const floor = stage.querySelector<HTMLElement>("tr-racks")!;
-  seatBackdrop(stage, stage.querySelector("tr-hall") as FleetHall, stage.querySelector<HTMLElement>("#tr-t2")!, (lit) => (floor.hidden = lit));
+  const t2 = stage.querySelector<HTMLElement>("#tr-t2")!, flow = stage.querySelector("tr-flow") as FleetFlow;
+  const floor = document.createElement("tr-racks"), pane = el("div");
+  floor.className = "fill";
+  const views = panelTabs(t2, [{ key: "flow", label: "Flow", node: pane }, { key: "floor", label: "Floor", node: floor }], "flow", (k) => {
+    flow.hidden = k !== "flow";
+    t2.classList.toggle("is-window", k === "flow");
+  });
+  // a light palette cannot carry the flow, so there T2 has only the floor
+  seatBackdrop(stage, flow, t2, (lit) => {
+    t2.querySelector<HTMLElement>(".ax-ptabs")!.hidden = !lit;
+    views.select(lit ? "flow" : "floor");
+  });
   const side = stage.querySelector<HTMLElement>("#tr-side")!;
   const alerts = el("div", "tr-alerts");
   const logEl = el("div", "tr-log");
@@ -1247,14 +1254,14 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       lastScan = bucket;
       analyzer.submit(trainJobs());
     }
-    for (const n of stage.querySelectorAll("tr-hall, tr-loss, tr-racks, tr-phases, tr-tower, tr-heads")) (n as AxCanvas).invalidate();
+    for (const n of stage.querySelectorAll("tr-flow, tr-loss, tr-racks, tr-phases, tr-tower, tr-heads")) (n as AxCanvas).invalidate();
   };
 
   // the cursor advances every frame so the loss plot grows smoothly. The rank strip draws whole steps, so it redraws
   // only when the cursor passes one. Readouts and the slower plots follow on the data clock.
   let acc = 0, moved = false;
   const loss = stage.querySelectorAll<AxCanvas>("tr-loss");
-  const ranks = stage.querySelectorAll<AxCanvas>("tr-racks, tr-hall");
+  const ranks = stage.querySelectorAll<AxCanvas>("tr-racks, tr-flow");
   const stopFrame = ticker.add((dt) => {
     if (!run.playing || !store.s.live || run.cursor >= d.meta.steps - 1) return;
     acc += dt * run.rate;
@@ -1396,7 +1403,7 @@ export async function loadTrain() {
 
 export function defineTrain() {
   const defs: [string, CustomElementConstructor][] = [
-    ["tr-loss", TrainLoss], ["tr-racks", FleetFloor], ["tr-hall", FleetHall], ["tr-phases", FleetSpectra], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
+    ["tr-loss", TrainLoss], ["tr-racks", FleetFloor], ["tr-flow", FleetFlow], ["tr-phases", FleetSpectra], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
   ];
   for (const [n, c] of defs) if (!customElements.get(n)) customElements.define(n, c);
 }

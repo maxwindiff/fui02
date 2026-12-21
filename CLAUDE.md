@@ -25,6 +25,8 @@ These lessons come from the perf passes on Train, Sim, the VX seismic terrain an
 
 - All scenes share the context in `light.ts`, so a new scene adds programs and buffers, not a context. Put static geometry in a still buffer once and move it with uniforms.
 - Clamp every `pow()` base to 0 or more. A negative base gives NaN, and the bloom passes spread it into black rectangles.
+- Draw data as light: thin strands, points and moving pulses over a mostly black frame. Solid blocks, slabs and buildings that stand for data look like objects and lose the FUI quality. The Sim scene is the exception, since its machines are the subject.
+- When thousands of strands overlap, give most of them almost no light and a few of them most of it, for example with a random weight raised to a high power. Equal strands merge into a milky solid.
 - Keep dense marks dim before adding bloom. Thousands of additive edges reach white on their own.
 
 ### Caching

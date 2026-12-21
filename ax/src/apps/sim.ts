@@ -1827,7 +1827,7 @@ export class SimFold extends AxCanvas {
         this.line(p, th.s4, 1);
         if (j === 0) this.hair(x, 0, x, B, th.accent, 1);
       }
-    });
+    }, 0.4);
   }
 }
 

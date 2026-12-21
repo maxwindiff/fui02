@@ -1,6 +1,4 @@
 import { AxCanvas, TEXT, alpha, el, fmt, hatchPattern, type Theme, type AxTable, type Column, type Row, hub, within, type Spot, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job, rangeDrag, log10 } from "../ax";
-import { seatBackdrop } from "./backdrop";
-import { Canyon } from "./canyon";
 
 /* data ------------------------------------------------------------------------------------------------------- */
 
@@ -60,11 +58,6 @@ function traceInk(th: Theme, r: number, t: number, s: Slice, name: string, cls: 
   return [th[PHASE_TONE[ph] ?? "s2"] as string, (CLS_INK[cls] ?? 0.5) - ((h >>> 0) % 3) * 0.06];
 }
 
-/** The tone of a slice's phase, or its own class's fixed tone. */
-export function phaseTone(r: number, t: number, ts: number, cls: string): keyof Theme {
-  return FIXED[cls] ?? PHASE_TONE[t > 0 ? "ar" : phaseAt(r, ts)] ?? "s2";
-}
-
 /** The release time of the collective that rank `r` waits in at time `ts`, or null when none holds it there. */
 function releaseAt(r: number, ts: number) {
   for (const c of perf.colls) if (c.arr[r] <= ts + 1 && ts < c.end) return c.release;
@@ -75,7 +68,7 @@ interface OpRow extends Row { name: string; calls: number; self: number; total: 
 
 const ID = (r: number, t: number, i: number) => `slice:${r}:${t}:${i}`;
 
-export function classOf(name: string): string {
+function classOf(name: string): string {
   if (name === "data") return "data";
   if (name === "forward") return "fwd";
   if (name === "backward") return "bwd";
@@ -1306,7 +1299,7 @@ export class Roofline extends AxCanvas {
     this.label("P = MIN(π, β·I)", x0 + 4, roofY(0.32, 1) - 8, alpha(th.warn, 0.5), 6.5);
     const ink = (p: Pt) => th[OP_TONE[classOf(p.name)] ?? "s2"] as string;
     // every call as a faint point at its own rate, so each op reads as a cloud whose density counts its calls
-    this.glow((g) => this.blend(() => {
+    this.blend(() => {
       for (const p of this.pts) {
         g.fillStyle = alpha(ink(p), 0.1);
         const x = this.X(p.ai);
@@ -1315,7 +1308,7 @@ export class Roofline extends AxCanvas {
           g.fillRect(x - 0.75 + ((d * 7919) % 5) - 2, y - 0.75, 1.5, 1.5);
         }
       }
-    }));
+    });
     const hov = this.nearest();
     const total = (p: Pt) => p.mean * p.n;
     const heavy = [...this.pts].sort((u, v) => total(v) - total(u));
@@ -1594,38 +1587,28 @@ export async function loadPerf() {
 }
 
 export function definePerf() {
-  for (const [n, c] of [["pf-canyon", Canyon], ["pf-trace", TraceView], ["pf-overview", TraceOverview], ["pf-roof", Roofline], ["pf-dial", StepDial]] as [string, CustomElementConstructor][])
+  for (const [n, c] of [["pf-trace", TraceView], ["pf-overview", TraceOverview], ["pf-roof", Roofline], ["pf-dial", StepDial]] as [string, CustomElementConstructor][])
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
 export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const t = perf.t!;
   stage.innerHTML = `
-    <pf-canyon></pf-canyon>
-    <ax-split id="pf-left" class="ax-over" dir="col" sizes="62,38">
+    <ax-split id="pf-left" dir="col" sizes="62,38">
       <ax-panel code="P1" title="Trace" sub="Timeline" id="pf-trace-panel">
         <pf-overview style="flex:0 0 34px"></pf-overview>
         <pf-trace class="fill"></pf-trace>
       </ax-panel>
-      <ax-split id="pf-bot3" dir="row" sizes="32,41,27">
-        <ax-panel code="P2" id="pf-ops-panel"></ax-panel>
-        <ax-panel code="P5" id="pf-win" title="Trace" sub="Canyon"></ax-panel>
+      <ax-split id="pf-bottom" dir="row" sizes="40,28,32">
+        <ax-panel code="P2" title="Ops" sub="Self time" foldable>
+          <ax-table id="pf-ops" class="fill"></ax-table>
+        </ax-panel>
         <ax-panel code="P3" id="pf-side" stacked></ax-panel>
+        <ax-panel code="P4" title="Roofline" sub="Measured" foldable>
+          <pf-roof class="fill"></pf-roof>
+        </ax-panel>
       </ax-split>
     </ax-split>`;
-  const win = stage.querySelector<HTMLElement>("#pf-win")!, canyon = stage.querySelector("pf-canyon") as Canyon;
-  seatBackdrop(stage, canyon, win, (lit) => (win.hidden = !lit));
-  const table = document.createElement("ax-table") as AxTable, roof = document.createElement("pf-roof") as Roofline;
-  table.id = "pf-ops";
-  table.className = roof.className = "fill";
-  const opTabs = panelTabs(stage.querySelector<HTMLElement>("#pf-ops-panel")!, [
-    { key: "ops", label: "Ops", node: table },
-    { key: "roof", label: "Roofline", node: roof },
-  ]);
-  // a finding that points at the roofline brings it up
-  hub.addEventListener("change", () => {
-    if (hub.inspect?.evidence.some((id) => id.startsWith("roof:"))) opTabs.select("roof");
-  }, { signal: hub.signal });
   const insightsEl = el("div", "pf-insights");
   insightsEl.append(document.createElement("ax-issues"));
   const detailEl = el("div", "pf-detail");
@@ -1644,10 +1627,12 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
 
   const view = stage.querySelector("pf-trace") as TraceView;
   const over = stage.querySelector("pf-overview") as TraceOverview;
+  const roof = stage.querySelector("pf-roof") as Roofline;
   over.onView = (v) => view.setView(v);
   view.addEventListener("view", () => over.invalidate());
   roof.pts = roofPoints();
 
+  const table = stage.querySelector("#pf-ops") as AxTable;
   const cols: Column[] = [
     { key: "name", label: "Op", type: "id" },
     { key: "calls", label: "Calls", type: "num" },

@@ -172,7 +172,7 @@ export class SiteLight {
     const tone: Record<SiteLayer, Rgb> = { shell: lin(th.text), core: lin(th.s4), glass: lin(th.s3), hyd: lin(th.s4), sensor: lin(th.s3), load: lin(th.warn), hot: lin(th.alert, 2.2) };
     const lay = new Float32Array(LAYERS.flatMap((l) => tone[l]));
 
-    L.render(g, w, h, dpr, cam, time, () => this.draw(S, th, m, lay), { bloom: 0.75, knee: 0.7, exposure: 1.1, grain: 0.028, fringe: 2.2 });
+    L.render(g, w, h, dpr, cam, time, () => this.draw(S, th, m, lay), { bloom: 0.4, knee: 0.75, exposure: 0.66, grain: 0.024, fringe: 2.0 });
   }
 
   private draw(S: SiteScene, th: Theme, m: Float32Array, lay: Float32Array) {
@@ -233,7 +233,7 @@ export class SiteLight {
           float deg = a * 180.0 / PI, px = fwidth(d);
           float core = band(d - 10.65, 0.17), edges = band(d - 10.45, 0.02) + band(d - 10.86, 0.02);
           float swept = smoothstep(0.55, 0.0, turnTo(a, uHead.x));
-          col += uAmber * uRing * (core * (0.22 + 0.9 * swept * swept) + edges * (0.9 + 2.0 * swept));
+          col += uAmber * uRing * (core * (0.05 + 0.9 * swept * swept) + edges * (0.55 + 2.0 * swept));
           float t10 = abs(mod(deg + 5.0, 10.0) - 5.0), t30 = abs(mod(deg + 15.0, 30.0) - 15.0), t2 = abs(mod(deg + 1.0, 2.0) - 1.0), pd = PI / 180.0 * d;
           float seg = band(d - 11.32, 0.13) * (1.0 - smoothstep(0.02, 0.05, t10 * pd)) + band(d - 11.42, 0.25) * (1.0 - smoothstep(0.03, 0.06, t30 * pd));
           seg += 0.4 * band(d - 11.2, 0.05) * (1.0 - smoothstep(0.015, 0.035, t2 * pd));

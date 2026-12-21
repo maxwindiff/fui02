@@ -131,7 +131,7 @@ export class Loom extends Backdrop {
     if (!any) (this.sel = ip.head), (this.on[ip.head[0] * 12 + ip.head[1]] = 1);
     this.swaying(() => {
       const [ox, oy] = this.origin();
-      L.render(this.g, this.w, this.h, this.dpr, this.lightCam(ox, oy), this.t, () => this.scene(L, th, grow), { bloom: 0.8, knee: 0.55, exposure: 1.2, grain: 0.022, fringe: 1.5 });
+      L.render(this.g, this.w, this.h, this.dpr, this.lightCam(ox, oy), this.t, () => this.scene(L, th, grow), { bloom: 0.42, knee: 0.6, exposure: 0.8, grain: 0.02, fringe: 1.5 });
       this.type(th);
     });
     const h = this.hit();
@@ -187,7 +187,7 @@ export class Loom extends Backdrop {
       void main() {
         float x = abs(side), g = exp(-x * x * 5.0), y = l + v, on = smoothstep(uGrow + 0.2, uGrow - 0.2, y), head = exp(-abs(y - uGrow) * 3.0) * step(uGrow, 12.5);
         float run = pow(fract(y / 12.0 - uTime * 0.09 + last * 0.3), 14.0);
-        o = vec4((mix(uIce, uInk, 0.25 + 0.5 * last) * g * (0.05 + 0.2 * amp + run * 0.5) * (0.7 + last) ) * on + uInk * g * head, 0.0);
+        o = vec4((mix(uIce, uInk, 0.25 + 0.5 * last) * g * (0.03 + 0.12 * amp + run * 0.4) * (0.7 + 0.8 * last) ) * on + uInk * g * head, 0.0);
       }`));
     L.drawQuads(G.streams);
 
@@ -210,8 +210,8 @@ export class Loom extends Backdrop {
         float ph = fract(u - uTime * 0.22 + k.z * 7.0), pulse = pow(ph, 10.0) * a;
         float far = mix(0.45, 1.0, u);
         vec3 c = mix(uIce, uInk, 0.18) * (0.003 + 0.085 * a * a * a + pulse * 0.3);
-        float e = abs(k.y); c += (k.y > 0.0 ? uOk : uFoil) * e * (0.25 + 1.6 * a) * (0.6 + 1.6 * pulse);
-        c = mix(c, uInk * (0.03 + 1.1 * a + 1.6 * pulse), sel);
+        float e = abs(k.y); c += (k.y > 0.0 ? uOk : uFoil) * e * (0.18 + 0.95 * a) * (0.6 + 1.6 * pulse);
+        c = mix(c, uInk * (0.02 + 0.42 * a + 1.1 * pulse), sel);
         o = vec4(c * line * far * on, 0.0);
       }`);
     tones(tp);
@@ -227,7 +227,7 @@ export class Loom extends Backdrop {
         vec2 p = abs(gl_PointCoord - 0.5) * 2.0; float r = p.x + p.y, w = fwidth(r) * 1.2;
         float ring = smoothstep(1.0, 1.0 - w, r) * smoothstep(0.62 - w, 0.62, r), core = smoothstep(0.34 + w, 0.34, r);
         vec3 c = v.y > 1.5 ? uFoil : v.y > 0.5 ? uOk * 1.3 : mix(uIce, uInk, 0.6);
-        o = vec4(c * (ring * (0.12 + 0.5 * v.x) + core * (0.25 + 2.0 * v.x)) * on * (0.55 + v.z * 0.8), 0.0);
+        o = vec4(c * (ring * (0.09 + 0.3 * v.x) + core * (0.14 + 0.8 * v.x)) * on * (0.55 + v.z * 0.8), 0.0);
       }`));
     L.drawPoints(G.nodes);
   }
