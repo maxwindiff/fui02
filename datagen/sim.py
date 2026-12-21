@@ -40,6 +40,9 @@ CYL = {"boom": (2 * math.pi * 0.1**2, 1.2), "stick": (math.pi * 0.1**2, 1.0), "b
 RELIEF_BAR = 350.0
 TAU_MAX = {k: RELIEF_BAR * 1e5 * a * r for k, (a, r) in CYL.items()}
 TAU_MAX["swing"] = 8.0e5
+# joint servo gains, N·m per rad and per rad/s
+KP = {"swing": 9e6, "boom": 3e7, "stick": 1.5e7, "bucket": 6e6}
+KD = {"swing": 5e6, "boom": 6e6, "stick": 2.5e6, "bucket": 6e5}
 
 # truck: John Deere 460E, rated 41 t; body footprint behind the articulation joint
 TRUCK_RATED = 41.0
@@ -74,10 +77,10 @@ XML = f"""
     </body>
   </worldbody>
   <actuator>
-    <general name="swing" joint="swing" biastype="affine" gainprm="9e6" biasprm="0 -9e6 -5e6" forcerange="-{TAU_MAX['swing']} {TAU_MAX['swing']}"/>
-    <general name="boom" joint="boom" biastype="affine" gainprm="3e7" biasprm="0 -3e7 -6e6" forcerange="-{TAU_MAX['boom']} {TAU_MAX['boom']}"/>
-    <general name="stick" joint="stick" biastype="affine" gainprm="1.5e7" biasprm="0 -1.5e7 -2.5e6" forcerange="-{TAU_MAX['stick']} {TAU_MAX['stick']}"/>
-    <general name="bucket" joint="bucket" biastype="affine" gainprm="6e6" biasprm="0 -6e6 -6e5" forcerange="-{TAU_MAX['bucket']} {TAU_MAX['bucket']}"/>
+    <general name="swing" joint="swing" biastype="affine" gainprm="{KP['swing']}" biasprm="0 -{KP['swing']} -{KD['swing']}" forcerange="-{TAU_MAX['swing']} {TAU_MAX['swing']}"/>
+    <general name="boom" joint="boom" biastype="affine" gainprm="{KP['boom']}" biasprm="0 -{KP['boom']} -{KD['boom']}" forcerange="-{TAU_MAX['boom']} {TAU_MAX['boom']}"/>
+    <general name="stick" joint="stick" biastype="affine" gainprm="{KP['stick']}" biasprm="0 -{KP['stick']} -{KD['stick']}" forcerange="-{TAU_MAX['stick']} {TAU_MAX['stick']}"/>
+    <general name="bucket" joint="bucket" biastype="affine" gainprm="{KP['bucket']}" biasprm="0 -{KP['bucket']} -{KD['bucket']}" forcerange="-{TAU_MAX['bucket']} {TAU_MAX['bucket']}"/>
   </actuator>
 </mujoco>
 """
@@ -582,7 +585,7 @@ def main():
 
     doc = {
         "mujoco": mujoco.__version__,
-        "machine": {"model": "CAT 352", "L": [L1, L2, L3], "pin": [PIN_R, PIN_Z], "width": WIDTH, "rated": RATED, "relief": RELIEF_BAR, "tau_max": {k: round(v / 1000) for k, v in TAU_MAX.items()}},
+        "machine": {"model": "CAT 352", "L": [L1, L2, L3], "pin": [PIN_R, PIN_Z], "width": WIDTH, "rated": RATED, "relief": RELIEF_BAR, "tau_max": {k: round(v / 1000) for k, v in TAU_MAX.items()}, "kp": list(KP.values()), "kd": list(KD.values())},
         "truck": {"model": "John Deere 460E", "rated": TRUCK_RATED, "body": BODY, "top": BODY_TOP},
         "rock": ROCK,
         "terrain": {"x0": X0, "y0": Y0, "cell": CELL, "nx": NX, "ny": NY, "h": delta(np.round(site.H0 * 100).astype(int).ravel().tolist())},

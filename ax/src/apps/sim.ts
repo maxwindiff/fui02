@@ -1,4 +1,5 @@
 import { AxCanvas, AxView3D, DIALECTS, additive, alpha, ease, el, fmt, hatchPattern, mix, reducedMotion, setText, sevTone, solid, store, theme, ticker, type Theme, type AxTable, type AxIssues, type ArtPainter, type Column, type Finding, hub, type Spot, within, markRow, noteTag, panelTabs, type Analyzer, type Job, stepFor, stepTicks } from "../ax";
+import { SimControl } from "./sim-control";
 
 interface Pass { k: number; t0: number; t_end?: number; psi_dig: number; psi_truck: number; swing: number; u: number; bank: number; fill: number; spill: number; relief: number; peak: number; hard: number; cycle: number }
 interface Ev { t: number; kind: string; pass: number; v?: number; joint?: string; phase?: string; hard?: boolean }
@@ -7,7 +8,7 @@ interface Frame { t: number; phase: string; pass: number; q: number[]; cmd: numb
 interface Truck { id: string; spot: number[]; yaw: number; late: boolean; base: number[]; tram: boolean; arrive: number; leave: number; payload: number; passes: Pass[]; dumps: Dump[]; events: Ev[]; frames: Frame[]; cuts: number[][] }
 interface Doc {
   mujoco: string;
-  machine: { model: string; L: number[]; pin: number[]; width: number; rated: number; relief: number; tau_max: Record<string, number> };
+  machine: { model: string; L: number[]; pin: number[]; width: number; rated: number; relief: number; tau_max: Record<string, number>; kp: number[]; kd: number[] };
   truck: { model: string; rated: number; body: number[]; top: number };
   rock: number[];
   terrain: { x0: number; y0: number; cell: number; nx: number; ny: number; h: number[] };
@@ -22,7 +23,7 @@ const D = () => sim.doc;
 const JOINTS = ["TURRET", "BOOM", "STICK", "BUCKET"];
 
 function refresh() {
-  for (const n of document.querySelectorAll("sm-scene, sm-time, sm-joints, sm-fold")) (n as AxCanvas).invalidate();
+  for (const n of document.querySelectorAll("sm-scene, sm-time, sm-joints, sm-fold, sm-control")) (n as AxCanvas).invalidate();
   document.dispatchEvent(new Event("sm-frame"));
 }
 
@@ -78,7 +79,7 @@ const near = (f: number) => Math.abs(f - sim.pos) * D().dt <= NEAR;
  * Moves the playhead to frame `f`. Within NEAR seconds of replay time it flies there in 180 to 300 ms, longer the
  * farther it goes. Farther away, a flight would race through unrelated motion, so the playhead jumps instead.
  */
-function flyTo(f: number) {
+export function flyTo(f: number) {
   f = Math.max(0, Math.min(E().frames.length - 1, Math.round(f)));
   if (reducedMotion.matches || !near(f) || f === sim.f) {
     flight.on = false;
@@ -140,7 +141,7 @@ function advance(now: number) {
 }
 
 /** Ends the replay of a lock-on and leaves the playhead where it is, for a scrub or a press of play. */
-function endReplay() {
+export function endReplay() {
   if (!lock || lock.stage === 3) return;
   lock.stage = 3;
   flight.on = false;
@@ -1201,7 +1202,7 @@ function spans(ep: number) {
  * The time windows of the current episode that a finding is about: its passes, or for a wide spot the swings, for an
  * off payload the dumps and for a late truck the wait before it.
  */
-function windows(f: Finding | null): [number, number][] {
+export function windows(f: Finding | null): [number, number][] {
   if (!f || f.id !== ink.id) return [];
   const ep = sim.ep, e = E(), out: [number, number][] = [];
   for (const id of f.evidence) {
@@ -1378,9 +1379,12 @@ export class SimTime extends AxCanvas {
         g.strokeStyle = th.text;
         g.strokeRect(x0 + 0.5, 16.5, x1 - x0 - 2, 12);
       }
-      this.label(`P${p.k + 1}`, x0 + 3, 21.5, th.text, 6.5, "left", 0.8);
       const mk = hub.mark(`pass:${sim.ep}:${p.k}`);
-      if (mk?.notes.length && x1 - x0 > 30) noteTag(g, th, mk.notes[0], x0 + 16, 21.5, mk.sev, "left", lit);
+      this.font(7, true, 600);
+      // a pass too narrow for its tag takes the severity on its number instead
+      const fits = !!mk?.notes.length && x1 - x0 > 26 + g.measureText(mk.notes[0]).width;
+      this.label(`P${p.k + 1}`, x0 + 3, 21.5, mk?.notes.length && !fits ? sevTone(th, mk.sev) : th.text, 6.5, "left", mk?.notes.length && !fits ? 1 : 0.8);
+      if (mk && fits) noteTag(g, th, mk.notes[0], x0 + 16, 21.5, mk.sev, "left", lit);
     }
     key("EVENTS", 38);
     this.track(th, 31, 15);
@@ -2249,7 +2253,7 @@ export async function loadSim() {
 }
 
 export function defineSim() {
-  for (const [n, c] of [["sm-scene", SimScene], ["sm-time", SimTime], ["sm-joints", SimJoints], ["sm-fold", SimFold]] as [string, CustomElementConstructor][])
+  for (const [n, c] of [["sm-scene", SimScene], ["sm-time", SimTime], ["sm-joints", SimJoints], ["sm-fold", SimFold], ["sm-control", SimControl]] as [string, CustomElementConstructor][])
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
@@ -2293,11 +2297,14 @@ export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyze
           </div>
         </div>
       </ax-panel>
-      <ax-split id="sm-bot3" dir="row" sizes="55,45">
+      <ax-split id="sm-bot4" dir="row" sizes="35,26,39">
         <ax-panel code="S3" title="Timeline" sub="Passes" foldable>
           <sm-time class="fill"></sm-time>
         </ax-panel>
-        <ax-panel code="S4" id="sm-side" stacked></ax-panel>
+        <ax-panel code="S4" title="Control" sub="Error · PID" foldable>
+          <sm-control class="fill"></sm-control>
+        </ax-panel>
+        <ax-panel code="S5" id="sm-side" stacked></ax-panel>
       </ax-split>
     </ax-split>`;
   const table = document.createElement("ax-table") as AxTable;
