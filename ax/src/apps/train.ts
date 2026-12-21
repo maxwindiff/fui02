@@ -36,11 +36,6 @@ export const run = {
   fit: null as null | { a: number; b: number; c: number; sd: number; from: number },
 };
 
-/** Visible step domain: zoomed to observed data (300-step floor) until the replay cursor grows past it. */
-function domSteps(n: number) {
-  return Math.min(n, Math.max(300, run.at + 1));
-}
-
 function stepTime(r: RankCols, i: number) {
   return r.t1[i] - r.t0[i];
 }
@@ -94,7 +89,10 @@ function hoverStep(): number | null {
   return Number(h.slice(5));
 }
 
-/** The loss plot's step domain, which runs a fifth past the cursor so the forecast has room ahead of it. */
+/**
+ * The step domain of the loss plot and the rank strip: the steps so far, with a 300-step floor, plus a fifth again
+ * past the cursor so the forecast has room ahead of it.
+ */
 function lossDom(n: number) {
   return Math.min(n, Math.max(300, Math.ceil(run.at * 1.2) + 1));
 }
@@ -577,7 +575,8 @@ function lrAt(d: TrainData, s: number) {
 /* per-rank step timing heatmap ------------------------------------------------------------------------------ */
 
 export class RankHeat extends AxCanvas {
-  private pad = { l: 40, r: 8, t: 4, b: 14 };
+  /** The loss plot's margins and step domain, so the two views' steps and cursors line up. */
+  private pad = { l: 34, r: 60, t: 4, b: 14 };
 
   protected setup() {
     this.listen(hub, "change", () => this.invalidate());
@@ -599,13 +598,13 @@ export class RankHeat extends AxCanvas {
   }
 
   private x(s: number) {
-    return this.pad.l + (s / Math.max(1, domSteps(run.d!.meta.steps) - 1)) * (this.w - this.pad.l - this.pad.r);
+    return this.pad.l + (s / Math.max(1, lossDom(run.d!.meta.steps) - 1)) * (this.w - this.pad.l - this.pad.r);
   }
 
   private cellAt(p: { x: number; y: number }) {
     const d = run.d;
-    if (!d || p.x < this.pad.l) return null;
-    const s = Math.round(((p.x - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (domSteps(d.meta.steps) - 1));
+    if (!d || p.x < this.pad.l || p.x > this.w - this.pad.r) return null;
+    const s = Math.round(((p.x - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (lossDom(d.meta.steps) - 1));
     const r = Math.floor((p.y - this.pad.t) / this.rowH());
     if (r < 0 || r >= d.meta.world || s < 0 || s > run.cursor) return null;
     return { r, s };
@@ -628,6 +627,34 @@ export class RankHeat extends AxCanvas {
     return p && within(this, p) ? p : null;
   }
 
+  /**
+   * A rank's last 50 steps in the right margin: a dial of the share of step time spent waiting in all-reduce, and a
+   * bar from the median step time to the rank's mean, with its excess printed above.
+   */
+  private glyphs(th: Theme, y0: number, rh: number, wait: number, vs: number, R: number) {
+    const g = this.g;
+    const cy = y0 + rh * 0.5 + 2, cx = R + 14, r = Math.max(3, Math.min(rh * 0.3, 8));
+    g.lineWidth = 1;
+    g.strokeStyle = alpha(th.text, 0.22);
+    g.beginPath();
+    g.arc(cx, cy, r, 0, Math.PI * 2);
+    g.stroke();
+    g.lineWidth = 2;
+    g.strokeStyle = alpha(th.s2, 0.9);
+    g.beginPath();
+    g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.min(1, wait / 0.6) * Math.PI * 2);
+    g.stroke();
+    this.label(`${Math.round(wait * 100)}`, cx, cy, alpha(th.text, 0.6), 6, "center");
+    const bx = R + 27, bw = 28, by = cy + 3;
+    const X = (v: number) => bx + Math.max(0, Math.min(1, (v - 0.9) / 0.6)) * bw;
+    this.hair(bx, by, bx + bw, by, th.text, 0.22);
+    this.hair(X(1), by - 3, X(1), by + 3, th.text, 0.6);
+    const tone = vs > 1.25 ? th.alert : vs > 1.08 ? th.warn : th.s1;
+    g.fillStyle = alpha(tone, 0.75);
+    g.fillRect(Math.min(X(1), X(vs)), by - 1, Math.abs(X(vs) - X(1)), 2);
+    this.label(pct(vs - 1), bx + bw, cy - 5, vs > 1.08 ? tone : alpha(th.text, 0.5), 6.5, "right");
+  }
+
   protected draw(th: Theme) {
     const d = run.d;
     if (!d) return;
@@ -635,14 +662,18 @@ export class RankHeat extends AxCanvas {
     const rh = this.rowH();
     const W = this.w - this.pad.l - this.pad.r;
     const cols = Math.max(1, Math.floor(W / 2));
-    const per = domSteps(d.meta.steps) / cols;
+    const dom = lossDom(d.meta.steps);
+    const per = dom / cols;
     const med = stepMedian(Math.max(1, run.cursor));
+    const cur = run.cursor, a = Math.max(0, cur - 50);
+    const R = this.w - this.pad.r;
     for (let r = 0; r < d.meta.world; r++) {
       const rk = d.ranks[r];
       const sum = run.sums[r];
       const y0 = this.pad.t + r * rh;
       const lit = hub.isLit(`rank:${r}`);
       this.label(`R${r}`, 4, y0 + rh * 0.32, lit ? th.accent : alpha(th.text, 0.7), 9, "left", 1, true, 600);
+      this.glyphs(th, y0, rh, (sum.wait[cur + 1] - sum.wait[a]) / (sum.tot[cur + 1] - sum.tot[a] || 1), (sum.tot[cur + 1] - sum.tot[a]) / (cur + 1 - a) / (med || 1), R);
       this.label(`${fmt(median(rk.data.slice(Math.max(0, run.cursor - 50), run.cursor + 1)) * 1000, 1)}ms`, 4, y0 + rh * 0.72, alpha(th.text, 0.4), 7);
       for (let c = 0; c < cols; c++) {
         const s0 = Math.floor(c * per);
@@ -681,7 +712,12 @@ export class RankHeat extends AxCanvas {
         g.strokeRect(x0 - 0.5, y0 + 0.5, x1 - x0 + 1, rh - 1);
       }
     }
-    for (let s = 0; s < d.meta.steps; s += 500) this.label(String(s), this.x(s), this.h - 5, alpha(th.text, 0.4), 7.5, "center");
+    const major = [50, 100, 250, 500, 1000].find((m) => m >= dom / 8) ?? 1000;
+    const base = this.h - this.pad.b;
+    for (let s = major / 5; s < dom; s += major / 5) this.hair(this.x(s), base, this.x(s), base + (s % major ? 2 : 4), th.text, s % major ? 0.25 : 0.5);
+    for (let s = major; s < dom; s += major) if (this.x(s) < R - 16) this.label(String(s), this.x(s), this.h - 5, alpha(th.text, 0.4), 7.5, "center");
+    this.label("AR%", R + 14, this.h - 5, alpha(th.text, 0.35), 6.5, "center");
+    this.label("VS MED", R + 41, this.h - 5, alpha(th.text, 0.35), 6.5, "center");
     const cx = this.x(run.cursor);
     this.hair(cx, this.pad.t, cx, this.h - this.pad.b, th.accent, 0.9);
     const hs = hoverStep();
@@ -773,7 +809,7 @@ export class PhaseBars extends AxCanvas {
   private geom() {
     const d = run.d!;
     const top = 14, rh = (this.h - top - 12) / d.meta.world;
-    return { top, rh, L: 26, W: this.w - 26 - 52 };
+    return { top, rh, L: 26, W: this.w - 26 - 78 };
   }
 
   private means(r: number) {
@@ -832,23 +868,53 @@ export class PhaseBars extends AxCanvas {
     }
     const all = d.ranks.map((_, r) => this.means(r));
     const total = Math.max(...all.map((m) => Object.values(m).reduce((u, v) => u + v, 0)));
+    // the rank furthest above the others in a phase gets an accent tip on that segment, when it is 15% or more above
+    const tip: Record<string, number> = {};
+    for (const p of PHASES) {
+      const mean = all.reduce((u, m) => u + m[p], 0) / all.length;
+      let best = -1, k = 1.15;
+      all.forEach((m, r) => m[p] / (mean || 1) > k && ((k = m[p] / mean), (best = r)));
+      if (best >= 0) tip[p] = best;
+    }
+    const bh = rh * 0.56;
     all.forEach((m, r) => {
       const y = top + r * rh;
-      this.label(`R${r}`, 0, y + rh * 0.45, hub.isLit(`rank:${r}`) ? th.accent : alpha(th.text, 0.7), 8.5, "left", 1, true, 600);
+      this.label(`R${r}`, 0, y + 2 + bh / 2, hub.isLit(`rank:${r}`) ? th.accent : alpha(th.text, 0.7), 8.5, "left", 1, true, 600);
+      g.fillStyle = alpha(th.text, 0.035);
+      g.fillRect(L, y + 2, W, bh);
       let x = L;
       for (const p of PHASES) {
         const w = (m[p] / total) * W;
         const lit = hub.isLit(`phase:${r}:${p}`);
-        g.fillStyle = alpha(toneColor(th, p), lit ? 0.85 : 0.42);
-        g.fillRect(x, y + 2, Math.max(0, w - 1), rh * 0.62);
-        g.fillStyle = toneColor(th, p);
+        const ink = toneColor(th, p);
+        const gr = g.createLinearGradient(x, 0, x + Math.max(1, w), 0);
+        gr.addColorStop(0, alpha(ink, lit ? 0.6 : 0.2));
+        gr.addColorStop(1, alpha(ink, lit ? 0.9 : 0.55));
+        g.fillStyle = gr;
+        g.fillRect(x, y + 2, Math.max(0, w - 1), bh);
+        g.fillStyle = ink;
         g.fillRect(x, y + 2, Math.max(0, w - 1), 1.5);
+        if (tip[p] === r && w > 4) {
+          g.fillStyle = th.accent;
+          g.fillRect(x + w - 3, y + 2, 2, bh);
+        }
         if (lit) {
           g.strokeStyle = th.text;
-          g.strokeRect(x - 0.5, y + 1.5, w, rh * 0.62 + 1);
+          g.strokeRect(x - 0.5, y + 1.5, w, bh + 1);
         }
         x += w;
       }
+      // the spread of the rank's step times in the window: min to max, p50 to p95, and a tick at the mean
+      const ts: number[] = [];
+      for (let s = a; s <= b; s++) ts.push(stepTime(d.ranks[r], s));
+      ts.sort((u, v) => u - v);
+      const X = (v: number) => L + Math.min(W + 24, (v / total) * W);
+      const ry = y + 2 + bh + 4;
+      this.hair(X(ts[0]), ry, X(ts[ts.length - 1]), ry, th.text, 0.3);
+      g.fillStyle = alpha(th.text, 0.6);
+      g.fillRect(X(ts[ts.length >> 1]), ry - 0.5, Math.max(1, X(ts[Math.floor((ts.length - 1) * 0.95)]) - X(ts[ts.length >> 1])), 2);
+      const mx = X(Object.values(m).reduce((u, v) => u + v, 0));
+      this.hair(mx, ry - 3, mx, ry + 3, th.text, 0.9);
       const sum = Object.values(m).reduce((u, v) => u + v, 0);
       this.label(`${fmt(sum * 1000, 0)}ms`, this.w - 2, y + rh * 0.36, th.text, 8.5, "right");
       this.label(`${Math.round((m.ar / sum) * 100)}% AR`, this.w - 2, y + rh * 0.72, alpha(th.s2, 0.8), 7, "right");
@@ -1042,19 +1108,22 @@ export class LayerHeat extends AxCanvas {
       for (let c = 0; c < nCols; c++) {
         const ratio = m.u[c][r] / (m.w[c][r] + 1e-9);
         const v = (Math.log10(ratio + 1e-9) + 4.2) / 2.4;
-        g.fillStyle = v > 0.82 ? alpha(th.warn, 0.4 + (v - 0.82) * 3) : alpha(th.s1, 0.05 + Math.max(0, v) * 0.75);
+        g.fillStyle = ratio > 1e-2 ? alpha(th.warn, Math.min(1, 0.45 + (v - 0.92) * 4)) : alpha(th.s1, 0.03 + Math.max(0, Math.min(1, (Math.log10(ratio + 1e-12) + 3.2) / 1.2)) ** 1.6 * 0.42);
         g.fillRect(this.pad.l + c * cw, y + 0.5, cw + 0.4, rh - 1);
       }
       if (lit) {
         g.strokeStyle = th.accent;
         g.strokeRect(this.pad.l - 0.5, y + 0.5, W + 1, rh - 1);
       }
+      if (name === "wpe" || name.endsWith("mlp")) this.hair(this.pad.l - 50, y + rh, this.pad.l + W, y + rh, th.text, 0.18);
       const mk = hub.mark(`layer:${name}`);
       if (mk?.notes.length) noteTag(g, th, mk.notes.join(" "), this.pad.l + nCols * cw - 3, y + rh / 2, mk.sev, "right", lit);
     });
-    for (let s = 0; s < d.meta.steps; s += 500) {
-      const c = m.steps.findIndex((x) => x >= s);
-      this.label(String(s), this.pad.l + c * cw, this.h - 5, alpha(th.text, 0.4), 7.5, "center");
+    const base = this.h - this.pad.b;
+    for (let s = 0; s < d.meta.steps; s += 100) {
+      const x = this.pad.l + (s / (m.steps[m.steps.length - 1] + 10)) * W;
+      this.hair(x, base, x, base + (s % 500 ? 2 : 4), th.text, s % 500 ? 0.25 : 0.5);
+      if (!(s % 500)) this.label(String(s), x, this.h - 5, alpha(th.text, 0.4), 7.5, "center");
     }
     const cx = this.pad.l + nCols * cw;
     this.hair(cx, this.pad.t, cx, this.h - this.pad.b, th.accent, 0.9);
@@ -1062,7 +1131,6 @@ export class LayerHeat extends AxCanvas {
     if (r == null || !nCols) return cardAt(this, this.cv, null, null);
     const c = Math.max(0, Math.min(nCols - 1, Math.floor((this.hover!.x - this.pad.l) / cw)));
     const ratio = (k: number) => m.u[k][r] / (m.w[k][r] + 1e-9);
-    const v = (Math.log10(ratio(c) + 1e-9) + 4.2) / 2.4;
     const kv: [string, string][] = [
       ["RATIO", ratio(c).toExponential(2)],
       ["UPDATE", m.u[c][r].toExponential(2)],
@@ -1070,7 +1138,7 @@ export class LayerHeat extends AxCanvas {
     ];
     if (c > 0) kv.push(["VS PREV", pct(ratio(c) / ratio(c - 1) - 1)]);
     cardAt(this, this.cv, this.hover, {
-      tone: v > 0.82 ? th.warn : th.s1,
+      tone: ratio(c) > 1e-2 ? th.warn : th.s1,
       chip: m.groups[r].toUpperCase(),
       right: `S${m.steps[c]}`,
       title: "Update / weight norm",
@@ -1107,7 +1175,7 @@ export class HeadEntropy extends AxCanvas {
   private geom() {
     const d = run.d!;
     const L = d.meta.layers, H = d.meta.heads;
-    const c = Math.min((this.w - 30) / H, (this.h - 22) / L);
+    const c = Math.min((this.w - 30 - 96) / H, (this.h - 22) / L);
     return { x0: 24, y0: 12, c, L, H };
   }
 
@@ -1122,22 +1190,40 @@ export class HeadEntropy extends AxCanvas {
     const { x0, y0, c, L, H } = this.geom();
     const maxE = Math.log(d.meta.ctx);
     this.label(`ENTROPY @S${m.steps[idx]}  NATS / ${maxE.toFixed(1)} MAX`, 0, 5, alpha(th.text, 0.45), 7.5);
+    // each cell holds the head's last k × k samples as dots in reading order, the newest at the bottom right
+    const k = c >= 15 ? 3 : 1, ds = (c - 3) / k;
+    const bx = x0 + H * c + 14, bw = Math.max(20, Math.min(72, this.w - bx - 30));
+    this.label("LAYER MEAN", bx, y0 - 6, alpha(th.text, 0.35), 6.5);
     for (let l = 0; l < L; l++) {
       this.label(`L${l}`, x0 - 4, y0 + l * c + c / 2, alpha(th.text, 0.6), 7.5, "right");
       for (let h = 0; h < H; h++) {
-        const v = ent[l][h] / maxE;
-        const sharp = 1 - v;
         const x = x0 + h * c, y = y0 + l * c;
-        g.fillStyle = alpha(th.s2, 0.06 + sharp * 0.85);
-        g.fillRect(x + 1, y + 1, c - 2, c - 2);
+        for (let i = 0; i < k * k; i++) {
+          const j = idx - (k * k - 1 - i);
+          const dx = x + 1.5 + (i % k) * ds, dy = y + 1.5 + Math.floor(i / k) * ds;
+          if (j < 0) {
+            g.fillStyle = alpha(th.text, 0.04);
+          } else {
+            const sharp = 1 - m.ent[j][l][h] / maxE;
+            g.fillStyle = alpha(th.s2, (0.06 + sharp * 0.85) * (i === k * k - 1 ? 1 : 0.8));
+          }
+          g.fillRect(dx, dy, ds - (k > 1 ? 1 : 0), ds - (k > 1 ? 1 : 0));
+        }
         if (hub.isLit(`head:${l}:${h}`)) {
           g.strokeStyle = th.text;
           g.strokeRect(x + 0.5, y + 0.5, c - 1, c - 1);
         }
         const mk = hub.mark(`head:${l}:${h}`);
         if (mk) cornerMark(g, th, x + 1, y + 1, c - 2, mk.sev, Math.min(6, c / 3));
-        if (c > 18) this.label(ent[l][h].toFixed(1), x + c / 2, y + c / 2, sharp > 0.55 ? th.void : alpha(th.text, 0.6), 7, "center");
       }
+      // the layer's mean entropy against the scale's maximum, with a tick where it stood at the previous sample
+      const mean = (q: number) => m.ent[q][l].reduce((u, v) => u + v, 0) / H;
+      const my = y0 + l * c + c / 2;
+      this.hair(bx, my, bx + bw, my, th.text, 0.2);
+      g.fillStyle = alpha(th.s2, 0.7);
+      g.fillRect(bx, my - 1.5, (mean(idx) / maxE) * bw, 3);
+      if (idx > 0) this.hair(bx + (mean(idx - 1) / maxE) * bw, my - 4, bx + (mean(idx - 1) / maxE) * bw, my + 4, th.text, 0.8);
+      this.label(mean(idx).toFixed(2), bx + bw + 4, my, alpha(th.text, 0.55), 7);
     }
     for (let h = 0; h < H; h++) this.label(`H${h}`, x0 + h * c + c / 2, y0 + L * c + 6, alpha(th.text, 0.45), 7, "center");
     const hc = this.cellAt();
@@ -1439,8 +1525,19 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   const side = stage.querySelector<HTMLElement>("#tr-side")!;
   const samplesEl = el("div", "samples");
   samplesEl.id = "tr-samples";
+  const alerts = el("div", "tr-alerts");
+  const logEl = el("div", "tr-log");
+  const LOG = 48;
+  const logRows = Array.from({ length: LOG }, (_, i) => {
+    const row = el("div", "tr-log__l");
+    // the newest line at the bottom shows dim, as a front still arriving, and older lines dim upwards
+    row.style.opacity = String(i === LOG - 1 ? 0.35 : Math.max(0.25, 1 - (LOG - 2 - i) * 0.05));
+    return row;
+  });
+  logEl.append(...logRows);
+  alerts.append(document.createElement("ax-issues"), logEl);
   panelTabs(side, [
-    { key: "alerts", label: "Alerts", node: document.createElement("ax-issues"), count: true },
+    { key: "alerts", label: "Alerts", node: alerts, count: true },
     { key: "samples", label: "Eval samples", node: samplesEl },
   ]);
 
@@ -1581,6 +1678,18 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
         }),
       );
     }
+    // the run's log: every tenth step, with evals and checkpoints on their own lines
+    const lines: string[] = [];
+    for (let s = Math.max(0, c - c % 10 - 10 * LOG); s <= c && lines.length < LOG * 2; s += 10) {
+      const rk = d.ranks[0];
+      lines.push(`S${String(s).padStart(4, "0")}  LOSS ${rk.gloss[s].toFixed(3)}  GN ${rk.gnorm[s].toFixed(2)}  LR ${rk.lr[s].toExponential(1).toUpperCase()}  ${fmt(run.step[s] * 1000, 0)} MS`);
+      for (const e of d.events) {
+        if (e.step < s || e.step >= s + 10 || e.step > c) continue;
+        lines.push(e.kind === "eval" ? `S${String(e.step).padStart(4, "0")}  EVAL  VAL ${e.val!.toFixed(3)}  ${fmt(e.dur * 1000, 0)} MS` : `S${String(e.step).padStart(4, "0")}  CKPT  ${fmt(e.dur * 1000, 0)} MS  ${e.bytes ? fmt(e.bytes / 1e6, 1) + " MB" : ""}`);
+      }
+    }
+    const tail = lines.slice(-LOG);
+    logRows.forEach((row, i) => setText(row, tail[i - (LOG - tail.length)] ?? ""));
     tr.paint();
     const bucket = Math.floor(c / 250);
     if (bucket !== lastScan && (c % 250 > 5 || c === d.meta.steps - 1)) {
