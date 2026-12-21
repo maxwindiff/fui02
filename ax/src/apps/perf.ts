@@ -64,7 +64,7 @@ function releaseAt(r: number, ts: number) {
   return null;
 }
 
-interface OpRow extends Row { name: string; calls: number; self: number; total: number; mean: number; share: number; cls: string }
+interface OpRow extends Row { name: string; calls: number; self: number; total: number; mean: number; share: number; cls: string; hist: number[]; byRank: number[] }
 
 const ID = (r: number, t: number, i: number) => `slice:${r}:${t}:${i}`;
 
@@ -149,9 +149,12 @@ function prep(t: TraceFile) {
       th.slices.forEach((s, i) => {
         const name = t.names[s[3]];
         if (s[5]) return;
-        const o = agg.get(name) ?? { name, calls: 0, self: 0, total: 0, mean: 0, share: 0, cls: classOf(name) };
+        const o = agg.get(name) ?? { name, calls: 0, self: 0, total: 0, mean: 0, share: 0, cls: classOf(name), hist: new Array(16).fill(0), byRank: new Array(t.ranks.length).fill(0) };
         o.calls++;
         o.self += Math.max(0, perf.self[r][ti][i]);
+        // call durations on a log scale from 1 µs to 100 ms, sixteen bins
+        o.hist[Math.max(0, Math.min(15, Math.floor((Math.log10(Math.max(1, s[1])) / 5) * 16)))]++;
+        o.byRank[r] += Math.max(0, perf.self[r][ti][i]);
         o.total += s[1];
         agg.set(name, o);
         all += Math.max(0, perf.self[r][ti][i]);
@@ -1564,11 +1567,16 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
     { key: "name", label: "Op", type: "id" },
     { key: "calls", label: "Calls", type: "num" },
     { key: "selfMs", label: "Self", type: "num", decimals: 1, unit: "ms" },
-    { key: "meanUs", label: "Mean", type: "num", decimals: 1, unit: "µs" },
+    { key: "hist", label: "Call time", type: "comb" },
+    { key: "ranks", label: "R0–3", type: "dots" },
     { key: "share", label: "Share", type: "seg", warn: 0.6, alert: 0.85 },
   ];
   table.columns = cols;
-  const rows = perf.ops.slice(0, 60).map((o) => ({ ...o, name: o.name.replace(/^autograd::engine::evaluate_function: /, "⟵ "), full: o.name, selfMs: o.self / 1000, meanUs: o.mean, share: Math.min(1, o.share * 4) }));
+  const rows = perf.ops.slice(0, 60).map((o) => {
+    // each rank's self time in the op against the rank with the most, so a rank that does more of it stands out
+    const most = Math.max(1e-9, ...o.byRank);
+    return { ...o, name: o.name.replace(/^autograd::engine::evaluate_function: /, "⟵ ").replace(/^aten::/, ""), full: o.name, selfMs: o.self / 1000, meanUs: o.mean, share: Math.min(1, o.share * 4), ranks: o.byRank.map((v) => (v / most) ** 3) };
+  });
   table.rows = rows;
   table.addEventListener("select", (e) => {
     const r = (e as CustomEvent).detail as (typeof rows)[number] | null;

@@ -1,7 +1,7 @@
 import { AxElement, DIALECTS, el, every, fmt, onData, reducedMotion, setText, signed, storeOf, type Listener, type ListenOpts, keys } from "./core";
 import { countTo, decode, tail } from "./motion";
 
-export type ColType = "id" | "text" | "num" | "delta" | "seg" | "spark" | "status";
+export type ColType = "id" | "text" | "num" | "delta" | "seg" | "spark" | "comb" | "dots" | "status";
 
 export interface Column {
   key: string;
@@ -467,7 +467,7 @@ export class AxTable extends AxElement {
 }
 
 function isNum(c: Column) {
-  return c.type === "num" || c.type === "delta" || c.type === "seg" || c.type === "spark";
+  return c.type === "num" || c.type === "delta" || c.type === "seg" || c.type === "spark" || c.type === "comb" || c.type === "dots";
 }
 
 function cmp(a: unknown, b: unknown) {
@@ -515,6 +515,18 @@ function fill(td: HTMLTableCellElement, c: Column, v: unknown, range?: [number, 
   } else if (t === "spark") {
     td.className = cls;
     td.replaceChildren(sparkSvg(v as number[]));
+  } else if (t === "comb") {
+    td.className = cls;
+    td.replaceChildren(combSvg(v as number[]));
+  } else if (t === "dots") {
+    td.className = cls;
+    const box = el("span", "ax-cell-dots");
+    for (const k of v as number[]) {
+      const d = el("i");
+      d.style.opacity = String(0.15 + 0.85 * Math.max(0, Math.min(1, k)));
+      box.append(d);
+    }
+    td.replaceChildren(box);
   } else if (t === "status") {
     td.className = cls;
     const [s, code] = String(v).split(":");
@@ -551,8 +563,34 @@ function seg(td: HTMLTableCellElement, c: Column, v: number, same: boolean) {
       cl += " in";
       cell.style.animationDelay = `${(i - prev) * 28}ms`;
     }
+    if (i === lit - 1) cl += " cap";
     cell.className = cl;
   });
+}
+
+/**
+ * A comb of thin bars, one per bin, at the square root of each bin's share of the tallest, so a narrow spread reads
+ * as one spike and a wide one as a ragged run. The tallest bin carries a bright cap.
+ */
+function combSvg(bins: number[]) {
+  const ns = "http://www.w3.org/2000/svg";
+  const sv = document.createElementNS(ns, "svg");
+  sv.setAttribute("class", "ax-cell-comb");
+  sv.setAttribute("viewBox", `0 0 ${bins.length * 3} 12`);
+  sv.setAttribute("preserveAspectRatio", "none");
+  const hi = Math.max(1e-9, ...bins), top = bins.indexOf(hi);
+  bins.forEach((v, i) => {
+    if (v <= 0) return;
+    const h = Math.max(1, Math.sqrt(v / hi) * 11);
+    const r = document.createElementNS(ns, "rect");
+    r.setAttribute("x", String(i * 3));
+    r.setAttribute("y", String(12 - h));
+    r.setAttribute("width", "2");
+    r.setAttribute("height", String(h));
+    if (i === top) r.setAttribute("class", "top");
+    sv.append(r);
+  });
+  return sv;
 }
 
 function sparkSvg(s: number[]) {
