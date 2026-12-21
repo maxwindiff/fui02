@@ -1,5 +1,5 @@
 import { AxCanvas, alpha, hideCard, hub, reducedMotion, sevTone, showCard, within, type Card, type Finding, type Job, type Spot, type Theme } from "../ax";
-import { hoverStep, run } from "./train";
+import { hoverStep, hubChanged, run } from "./train";
 
 /*
  * A synthetic fleet of 4096 GPUs training in lockstep, which the rank view shows under the run's own four ranks to
@@ -148,7 +148,7 @@ export function rackPool() {
 /* fault rules ------------------------------------------------------------------------------------------------- */
 
 const med = (a: Float32Array | number[]) => {
-  const q = Array.from(a).sort((x, y) => x - y);
+  const q = Float32Array.from(a).sort();
   return q[q.length >> 1];
 };
 
@@ -280,6 +280,10 @@ class Fade {
     return nv;
   }
 
+  get busy() {
+    return this.moving;
+  }
+
   end() {
     if (this.moving) requestAnimationFrame(() => this.view.invalidate());
   }
@@ -332,9 +336,13 @@ export class FleetFloor extends AxCanvas {
   private ckS = new Uint8Array(N);
   private dotS = new Float32Array(N);
   private tagS = new Map<number, { a: number; ink: string; note: string; lit: boolean }>();
+  private bed: { key: string; p: Path2D } | null = null;
+  private fieldBusy = true;
+  private fieldSeq = 0;
 
   protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
+    const changed = hubChanged(["rack:", "pod:"], true);
+    this.listen(hub, "change", () => changed() && this.invalidate());
     hub.anchor((id) => this.anchorOf(id));
     this.cv.addEventListener("pointermove", () => {
       const g = this.hit();
@@ -410,89 +418,98 @@ export class FleetFloor extends AxCanvas {
     this.label("−30", G.L - 7, G.wb - 3, alpha(th.text, 0.35), 6, "right");
     this.label("NOW", G.L - 7, G.wt + 3, alpha(th.text, 0.45), 6, "right");
 
-    // the history: each rack's slowest GPU over the last samples, newest at the top and fading with age
-    const hist = new Map<number, Path2D>();
-    const p = rackPool(), rows = Math.min(this.wf, s + 1), rh = 1;
-    for (let r = 0; r < RACKS; r++)
-      for (let t = 0; t < rows; t++) {
-        const e = p.ex[r * S + s - t], lv = Math.min(1, Math.max(0, (e - 0.03) / 0.1));
-        const k = lv > 0.05 ? f.cause[(s - t) * N + p.who[r * S + s - t]] : 3, b = Math.min(3, Math.floor(lv * 4)), age = Math.min(2, Math.floor((t / this.wf) * 3));
-        const key = (k * 4 + b) * 3 + age;
-        let path = hist.get(key);
-        if (!path) hist.set(key, (path = new Path2D()));
-        path.rect(G.cx(r), G.wt + t * rh, Math.max(1, G.cw - 1), rh);
-      }
-    for (const [key, path] of hist) {
-      const age = key % 3, kb = (key - age) / 3, k = kb >> 2, b = kb & 3, fade = [1, 0.7, 0.45][age];
-      g.fillStyle = k === 3 ? alpha(th.text, 0.06 * fade) : alpha(tones[k], (0.3 + 0.23 * b) * fade);
-      g.fill(path);
-    }
-
-    // the cells, each over a faint square so the lattice stays whole where nothing runs late
-    const bed = new Path2D();
-    for (let r = 0; r < RACKS; r++) for (let i = 0; i < 32; i++) bed.rect(G.cx(r) + 0.5, G.cy(i) + 0.5, Math.max(1, G.cw - 1), Math.max(1, G.ch - 1));
-    g.fillStyle = alpha(th.text, 0.05);
-    g.fill(bed);
-    // marks and dots ease toward the sample's values, so a straggler fades in and out instead of blinking
+    // the history and the cells depend only on the sample, so they keep a layer and repaint while marks ease
     this.fade.begin();
-    const box = new Map<number, Path2D>(), cross = new Map<number, Path2D>(), slash = new Map<number, Path2D>();
-    const ghosts = new Path2D(), dots = Array.from({ length: 6 }, () => new Path2D());
-    let wg = 0;
-    for (let gi = 0; gi < N; gi++) {
-      const r = gi >> 5, x = G.cx(r) + 0.5, y = G.cy(gi & 31) + 0.5, i = s * N + gi, e = f.ex[i];
-      if (e > f.ex[s * N + wg]) wg = gi;
-      const want = e > 0.025 ? Math.max(0.05, Math.min(1, (e - 0.025) / 0.1)) : 0;
-      if (want > 0) this.ckS[gi] = f.cause[i];
-      const lvs = (this.lvS[gi] = this.fade.to(this.lvS[gi], want));
-      const dv = f.exc[i * 3 + 1], dw = want > 0 ? 0 : Math.max(0, Math.min(1, (dv + 0.015) / 0.04));
-      const ds = (this.dotS[gi] = this.fade.to(this.dotS[gi], dw));
-      if (lvs < 0.5) dots[Math.min(5, Math.floor(ds * (1 - lvs * 2) * 6))].rect(x, y, dot, dot);
-      if (lvs > 0.01) {
-        const lv = Math.min(7, Math.floor(lvs * 8)), k = this.ckS[gi], key = k * 8 + lv;
-        const into = k === 0 ? cross : k === 1 ? box : slash;
-        let path = into.get(key);
-        if (!path) into.set(key, (path = new Path2D()));
-        if (k === 1) path.rect(x, y, w, hgt);
-        else if (k === 0) {
-          path.moveTo(x, y);
-          path.lineTo(x + w, y + hgt);
-          path.moveTo(x + w, y);
-          path.lineTo(x, y + hgt);
-        } else {
-          path.moveTo(x, y + hgt);
-          path.lineTo(x + w, y);
+    this.layer("field", this.fieldBusy ? `${s}:${++this.fieldSeq}` : `${s}`, () => {
+      const g = this.g;
+      // the history: each rack's slowest GPU over the last samples, newest at the top and fading with age
+      const hist = new Map<number, Path2D>();
+      const p = rackPool(), rows = Math.min(this.wf, s + 1), rh = 1;
+      for (let r = 0; r < RACKS; r++)
+        for (let t = 0; t < rows; t++) {
+          const e = p.ex[r * S + s - t], lv = Math.min(1, Math.max(0, (e - 0.03) / 0.1));
+          const k = lv > 0.05 ? f.cause[(s - t) * N + p.who[r * S + s - t]] : 3, b = Math.min(3, Math.floor(lv * 4)), age = Math.min(2, Math.floor((t / this.wf) * 3));
+          const key = (k * 4 + b) * 3 + age;
+          let path = hist.get(key);
+          if (!path) hist.set(key, (path = new Path2D()));
+          path.rect(G.cx(r), G.wt + t * rh, Math.max(1, G.cw - 1), rh);
         }
+      for (const [key, path] of hist) {
+        const age = key % 3, kb = (key - age) / 3, k = kb >> 2, b = kb & 3, fade = [1, 0.7, 0.45][age];
+        g.fillStyle = k === 3 ? alpha(th.text, 0.06 * fade) : alpha(tones[k], (0.3 + 0.23 * b) * fade);
+        g.fill(path);
       }
-      if (want > 0) continue;
-      let tr = 0;
-      for (let t = 1; t <= TRAIL && s - t >= 0; t++) tr = Math.max(tr, f.ex[(s - t) * N + gi] > 0.03 ? 1 - t / (TRAIL + 1) : 0);
-      if (tr > 0.25 && lvs < 0.3) ghosts.rect(x + 0.5, y + 0.5, w - 1, hgt - 1);
-    }
-    dots.forEach((path, b) => {
-      g.fillStyle = alpha(th.text, 0.14 + b * 0.1);
-      g.fill(path);
+
+      // the cells, each over a faint square so the lattice stays whole where nothing runs late
+      const bk = `${this.w}x${this.h}`;
+      if (this.bed?.key !== bk) {
+        const p = new Path2D();
+        for (let r = 0; r < RACKS; r++) for (let i = 0; i < 32; i++) p.rect(G.cx(r) + 0.5, G.cy(i) + 0.5, Math.max(1, G.cw - 1), Math.max(1, G.ch - 1));
+        this.bed = { key: bk, p };
+      }
+      g.fillStyle = alpha(th.text, 0.05);
+      g.fill(this.bed.p);
+      // marks and dots ease toward the sample's values, so a straggler fades in and out instead of blinking
+      const box = new Map<number, Path2D>(), cross = new Map<number, Path2D>(), slash = new Map<number, Path2D>();
+      const ghosts = new Path2D(), dots = Array.from({ length: 6 }, () => new Path2D());
+      let wg = 0;
+      for (let gi = 0; gi < N; gi++) {
+        const r = gi >> 5, x = G.cx(r) + 0.5, y = G.cy(gi & 31) + 0.5, i = s * N + gi, e = f.ex[i];
+        if (e > f.ex[s * N + wg]) wg = gi;
+        const want = e > 0.025 ? Math.max(0.05, Math.min(1, (e - 0.025) / 0.1)) : 0;
+        if (want > 0) this.ckS[gi] = f.cause[i];
+        const lvs = (this.lvS[gi] = this.fade.to(this.lvS[gi], want));
+        const dv = f.exc[i * 3 + 1], dw = want > 0 ? 0 : Math.max(0, Math.min(1, (dv + 0.015) / 0.04));
+        const ds = (this.dotS[gi] = this.fade.to(this.dotS[gi], dw));
+        if (lvs < 0.5) dots[Math.min(5, Math.floor(ds * (1 - lvs * 2) * 6))].rect(x, y, dot, dot);
+        if (lvs > 0.01) {
+          const lv = Math.min(7, Math.floor(lvs * 8)), k = this.ckS[gi], key = k * 8 + lv;
+          const into = k === 0 ? cross : k === 1 ? box : slash;
+          let path = into.get(key);
+          if (!path) into.set(key, (path = new Path2D()));
+          if (k === 1) path.rect(x, y, w, hgt);
+          else if (k === 0) {
+            path.moveTo(x, y);
+            path.lineTo(x + w, y + hgt);
+            path.moveTo(x + w, y);
+            path.lineTo(x, y + hgt);
+          } else {
+            path.moveTo(x, y + hgt);
+            path.lineTo(x + w, y);
+          }
+        }
+        if (want > 0) continue;
+        let tr = 0;
+        for (let t = 1; t <= TRAIL && s - t >= 0; t++) tr = Math.max(tr, f.ex[(s - t) * N + gi] > 0.03 ? 1 - t / (TRAIL + 1) : 0);
+        if (tr > 0.25 && lvs < 0.3) ghosts.rect(x + 0.5, y + 0.5, w - 1, hgt - 1);
+      }
+      dots.forEach((path, b) => {
+        g.fillStyle = alpha(th.text, 0.14 + b * 0.1);
+        g.fill(path);
+      });
+      g.strokeStyle = alpha(th.text, 0.22);
+      g.lineWidth = 0.75;
+      g.stroke(ghosts);
+      // a mark's ink follows its strength bucket, and the weakest buckets thin out further so a fading mark dissolves
+      const thin = (b: number) => Math.min(1, (b + 0.5) / 1.5);
+      for (const [key, path] of box) {
+        g.fillStyle = alpha(tones[key >> 3], (0.25 + 0.75 * ((key & 7) / 7)) * thin(key & 7));
+        g.fill(path);
+      }
+      g.lineWidth = Math.max(1, w * 0.22);
+      g.lineCap = "round";
+      for (const m of [cross, slash])
+        for (const [key, path] of m) {
+          g.strokeStyle = alpha(tones[key >> 3], (0.4 + 0.6 * ((key & 7) / 7)) * thin(key & 7));
+          g.stroke(path);
+        }
+      g.lineCap = "butt";
+      if (f.ex[s * N + wg] > 0.03) {
+        g.fillStyle = th.accent;
+        g.fillRect(G.cx(wg >> 5) + G.cw / 2 - 1.5, G.cy(wg & 31) - 3.5, 3, 2);
+      }
+      this.fieldBusy = this.fade.busy;
     });
-    g.strokeStyle = alpha(th.text, 0.22);
-    g.lineWidth = 0.75;
-    g.stroke(ghosts);
-    // a mark's ink follows its strength bucket, and the weakest buckets thin out further so a fading mark dissolves
-    const thin = (b: number) => Math.min(1, (b + 0.5) / 1.5);
-    for (const [key, path] of box) {
-      g.fillStyle = alpha(tones[key >> 3], (0.25 + 0.75 * ((key & 7) / 7)) * thin(key & 7));
-      g.fill(path);
-    }
-    g.lineWidth = Math.max(1, w * 0.22);
-    g.lineCap = "round";
-    for (const m of [cross, slash])
-      for (const [key, path] of m) {
-        g.strokeStyle = alpha(tones[key >> 3], (0.4 + 0.6 * ((key & 7) / 7)) * thin(key & 7));
-        g.stroke(path);
-      }
-    g.lineCap = "butt";
-    if (f.ex[s * N + wg] > 0.03) {
-      g.fillStyle = th.accent;
-      g.fillRect(G.cx(wg >> 5) + G.cw / 2 - 1.5, G.cy(wg & 31) - 3.5, 3, 2);
-    }
 
     // a rack lit elsewhere gets an outline down its column
     for (let r = 0; r < RACKS; r++) {
@@ -554,6 +571,9 @@ function shimmer(k: number, x: number) {
   return 0.05 + 0.95 * Math.pow(0.8 * smooth + 0.2 * hash(k * 7919 + x), 2.2);
 }
 
+/** The shimmer steps a spectrum's spikes are grouped into. */
+const LEVELS = 12;
+
 /** How far a phase runs from the fleet median, as a share of the median compute, at the edges of the spectrum. */
 const SPAN = 0.4;
 
@@ -565,15 +585,28 @@ const SPAN = 0.4;
  * rack. The step is the one under the pointer in the loss plot, or else the replay position.
  */
 export class FleetSpectra extends AxCanvas {
-  private cache: { key: string; n: Float32Array; med: Float32Array; worst: Int32Array; dev: Float32Array } | null = null;
+  /** Recent samples' counts, so the pointer can sweep back and forth over the loss plot without recounting. */
+  private cache = new Map<string, { n: Float32Array; med: Float32Array; worst: Int32Array; dev: Float32Array }>();
   private fade = new Fade(this, 0.18);
   /** The counts as drawn, easing toward the sample's, so the combs morph from step to step. */
   private nS = new Float32Array(0);
   /** Each phase's slowest-GPU tag, which slides to the new slowest GPU and fades out when none runs late. */
   private tags = Array.from({ length: 5 }, () => ({ g: 0, dv: 0, ci: 0, a: 0 }));
+  private sh: Uint8Array[] = [];
+
+  /** Each column's shimmer in row `k`, as one of `LEVELS` steps. */
+  private shimmerRow(k: number, cols: number) {
+    let r = this.sh[k];
+    if (r?.length !== cols) {
+      r = this.sh[k] = new Uint8Array(cols);
+      for (let x = 0; x < cols; x++) r[x] = Math.min(LEVELS - 1, Math.floor(shimmer(k, x) * LEVELS));
+    }
+    return r;
+  }
 
   protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
+    const changed = hubChanged(["rack:", "pod:"], true);
+    this.listen(hub, "change", () => changed() && this.invalidate());
     this.cv.addEventListener("pointermove", () => {
       const h = this.hit();
       hub.setHover(h ? `rack:${rack(h.g)}` : null);
@@ -598,7 +631,8 @@ export class FleetSpectra extends AxCanvas {
   private counts(s: number) {
     const G = this.geom(), W = Math.max(8, Math.floor(G.W));
     const key = `${s}|${W}|${G.L}`;
-    if (this.cache?.key === key) return { ...this.cache, cols: W };
+    const hit = this.cache.get(key);
+    if (hit) return { ...hit, cols: W };
     const f = getFleet(), med5 = new Float32Array(5), n = new Float32Array(8 * 5 * W), worst = new Int32Array(5), dev = new Float32Array(N * 5);
     for (let k = 0; k < 5; k++) {
       const v = new Float32Array(N);
@@ -614,8 +648,9 @@ export class FleetSpectra extends AxCanvas {
         const col = Math.max(0, Math.min(W - 1, Math.round(G.xd(dv) - G.L)));
         n[((g >> 9) * 5 + k) * W + col]++;
       }
-    this.cache = { key, n, med: med5, worst, dev };
-    return { ...this.cache, cols: W };
+    if (this.cache.size >= 64) this.cache.delete(this.cache.keys().next().value!);
+    this.cache.set(key, { n, med: med5, worst, dev });
+    return { n, med: med5, worst, dev, cols: W };
   }
 
   private hit() {
@@ -671,18 +706,25 @@ export class FleetSpectra extends AxCanvas {
       fade.addColorStop(0.45, alpha(ink, 0.15));
       fade.addColorStop(1, alpha(ink, 0.03));
       const env = new Float32Array(cols);
+      // spikes go into one path per pod and shimmer level, so a row costs a few dozen fills
+      const sh = this.shimmerRow(k, cols);
       this.blend(() => {
         for (let q = 0; q < 8; q++) {
           const row = (q * 5 + k) * cols, lit = hub.isLit(`pod:${q}`);
-          g.fillStyle = lit ? alpha(th.accent, 0.5) : fade;
+          const lv: (Path2D | null)[] = Array(LEVELS).fill(null);
           for (let x = 0; x < cols; x++) {
             const c = n[row + x];
             if (c < 0.05) continue;
             const hh = Math.sqrt(c / top) * h;
             env[x] = Math.max(env[x], hh);
-            g.globalAlpha = shimmer(k, x);
-            g.fillRect(G.L + x, b - hh, 0.8, hh);
+            (lv[sh[x]] ??= new Path2D()).rect(G.L + x, b - hh, 0.8, hh);
           }
+          g.fillStyle = lit ? alpha(th.accent, 0.5) : fade;
+          lv.forEach((path, i) => {
+            if (!path) return;
+            g.globalAlpha = (i + 0.5) / LEVELS;
+            g.fill(path);
+          });
           g.globalAlpha = 1;
         }
       });

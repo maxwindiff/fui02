@@ -114,12 +114,21 @@ class Hub extends EventTarget {
   lock: Ripple | null = null;
   hovered: Ripple | null = null;
   private stamp = { open: false, select: false, hover: false, preview: false };
+  /** A count that goes up whenever the findings change. */
+  rev = 0;
   /** Whether the open finding is only a preview. */
   previewing = false;
 
   /** Records that views should emphasize: the hovered record, the selection, and the open finding's evidence. */
   isLit(id: string) {
     return this.lit.has(id);
+  }
+
+  /** The lit records whose ids start with one of `kinds`, joined into a string, for views that redraw only when those change. */
+  litKey(kinds: string[]) {
+    let s = "";
+    for (const id of this.lit) if (kinds.some((k) => id.startsWith(k))) s += id + " ";
+    return s;
   }
 
   get active() {
@@ -193,6 +202,7 @@ class Hub extends EventTarget {
   }
 
   private remark() {
+    this.rev++;
     this.marks.clear();
     for (const f of this.findings) {
       for (const id of new Set([...f.evidence, ...Object.keys(f.notes ?? {})])) {

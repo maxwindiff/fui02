@@ -74,6 +74,21 @@ export function hoverStep(): number | null {
 }
 
 /**
+ * Returns a check that is true when the hub has changed in a way a view shows: in the lit records whose ids start
+ * with one of `kinds`, in the findings or the open finding, or, with `step`, in the hovered step. A view redraws on
+ * those changes only, so hovering a record in one panel leaves panels that never show it alone.
+ */
+export function hubChanged(kinds: string[], step = false) {
+  let last: string | null = null;
+  return () => {
+    const k = `${step ? hoverStep() ?? "" : ""}|${hub.rev}|${hub.inspect?.id ?? ""}|${hub.previewing}|${hub.litKey(kinds)}`;
+    if (k === last) return false;
+    last = k;
+    return true;
+  };
+}
+
+/**
  * The step domain of the loss plot and the rank strip: the steps so far, with a 300-step floor, plus a fifth again
  * past the cursor so the forecast has room ahead of it.
  */
@@ -92,7 +107,8 @@ export class TrainLoss extends AxCanvas {
   private lastHover: string | null = null;
 
   protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
+    const changed = hubChanged(["step:", "eval:", "forecast"], true);
+    this.listen(hub, "change", () => changed() && this.invalidate());
     hub.anchor((id) => this.anchorOf(id));
     this.whileConnected(() => onData((dt) => {
       if (this.hover) {
@@ -596,7 +612,8 @@ export class LayerTower extends AxCanvas {
   private dragging = false;
 
   protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
+    const changed = hubChanged(["layer:"]);
+    this.listen(hub, "change", () => changed() && this.invalidate());
     hub.anchor((id) => {
       if (!run.d || !this.isConnected || !id.startsWith("layer:")) return null;
       const r = run.d.model.groups.indexOf(id.slice(6));
@@ -668,24 +685,27 @@ export class LayerTower extends AxCanvas {
     }
     const ry = Math.min(R * 0.3, gap * 0.9);
     // an arc of a ring in two strokes, the far half at 45% of the near half's strength, so the rings read as stacked
-    const ell = (y: number, a0: number, a1: number, ink: string, a: number, ph: number) => {
+    const arc = (p: Path2D, y: number, a0: number, a1: number, ph: number, near: boolean) => {
       const steps = Math.max(2, Math.ceil(((a1 - a0) / (Math.PI * 2)) * 72));
-      for (const near of [false, true]) {
-        g.strokeStyle = alpha(ink, near ? a : a * 0.45);
-        g.beginPath();
-        let on = false;
-        for (let k = 0; k <= steps; k++) {
-          const t = this.yaw - ph - (a0 + ((a1 - a0) * k) / steps);
-          const x = cx + Math.cos(t) * R, yy = y + Math.sin(t) * ry;
-          if (Math.sin(t) >= 0 !== near) {
-            on = false;
-            continue;
-          }
-          if (on) g.lineTo(x, yy);
-          else g.moveTo(x, yy);
-          on = true;
+      let on = false;
+      for (let k = 0; k <= steps; k++) {
+        const t = this.yaw - ph - (a0 + ((a1 - a0) * k) / steps);
+        const x = cx + Math.cos(t) * R, yy = y + Math.sin(t) * ry;
+        if (Math.sin(t) >= 0 !== near) {
+          on = false;
+          continue;
         }
-        g.stroke();
+        if (on) p.lineTo(x, yy);
+        else p.moveTo(x, yy);
+        on = true;
+      }
+    };
+    const ell = (y: number, a0: number, a1: number, ink: string, a: number, ph: number) => {
+      for (const near of [false, true]) {
+        const p = new Path2D();
+        arc(p, y, a0, a1, ph, near);
+        g.strokeStyle = alpha(ink, near ? a : a * 0.45);
+        g.stroke(p);
       }
     };
     // the spine through the rings and their tracks, adding up where the rings cross
@@ -702,12 +722,34 @@ export class LayerTower extends AxCanvas {
       // older samples share a fixed budget of ink, so a ring's history reads the same early and late in the replay
       const base = Math.min(0.3, 6 / (c + 1));
       g.lineWidth = 4;
+      // samples past the last eight have all faded to `base`, so they draw by the batch: on each ring, the ones that
+      // land on the same spot draw once with their summed ink, and spots with the same tone and sum share a path
+      const old = new Map<string, Path2D>();
       for (let r = 0; r < n; r++) {
-        const y = this.yOf(r);
+        const y = this.yOf(r), hits = new Map<number, number>();
         for (let k = 0; k <= c; k++) {
           const ratio = m.u[k][r] / (m.w[k][r] + 1e-9), age = c - k, v = TOWER(ratio) * Math.PI * 2;
-          ell(y, v - 0.025, v + 0.025, ratio > 1e-2 ? th.warn : th.text, Math.min(1, base + 0.75 * Math.pow(0.6, age)), RING_PH[r]);
+          if (age < 8) ell(y, v - 0.025, v + 0.025, ratio > 1e-2 ? th.warn : th.text, Math.min(1, base + 0.75 * Math.pow(0.6, age)), RING_PH[r]);
+          else {
+            const key = Math.round(v / 0.01) * 2 + (ratio > 1e-2 ? 1 : 0);
+            hits.set(key, (hits.get(key) ?? 0) + 1);
+          }
         }
+        for (const [key, cnt] of hits) {
+          const v = (key >> 1) * 0.01;
+          for (const near of [false, true]) {
+            const id = `${key & 1}|${Math.min(cnt, Math.ceil(1 / base))}|${+near}`;
+            let p = old.get(id);
+            if (!p) old.set(id, (p = new Path2D()));
+            arc(p, y, v - 0.025, v + 0.025, RING_PH[r], near);
+          }
+        }
+      }
+      for (const [id, p] of old) {
+        const [warn, cnt, near] = id.split("|").map(Number);
+        const a = Math.min(1, base * cnt);
+        g.strokeStyle = alpha(warn ? th.warn : th.text, near ? a : a * 0.45);
+        g.stroke(p);
       }
     });
     // the 1e-3 mark on every ring, a short tick across the ring at the ring's own phase
@@ -745,7 +787,8 @@ export class LayerTower extends AxCanvas {
 
 export class HeadEntropy extends AxCanvas {
   protected setup() {
-    this.listen(hub, "change", () => this.invalidate());
+    const changed = hubChanged(["head:", "layer:"]);
+    this.listen(hub, "change", () => changed() && this.invalidate());
     this.cv.addEventListener("pointermove", () => {
       const h = this.cellAt();
       hub.setHover(h ? `head:${h[0]}:${h[1]}` : null);
