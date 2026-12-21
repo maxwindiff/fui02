@@ -85,33 +85,6 @@ function classOf(name: string): string {
 
 
 const FIXED: Record<string, keyof Theme> = { data: "s4", ar: "s2", barrier: "alert" };
-const nameTone = new Map<string, string>();
-let toneKey = "";
-
-/**
- * A slice color from its op name: a hash picks one of the theme's series/status tones, shaded toward the void
- * in four steps, so slices stay inside the palette instead of carrying foreign hues. Data loading, all-reduce
- * and barrier slices keep their fixed theme colors.
- */
-function sliceTone(th: Theme, name: string, cls: string) {
-  const fixed = FIXED[cls];
-  if (fixed) return th[fixed] as string;
-  const key = th.text + th.void;
-  if (key !== toneKey) (nameTone.clear(), (toneKey = key));
-  let c = nameTone.get(name);
-  if (c) return c;
-  let h = 2166136261;
-  for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619);
-  const pool = [th.s1, th.s2, th.s3, th.s4, th.ok, th.warn];
-  const base = parseInt(pool[(h >>> 0) % pool.length].slice(1), 16);
-  const t = parseInt(th.void.slice(1), 16);
-  const mix = ((h >>> 8) & 3) * 0.16;
-  const ch = (sh: number) => Math.round(((base >> sh) & 255) * (1 - mix) + ((t >> sh) & 255) * mix).toString(16).padStart(2, "0");
-  c = `#${ch(16)}${ch(8)}${ch(0)}`;
-  nameTone.set(name, c);
-  return c;
-}
-
 function prep(t: TraceFile) {
   perf.lanes = [];
   perf.self = [];
@@ -1151,7 +1124,7 @@ export class StepDial extends AxCanvas {
 
 /* roofline --------------------------------------------------------------------------------------------------- */
 
-interface Pt { name: string; shape: string; ai: number; gf: number; n: number; mean: number; flops: number; bytes: number; ids: string[] }
+interface Pt { name: string; shape: string; ai: number; gf: number; n: number; mean: number; flops: number; bytes: number; ids: string[]; durs: number[] }
 
 export class Roofline extends AxCanvas {
   pts: Pt[] = [];
@@ -1219,38 +1192,109 @@ export class Roofline extends AxCanvas {
     this.hair(L, T, L, B, alpha(th.text, 0.4), 1);
     this.label("FLOP/BYTE", R - 2, B - 6, alpha(th.text, 0.45), 7, "right");
     this.label("FLOP/S", L - 30, T - 3, alpha(th.text, 0.35), 7);
-    const roof = new Path2D();
-    const ridge = M1PRO.flops / M1PRO.bw;
-    roof.moveTo(this.X(0.32), this.Y((0.32 * M1PRO.bw) / 1e9));
-    roof.lineTo(this.X(ridge), this.Y(M1PRO.flops / 1e9));
-    roof.lineTo(R, this.Y(M1PRO.flops / 1e9));
-    this.line(roof, th.warn, 1.2, 0.85);
-    this.label(`${M1PRO.label} 1.5 TF ASSUMED · 200 GB/S`, R - 2, this.Y(M1PRO.flops / 1e9) - 7, alpha(th.warn, 0.85), 7, "right");
+    const ridge = M1PRO.flops / M1PRO.bw, peak = M1PRO.flops / 1e9;
+    const roofY = (ai: number, k: number) => this.Y(Math.min(peak, (ai * M1PRO.bw) / 1e9) * k);
+    const x0 = this.X(0.32), xr = this.X(ridge);
+    // the regions under the roof: graded fills that brighten toward the roof, one tint for memory-bound and one for
+    // compute-bound intensity
+    for (const [xa, xb, tone] of [[x0, xr, th.s2], [xr, R, th.s3]] as [number, number, string][]) {
+      const path = new Path2D();
+      path.moveTo(xa, B);
+      for (let x = xa; x <= xb; x += 2) path.lineTo(x, roofY(10 ** (-0.5 + ((x - L) / (R - L)) * 3.5), 1));
+      path.lineTo(xb, B);
+      path.closePath();
+      const gr = g.createLinearGradient(0, this.Y(peak), 0, B);
+      gr.addColorStop(0, alpha(tone, 0.12));
+      gr.addColorStop(1, alpha(tone, 0));
+      g.fillStyle = gr;
+      g.fill(path);
+    }
+    // the roof and two dimmer roofs under it, at half and a tenth of the peak
+    for (const [k, w, a, dash] of [[1, 1.2, 0.85, []], [0.5, 1, 0.4, [3, 2]], [0.1, 1, 0.25, [1, 2]]] as [number, number, number, number[]][]) {
+      const roof = new Path2D();
+      roof.moveTo(x0, roofY(0.32, k));
+      roof.lineTo(xr, roofY(ridge, k));
+      roof.lineTo(R, roofY(ridge, k));
+      g.setLineDash(dash);
+      this.line(roof, th.warn, w, a);
+      g.setLineDash([]);
+      if (k < 1) this.label(`${k * 100}%`, R - 2, roofY(ridge, k) - 5, alpha(th.warn, a + 0.2), 6.5, "right");
+    }
+    this.hair(xr, roofY(ridge, 1), xr, B, th.warn, 0.3, [1, 3]);
+    this.label(`RIDGE ${ridge.toFixed(1)}`, xr + 3, B - 6, alpha(th.warn, 0.6), 6.5);
+    this.label(`${M1PRO.label} 1.5 TF ASSUMED · 200 GB/S`, R - 2, this.Y(peak) + 7, alpha(th.warn, 0.85), 7, "right");
+    this.label("P = MIN(π, β·I)", x0 + 4, roofY(0.32, 1) - 8, alpha(th.warn, 0.5), 6.5);
+    const ink = (p: Pt) => (classOf(p.name) === "gemm" ? th.s1 : classOf(p.name) === "attn" ? th.s3 : th.s4);
+    // every call as a faint point at its own rate, so each op reads as a cloud whose density counts its calls
+    this.blend(() => {
+      for (const p of this.pts) {
+        g.fillStyle = alpha(ink(p), 0.1);
+        const x = this.X(p.ai);
+        for (const d of p.durs) {
+          const y = this.Y(p.flops / (d * 1e-6) / 1e9);
+          g.fillRect(x - 0.75 + ((d * 7919) % 5) - 2, y - 0.75, 1.5, 1.5);
+        }
+      }
+    });
     const hov = this.nearest();
+    const total = (p: Pt) => p.mean * p.n;
+    const heavy = [...this.pts].sort((u, v) => total(v) - total(u));
+    const all = heavy.reduce((u, p) => u + total(p), 0);
     for (const p of this.pts) {
       const x = this.X(p.ai), y = this.Y(p.gf);
       const on = hub.isLit(`roof:${p.name}:${p.shape}`) || p.ids.some((id) => hub.isLit(id));
-      const tone = sliceTone(th, p.name, classOf(p.name));
-      const r = 1.6 + Math.min(4, Math.log10(p.n + 1) * 1.4);
-      g.fillStyle = alpha(tone, on ? 0.95 : 0.7);
+      // size follows the op's total time, brightness its call count
+      const r = 1.5 + Math.log10(1 + total(p) / 1000) * 2.2;
+      g.fillStyle = alpha(ink(p), on ? 0.9 : 0.15 + Math.min(0.55, Math.log10(p.n + 1) * 0.22));
       g.beginPath();
       g.arc(x, y, r, 0, Math.PI * 2);
       g.fill();
-      g.strokeStyle = alpha(th.void, 0.6);
+      g.strokeStyle = alpha(ink(p), 0.8);
       g.lineWidth = 0.75;
       g.stroke();
       if (on || p === hov) {
+        // a bracket marker: four corners around the point
+        const q = r + 4;
         g.strokeStyle = th.text;
+        g.lineWidth = 1;
         g.beginPath();
-        g.arc(x, y, r + 2.5, 0, Math.PI * 2);
+        for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+          g.moveTo(x + sx * q, y + sy * (q - 3));
+          g.lineTo(x + sx * q, y + sy * q);
+          g.lineTo(x + sx * (q - 3), y + sy * q);
+        }
         g.stroke();
       }
     }
+    // the five heaviest ops on leaders from a stack of tags in the empty corner above the roof's slope
+    heavy.slice(0, 5).forEach((p, i) => {
+      const x = this.X(p.ai), y = this.Y(p.gf), ty = T + 12 + i * 10, tx = L + 6;
+      const text = `${p.name.replace("aten::", "").replace(/^_scaled_dot_product_flash_attention_for_cpu/, "sdpa")} ${Math.round((total(p) / all) * 100)}%`;
+      const ex = tx + text.length * 4.3 + 4;
+      g.strokeStyle = alpha(th.text, i ? 0.35 : 0.7);
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(ex, ty);
+      g.lineTo(ex + 5, ty);
+      g.stroke();
+      g.lineWidth = 0.75;
+      g.beginPath();
+      g.moveTo(ex + 5, ty);
+      g.lineTo(x - (y - ty) * 0.3, ty);
+      g.lineTo(x, y);
+      g.stroke();
+      this.label(text, tx, ty, i ? alpha(th.text, 0.6) : th.text, 6.5);
+      if (!i) {
+        g.fillStyle = th.alert;
+        g.fillRect(x - 1.5, y - 1.5, 3, 3);
+      }
+    });
+    this.label(`FIG P4 · ${fmt(this.pts.reduce((u, p) => u + p.n, 0))} CALLS · ${this.pts.length} SHAPES`, L + 4, B - 6, alpha(th.text, 0.35), 6);
     if (hov) {
       const roofAt = Math.min(M1PRO.flops, hov.ai * M1PRO.bw);
       const rc = this.cv.getBoundingClientRect();
       showCard(this, {
-        tone: sliceTone(th, hov.name, classOf(hov.name)),
+        tone: classOf(hov.name) === "gemm" ? th.s1 : classOf(hov.name) === "attn" ? th.s3 : th.s4,
         chip: `${hov.n}×`,
         right: `${fmtTime(hov.mean)} MEAN`,
         title: hov.name.replace("aten::", ""),
@@ -1278,8 +1322,9 @@ function roofPoints(): Pt[] {
         if (!w || s[1] < 2) return;
         const shape = JSON.stringify((a!["Input Dims"] as number[][]).filter((x) => x.length)).replace(/"/g, "");
         const k = `${name}|${shape}`;
-        const p = m.get(k) ?? { name, shape, ai: w.flops / w.bytes, gf: 0, n: 0, mean: 0, flops: w.flops, bytes: w.bytes, ids: [] };
+        const p = m.get(k) ?? { name, shape, ai: w.flops / w.bytes, gf: 0, n: 0, mean: 0, flops: w.flops, bytes: w.bytes, ids: [], durs: [] };
         p.n++;
+        p.durs.push(s[1]);
         p.mean += s[1];
         if (p.ids.length < 6) p.ids.push(ID(r, ti, i));
         m.set(k, p);
