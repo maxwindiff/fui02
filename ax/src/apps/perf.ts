@@ -978,8 +978,8 @@ export class TraceOverview extends AxCanvas {
     const rh = (this.h - 6) / t.ranks.length;
     g.fillStyle = alpha(th.void, 0.55);
     g.fillRect(LEFT - 2, 0, n + 4, this.h - 3);
-    // each rank's phases as translucent blocks that fade downward under a soft glow, with the wait inside each
-    // collective as a hatched gap and the job's stalls in the alert tone
+    // each rank's phases as flat translucent blocks under a soft glow, with the wait inside each collective as a
+    // hatched gap and the job's stalls in the alert tone
     const glow = (this.gl = glowLayer(this.gl, this.cv, this.dpr));
     phases.forEach((ps, r) => {
       const y = 1 + r * rh;
@@ -998,7 +998,7 @@ export class TraceOverview extends AxCanvas {
           }
         }
         const w = Math.max(1, x1 - x0);
-        g.fillStyle = alpha(tone, 0.5);
+        g.fillStyle = alpha(tone, 0.4);
         g.fillRect(x0, y + 1, w, rh - 1);
         glow.fillStyle = alpha(tone, 0.3);
         glow.fillRect(x0, y + 1, w, rh - 1);
@@ -1017,11 +1017,6 @@ export class TraceOverview extends AxCanvas {
         glow.fillRect(LEFT + run, y + 1, x - run, rh - 1);
         run = -1;
       }
-      const fade = g.createLinearGradient(0, y + 1, 0, y + rh);
-      fade.addColorStop(0, alpha(th.void, 0));
-      fade.addColorStop(1, alpha(th.void, 0.65));
-      g.fillStyle = fade;
-      g.fillRect(LEFT, y + 1, n, rh - 1);
     });
     bloom(g, glow, this.dpr);
     phases[0]?.filter((p) => p[2] === "data").forEach((p, k) => {
