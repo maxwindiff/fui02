@@ -575,8 +575,8 @@ function median(a: number[]) {
 /**
  * The update ratio at the replay step as a column of tilted rings beside the history, one ring on each row of it. Each
  * ring's arc covers a log scale from 1e-5 once around to 1e-1.5, in the warn ink above 1e-2, where a layer updates too
- * fast. A tick on every ring marks 1e-3, so the ticks line up into a rule and a layer that has stopped learning falls
- * short of it.
+ * fast. Each ring starts at its own angle, and a tick on every ring marks 1e-3, so a layer that has stopped learning
+ * falls short of its tick.
  *
  * Every sample up to the replay step also leaves a short dash along the ring at its own ratio. The ticks add up, so
  * the ring brightens where the layer spent most of the run, and the spread of ticks is the layer's range. Recent
@@ -584,6 +584,9 @@ function median(a: number[]) {
  * The rings overlap like stacked discs and add up where they cross. A drag turns them. Each ring's group is named in
  * the left margin, in its finding's tone when a finding marks it.
  */
+/** Each ring's own starting angle, scattered so the arcs' ends and ticks do not stack into a column. */
+const RING_PH = Array.from({ length: 32 }, (_, r) => ((Math.sin(r * 12.9898 + 4.1) * 43758.5453) % 1 + 1) % 1 * Math.PI * 2);
+
 const TOWER = (ratio: number) => Math.max(0, Math.min(1, (Math.log10(ratio + 1e-12) + 5) / 3.5));
 
 export class LayerTower extends AxCanvas {
@@ -657,14 +660,14 @@ export class LayerTower extends AxCanvas {
     }
     const ry = Math.min(R * 0.3, gap * 0.9);
     // an arc of a ring in two strokes, the far half at 45% of the near half's strength, so the rings read as stacked
-    const ell = (y: number, a0: number, a1: number, ink: string, a: number) => {
+    const ell = (y: number, a0: number, a1: number, ink: string, a: number, ph: number) => {
       const steps = Math.max(2, Math.ceil(((a1 - a0) / (Math.PI * 2)) * 72));
       for (const near of [false, true]) {
         g.strokeStyle = alpha(ink, near ? a : a * 0.45);
         g.beginPath();
         let on = false;
         for (let k = 0; k <= steps; k++) {
-          const t = this.yaw - (a0 + ((a1 - a0) * k) / steps);
+          const t = this.yaw - ph - (a0 + ((a1 - a0) * k) / steps);
           const x = cx + Math.cos(t) * R, yy = y + Math.sin(t) * ry;
           if (Math.sin(t) >= 0 !== near) {
             on = false;
@@ -681,12 +684,12 @@ export class LayerTower extends AxCanvas {
     this.hair(cx, this.yOf(0) - ry, cx, this.yOf(n - 1) + ry, alpha(th.text, 0.2), 1);
     this.blend(() => {
       g.lineWidth = 1;
-      for (let r = 0; r < n; r++) ell(this.yOf(r), 0, Math.PI * 2, th.text, 0.16);
+      for (let r = 0; r < n; r++) ell(this.yOf(r), 0, Math.PI * 2, th.text, 0.16, RING_PH[r]);
       g.lineWidth = 2;
       for (let r = 0; r < n; r++) {
         const ratio = m.u[c][r] / (m.w[c][r] + 1e-9);
         const v = TOWER(ratio);
-        if (v > 0.005) ell(this.yOf(r), 0, v * Math.PI * 2, ratio > 1e-2 ? th.warn : th.s1, hub.isLit(`layer:${groups[r]}`) ? 0.85 : 0.5);
+        if (v > 0.005) ell(this.yOf(r), 0, v * Math.PI * 2, ratio > 1e-2 ? th.warn : th.s1, hub.isLit(`layer:${groups[r]}`) ? 0.85 : 0.5, RING_PH[r]);
       }
       // older samples share a fixed budget of ink, so a ring's history reads the same early and late in the replay
       const base = Math.min(0.3, 6 / (c + 1));
@@ -695,15 +698,22 @@ export class LayerTower extends AxCanvas {
         const y = this.yOf(r);
         for (let k = 0; k <= c; k++) {
           const ratio = m.u[k][r] / (m.w[k][r] + 1e-9), age = c - k, v = TOWER(ratio) * Math.PI * 2;
-          ell(y, v - 0.025, v + 0.025, ratio > 1e-2 ? th.warn : th.text, Math.min(1, base + 0.75 * Math.pow(0.6, age)));
+          ell(y, v - 0.025, v + 0.025, ratio > 1e-2 ? th.warn : th.text, Math.min(1, base + 0.75 * Math.pow(0.6, age)), RING_PH[r]);
         }
       }
     });
-    // the 1e-3 mark on every ring, joined into a rule down the column
-    const ta = this.yaw - TOWER(1e-3) * Math.PI * 2, tx = cx + Math.cos(ta) * R, tz = Math.sin(ta) * ry, front = Math.sin(ta) >= 0;
-    this.hair(tx, this.yOf(0) + tz, tx, this.yOf(n - 1) + tz, alpha(th.text, front ? 0.6 : 0.3), 1, [2, 2]);
-    for (let r = 0; r < n; r++) this.hair(tx - 2.5, this.yOf(r) + tz, tx + 2.5, this.yOf(r) + tz, th.text, front ? 0.9 : 0.45);
-    this.label("1e-3", tx, this.h - 5, alpha(th.text, 0.5), 7, "center");
+    // the 1e-3 mark on every ring, a short tick across the ring at the ring's own phase
+    g.lineWidth = 1;
+    for (let r = 0; r < n; r++) {
+      const ta = this.yaw - RING_PH[r] - TOWER(1e-3) * Math.PI * 2, y = this.yOf(r), front = Math.sin(ta) >= 0;
+      g.strokeStyle = alpha(th.text, front ? 0.9 : 0.4);
+      g.beginPath();
+      g.moveTo(cx + Math.cos(ta) * (R - 3), y + Math.sin(ta) * (ry - 1));
+      g.lineTo(cx + Math.cos(ta) * (R + 3), y + Math.sin(ta) * (ry + 1));
+      g.stroke();
+    }
+    const la = this.yaw - RING_PH[n - 1] - TOWER(1e-3) * Math.PI * 2;
+    this.label("1e-3", Math.max(12, Math.min(this.w - 12, cx + Math.cos(la) * (R + 5))), this.yOf(n - 1) + Math.sin(la) * ry + 9, alpha(th.text, 0.5), 6.5, "center");
     const r = this.hover && !this.dragging ? this.rowAt(this.hover.y) : null;
     if (r == null) return cardAt(this, this.cv, null, null);
     const ratio = (k: number) => m.u[k][r] / (m.w[k][r] + 1e-9);

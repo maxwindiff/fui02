@@ -548,6 +548,21 @@ export class FleetPods extends AxCanvas {
 /* phase spectra ----------------------------------------------------------------------------------------------- */
 
 const PH_INK: (keyof Theme)[] = ["s4", "s1", "accent", "s2", "s3"];
+const hash = (i: number) => {
+  const v = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+  return v - Math.floor(v);
+};
+
+/**
+ * A spike's strength along row `k` at column `x`: smooth value noise over 10-pixel cells mixed with noise per column,
+ * so the comb fades in and out in irregular patches instead of at one even strength.
+ */
+function shimmer(k: number, x: number) {
+  const u = x / 10, i = Math.floor(u), t = u - i, e = t * t * (3 - 2 * t);
+  const smooth = hash(k * 1000 + i) * (1 - e) + hash(k * 1000 + i + 1) * e;
+  return 0.05 + 0.95 * Math.pow(0.8 * smooth + 0.2 * hash(k * 7919 + x), 2.2);
+}
+
 /** How far a phase runs from the fleet median, as a share of the median compute, at the edges of the spectrum. */
 const SPAN = 0.4;
 
@@ -638,13 +653,14 @@ export class FleetSpectra extends AxCanvas {
       this.label(PH_LABEL[k], G.L - 6, b - h * 0.4, alpha(ink, 0.9), 6.5, "right");
       // each pod as a comb of one-pixel spikes, square-root in count, so the core peaks sharply and the tails thin
       // out. A spike fades toward its tip and the pods add up where they agree, so the shared core burns bright and a
-      // pod off on its own stays faint. Spikes past 75% of the row get a bright cap.
+      // pod off on its own stays faint. The spikes' strength also varies in patches along the row, and spikes past 75%
+      // of the row get a bright cap.
       let top = 1;
       for (let q = 0; q < 8; q++) for (let x = 0; x < cols; x++) top = Math.max(top, n[(q * 5 + k) * cols + x]);
       const fade = g.createLinearGradient(0, b, 0, b - h);
-      fade.addColorStop(0, alpha(ink, 0.2));
-      fade.addColorStop(0.45, alpha(ink, 0.08));
-      fade.addColorStop(1, alpha(ink, 0.015));
+      fade.addColorStop(0, alpha(ink, 0.4));
+      fade.addColorStop(0.45, alpha(ink, 0.15));
+      fade.addColorStop(1, alpha(ink, 0.03));
       const env = new Float32Array(cols);
       this.blend(() => {
         for (let q = 0; q < 8; q++) {
@@ -655,8 +671,10 @@ export class FleetSpectra extends AxCanvas {
             if (!c) continue;
             const hh = Math.sqrt(c / top) * h;
             env[x] = Math.max(env[x], hh);
+            g.globalAlpha = shimmer(k, x);
             g.fillRect(G.L + x, b - hh, 0.8, hh);
           }
+          g.globalAlpha = 1;
         }
       });
       g.fillStyle = alpha(ink, 0.9);
