@@ -1,6 +1,6 @@
 # Process reference: Guardians of the Galaxy UI reel
 
-![Contact sheet: 16 frames across the video](guardians-ui/00-contact-sheet.jpg)
+![Contact sheet: 36 frames across the video](guardians-ui/00-contact-sheet.jpg)
 
 Source: https://www.youtube.com/watch?v=b0ve2nHEVWw (local copy `references/process/TerritoryStudio - Guardians Of The Galaxy ｜ UI Reel ｜ Territory Studio [b0ve2nHEVWw].mp4`). The reel runs 122 s at 720p with no narration. Territory Studio cut it from the screens they designed for Guardians of the Galaxy (2014), with short film clips between them. The screens fall into a few families: the Nova Corps lineup overlay, the Kyln prison control desk (headed SC 43), a tower schematic set in an alien script, the orange spacecraft and cassette screens, magenta symmetric panels, and cyan Nova Corps analysis screens. The scene names are inferred from the film. The reel shows no software, so the notes below describe finished screens. Where a note covers how a screen was made, it is inferred.
 

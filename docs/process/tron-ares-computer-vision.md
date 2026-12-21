@@ -1,6 +1,6 @@
 # Process reference: TRON: Ares computer vision reel
 
-![Contact sheet: 16 frames across the video](tron-ares-computer-vision/00-contact-sheet.jpg)
+![Contact sheet: 36 frames across the video](tron-ares-computer-vision/00-contact-sheet.jpg)
 
 Source: https://www.youtube.com/watch?v=ZCurZKMSwyU (local copy `references/process/Bradley G Munkowitz - TRON： ARES — GMUNK Computer Vision Reel 4K [ZCurZKMSwyU].mp4`). The reel runs 104 s with music and no narration. It collects the computer vision screens that GMUNK and his team made for TRON: Ares (2025). These screens show what the program Ares perceives when it scans people, a city and a storm. GMUNK also led the Oblivion GFX work, so `oblivion-gfx.md` is the closest comparison. The reel shows finished shots only, so any note on how a screen was made is inferred.
 

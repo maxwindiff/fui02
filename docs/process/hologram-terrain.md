@@ -1,6 +1,6 @@
 # Process reference: hologram terrain in Houdini
 
-![Contact sheet: 16 frames across the video](hologram-terrain/00-contact-sheet.jpg)
+![Contact sheet: 36 frames across the video](hologram-terrain/00-contact-sheet.jpg)
 
 Source: https://www.instagram.com/reel/DhLuo4eMFQr/ by mjmurdoc (local copy `references/process/Video by mjmurdoc [DhLuo4eMFQr].mp4`). It runs 111 s and covers about 30 minutes of work in Houdini Indie at roughly 16x. The scene ends as a 9:16 camera view, and the video shows no final render.
 

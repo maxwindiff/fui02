@@ -1,6 +1,6 @@
 # Process reference: Blade Runner 2049 UI reel
 
-![Contact sheet: 16 frames across the video](bladerunner2049-ui/00-contact-sheet.jpg)
+![Contact sheet: 36 frames across the video](bladerunner2049-ui/00-contact-sheet.jpg)
 
 Source: https://www.youtube.com/watch?v=H07HumKRQKE (local copy `references/process/TerritoryStudio - BladeRunner2049 ｜ UI Reel ｜ Territory Studio [H07HumKRQKE].mp4`). The reel runs 94 s with no narration. Territory Studio cut together its screens for Blade Runner 2049 (2017): the LAPD record terminals, the Spinner dashboard, the DNA archive in the records hall, the drone targeting views and a set of flat vector diagrams. Film footage of the same screens is cut in between. The video shows no software, so the notes below describe the screens as built objects. Where a note covers how a screen was made, it is inferred.
 

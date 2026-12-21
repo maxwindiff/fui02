@@ -1,10 +1,10 @@
 # Process reference: FUI circular element, grid and data window in Illustrator
 
-![Part 01, circular element: 16 frames across the video](illustrator-fui-elements/00-contact-sheet-part1.jpg)
+![Part 01, circular element: 36 frames across the video](illustrator-fui-elements/00-contact-sheet-part1.jpg)
 
-![Part 02, background grid: 16 frames across the video](illustrator-fui-elements/00-contact-sheet-part2.jpg)
+![Part 02, background grid: 36 frames across the video](illustrator-fui-elements/00-contact-sheet-part2.jpg)
 
-![Part 03, data window: 16 frames across the video](illustrator-fui-elements/00-contact-sheet-part3.jpg)
+![Part 03, data window: 36 frames across the video](illustrator-fui-elements/00-contact-sheet-part3.jpg)
 
 Source: three time-lapses by Evgeny Rodygin, with local copies in `references/process/`:
 

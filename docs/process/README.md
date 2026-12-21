@@ -1,6 +1,6 @@
 # Process references
 
-Each brief here studies one video or reel. It notes how the screens were built and draws lessons for VX and AX. The videos live in `references/process/` (ignored by git), and every brief starts with a contact sheet of 16 frames across its video and the original URL. The sheets are ignored by git like the other doc images. Palette is left out of the lessons on purpose, because the toolkits' colors are our own choice.
+Each brief here studies one video or reel. It notes how the screens were built and draws lessons for VX and AX. The videos live in `references/process/` (ignored by git), and every brief starts with a contact sheet of 36 frames across its video and the original URL. The sheets are ignored by git like the other doc images. Palette is left out of the lessons on purpose, because the toolkits' colors are our own choice.
 
 ## Film UI reels
 

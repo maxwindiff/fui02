@@ -1,6 +1,6 @@
 # Process reference: Iron Man 3 HUD + GFX process reel
 
-![Contact sheet: 16 frames across the video](iron-man-3-hud-process/00-contact-sheet.jpg)
+![Contact sheet: 36 frames across the video](iron-man-3-hud-process/00-contact-sheet.jpg)
 
 Source: https://www.youtube.com/watch?v=44Og7jmmVxQ (local copy `references/process/Giles Thomas - Iron Man 3 (2013) - Cantina Creative's HUD + GFX Process Ree [44Og7jmmVxQ].mp4`). The reel runs 153 s at 720p with music and no narration. Cantina Creative made the helmet HUDs and suit graphics for Iron Man 3 (2013), and the reel walks through them one segment at a time. A small spaced caps slug in the top left names each segment: MK42_SUIT BOOT UP, MK42_ARM HOLOGRAM, MK42_HELMET SCAN, STARK_EXTERNAL HUD, MK42_FLIGHT POWER, MK42_DIAGNOSTIC GFX, MK42_HELICOPTER HOLOGRAM, MK33_GINSU HUD ANIMATION, MK40_SHOTGUN HUD DESIGN and MK40_SHOTGUN HUD ANIMATION. Inside a segment the reel usually steps from a sketch or a 3D viewport, through isolated elements on black, to the composite over Tony's face, and then to the film shot.
 

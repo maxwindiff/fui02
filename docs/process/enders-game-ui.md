@@ -1,6 +1,6 @@
 # Process reference: Ender's Game UI reel by Ash Thorp
 
-![Contact sheet: 16 frames across the video](enders-game-ui/00-contact-sheet.jpg)
+![Contact sheet: 36 frames across the video](enders-game-ui/00-contact-sheet.jpg)
 
 Source: https://www.youtube.com/watch?v=d6N8x-AbLMc (local copy `references/process/ASH THORP  - ENDER'S GAME [d6N8x-AbLMc].mp4`). The reel runs 105 s with music and no narration. Ash Thorp, the lead motion graphics designer on Ender's Game (2013), cut it from the film's screen graphics. The closing credits name Jayse Hansen, Ryan Cashman, Navarro Parker, Alasdair Willson and Paul Beaudry, with G-Creative, Digital Domain and Goldtooth. Half the reel shows renders on black: an asteroid analysis, a radial target, a gyroscope, a globe, a red hive sphere, a flight HUD, a column of analysis text and the title. The other half shows the same graphics in the film, on the Battle School rankings wall, on glass cockpit screens and on tilted tactical panels, along with green-screen footage of the gesture control. The video shows no software. Notes about how a screen was made are inferred.
 

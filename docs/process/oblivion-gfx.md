@@ -1,6 +1,6 @@
 # Process reference: Oblivion GFX UI/HUD montage
 
-![Contact sheet: 16 frames across the video](oblivion-gfx/00-contact-sheet.jpg)
+![Contact sheet: 36 frames across the video](oblivion-gfx/00-contact-sheet.jpg)
 
 Source: https://www.youtube.com/watch?v=j3r4GE1KDtk (local copy `references/process/TheCGBros - CGI & VFX Breakdowns： ＂Oblivion： GFX UI⧸HUD Montage＂ by - GM [j3r4GE1KDtk].mp4`). The montage runs 155 s with no narration. It strings together finished screens from Oblivion (2013) by GMUNK and the Oblivion GFX team: the Light Table, the drone console, the bubbleship HUD and the bike HUD, cut with film footage of the same screens. The video shows no software, so the notes below describe the screens as built objects. Where a note covers how a screen was made, it is inferred.
 
