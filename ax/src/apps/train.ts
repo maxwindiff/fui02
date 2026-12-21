@@ -1,7 +1,7 @@
-import { AxCanvas, alpha, el, fmt, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
+import { AxCanvas, alpha, el, fmt, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt, reducedMotion } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
-import { FleetPods, FleetSpectra, fleetJob } from "./fleet";
+import { FleetFloor, FleetSpectra, fleetJob } from "./fleet";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -605,6 +605,14 @@ export class LayerTower extends AxCanvas {
       const p: Spot = { x: rc.left + this.pad.l / 2, y: rc.top + this.yOf(r), w: this.pad.l - 6, h: this.gap() - 1, kind: "row" };
       return within(this, p) ? p : null;
     });
+    // the tower turns slowly on its own, a full turn in about a minute, and holds still while dragged
+    this.whileConnected(() =>
+      ticker.add((dt) => {
+        if (this.dragging || reducedMotion.matches) return;
+        this.yaw -= dt * 0.1;
+        this.invalidate();
+      }),
+    );
     let d: { x: number; yaw: number } | null = null;
     this.cv.addEventListener("pointerdown", (e) => {
       d = { x: e.clientX, yaw: this.yaw };
@@ -1066,7 +1074,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
           <span slot="fold" class="t5" id="tr-fold-loss"></span>
           <tr-loss></tr-loss>
         </ax-panel>
-        <ax-panel code="T2" title="Pods" sub="Stragglers" foldable>
+        <ax-panel code="T2" title="Racks" sub="Floor" foldable>
           <tr-racks class="fill"></tr-racks>
         </ax-panel>
       </ax-split>
@@ -1411,7 +1419,7 @@ export async function loadTrain() {
 
 export function defineTrain() {
   const defs: [string, CustomElementConstructor][] = [
-    ["tr-loss", TrainLoss], ["tr-racks", FleetPods], ["tr-phases", FleetSpectra], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
+    ["tr-loss", TrainLoss], ["tr-racks", FleetFloor], ["tr-phases", FleetSpectra], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
   ];
   for (const [n, c] of defs) if (!customElements.get(n)) customElements.define(n, c);
 }
