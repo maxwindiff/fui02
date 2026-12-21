@@ -1,5 +1,5 @@
 import "../ax/fonts";
-import { AxCanvas, Zoom, layoutsIn, type Layouts, defineAll, el, morph, swap, assemble, mountDevPanel, onData, setText, ticker, hub, dropCard, Analyzer, type AxIssues, type AxLinks } from "../ax";
+import { AxCanvas, Zoom, Orbit, defineAll, el, morph, swap, assemble, mountDevPanel, onData, setText, ticker, hub, dropCard, Analyzer, type AxIssues, type AxLinks } from "../ax";
 import "./apps.css";
 
 defineAll();
@@ -54,7 +54,7 @@ let analyzer: Analyzer | undefined;
 let token = 0;
 const zoom = new Zoom(stage);
 const layout = document.getElementById("layout") as HTMLElement & { value: string };
-let lay: Layouts | null = null;
+let orbit: Orbit | null = null;
 
 function teardown() {
   unmount?.();
@@ -67,7 +67,7 @@ function teardown() {
   dropCard();
   hub.clear();
   ctx.replaceChildren();
-  lay = null;
+  orbit = null;
   syncLayout();
 }
 
@@ -94,12 +94,9 @@ async function open(name: string) {
     links.source = (id) => stage.querySelector<AxIssues>("ax-issues")?.rowPoint(id) ?? null;
     stage.replaceChildren();
     unmount = mount(stage, ctx, analyzer);
-    lay = layoutsIn(stage);
-    layout.hidden = !lay;
-    if (lay) {
-      layout.setAttribute("options", lay.options);
-      layout.value = lay.mode;
-    }
+    orbit = Orbit.in(stage);
+    layout.hidden = !orbit;
+    if (orbit) layout.value = orbit.mode;
     syncLayout();
     const zoomable = !stage.querySelector(".sec-grid");
     zoom.attach(zoomable);
@@ -111,15 +108,13 @@ async function open(name: string) {
 }
 
 tabs.addEventListener("change", () => open(tabs.value));
-layout.addEventListener("change", () => lay?.set(layout.value, () => zoom.clear()));
-/** Faint leaders persist while an orbit shows, and the segment marks a mode the stage is too narrow for. */
+layout.addEventListener("change", () => orbit?.set(layout.value === "orbit" ? "orbit" : "grid", () => zoom.clear()));
+/** Faint leaders persist while an orbit shows, and the segment marks an orbit the stage is too narrow for. */
 function syncLayout() {
-  links.persist = !!lay?.persist;
-  layout.classList.toggle("is-narrow", !!lay && lay.mode !== "grid" && !lay.active);
+  links.persist = !!orbit?.active;
+  layout.classList.toggle("is-narrow", orbit?.mode === "orbit" && !orbit.active);
 }
 stage.addEventListener("orbit", syncLayout);
-/** An app that builds its stage anew for a layout mode asks for itself to be opened again. */
-stage.addEventListener("ax-reopen", () => open(tabs.value));
 
 const app = document.getElementById("app")!;
 const devBtn = document.getElementById("dev-btn")!;

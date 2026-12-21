@@ -75,7 +75,7 @@ A finding can carry a diagram. The app gives the finding an `art` key and regist
 
 A custom canvas view extends `AxCanvas` and implements `draw(th)`. The base class sizes the backing store, tracks the pointer in `this.hover` and redraws only after `invalidate()`. `describe()` returns the text a screen reader announces for the canvas.
 
-The status line's right side reports on the canvas under the pointer, or on the last one the pointer was over, which the base class keeps in `AxCanvas.focus`. It reads the canvas's `stateName()`, by default its panel's title, and `state()`, a list of short keys and values. The default gives the pointer's position in pixels. A view overrides `state()` with its camera, window or scroll and with what lies under the pointer in the data's own terms: the 3D views give yaw, altitude and zoom, the run terrain adds its preset, pan, heatmap morph and the rack and step under the pointer, and the trace gives its window, zoom, scroll and the time and lane under the pointer. The app checks the focused view every frame, so a drag reads live.
+The status line's right side reports on the canvas under the pointer, or on the last one the pointer was over, which the base class keeps in `AxCanvas.focus`. It reads the canvas's `stateName()`, by default its panel's title, and `state()`, a list of short keys and values. The default gives the pointer's position in pixels. A view overrides `state()` with its camera, window or scroll and with what lies under the pointer in the data's own terms: the 3D views give yaw, altitude and zoom, and the trace gives its window, zoom, scroll and the time and lane under the pointer. The app checks the focused view every frame, so a drag reads live.
 
 The scale module holds the pieces most plots need:
 
@@ -171,7 +171,7 @@ Marks drawn inside `AxCanvas.blend(draw)` add up where they overlap. On a dark p
 - Sim's joints panel folds every pass of every truck onto one cycle beside the tracking plot, and the scene draws the bucket-tip paths of the last eight passes, each at two thirds of the strength of the one after it.
 - The Binary graph's edges and the listing's branch lines brighten where they converge, and the rings beside Train's update ratio history where they cross.
 
-The leader overlay draws its lines without blending, since a blend mode on a full-screen overlay makes the browser composite the whole page under it on every frame of a leader's animation.
+The leader overlay does the same in SVG, with `mix-blend-mode: screen` on its paths, or multiply on a light palette.
 
 ### Canvas and 3D views
 
@@ -235,7 +235,7 @@ The loop runs only while blink or pulse is on, and stops for reduced motion.
 Views in an app share records by id, such as `rank:3`, `slice:1:0:812` or `head:9:6`, through `src/ax/hub.ts`. Hovering or selecting a record lights it in every view showing it. Each view registers an anchor, a function from a record id to a viewport point. `AxLinks` draws SVG leader lines between the points:
 
 1. Between panels, a leader leaves the source panel by the edge facing the target, runs along the gutter, and turns into the target. A target below or above takes the gutter under or over the source first, since layouts split into rows of panels. Within a panel, a leader leaves sideways and bends at 45 degrees.
-2. The stretches of a leader that cross a panel draw at 70% strength through an SVG mask, so lines over plots and small text stay quieter. Gutter stretches draw at full strength. All the lines share one masked group, since a mask on each line costs a pass over the whole screen per line.
+2. The stretches of a leader that cross a panel draw at 70% strength through an SVG mask, so lines over plots and small text stay quieter. Gutter stretches draw at full strength.
 3. With `pathLength="1"` and `stroke-dasharray: 1`, the line traces out from the source over 90 ms, with a short white pulse at its head.
 4. A lock closes on the target by scaling in toward it over 120 ms, then holds still. It keeps inside its panel and the viewport.
 
@@ -306,41 +306,7 @@ The script sets `AxCanvas.arriveAt` on each canvas, and the canvas reads its rev
 - The tab-entry assembly starts the panels one after another from the middle of the stage outwards, 40 ms apart.
 - Zoom still works, and the zoomed panel keeps its orbit frame.
 
-`set(mode)` switches between `grid` and `orbit` through `morph()`, so the panels fly between their boxes, and the choice persists per app. The stage shows the grid while it is narrower than `Orbit.MIN` (1150 px), whatever the choice, and switches back when it widens. The stage fires `orbit` with `detail` true or false whenever the layout it shows changes. RE has an orbit. In RE's orbit the graph's callees and notes leave its blocks and float in two callout columns beside it. Each callout runs a spine of its own into every block it names, and a column pinned over a graph wider than the view stands on a backdrop.
-
-`Collage` lays out parts that overlap and cut into each other. An app builds one with `new Collage(root, places)`, where `places` maps each child's `data-at` name to a box `[x, y, w, h]` or a disc `[cx, cy, r]` in px of a 1428 by 833 stage. On every resize the collage scales the places to the root:
-
-- Boxes stretch with each axis. Discs scale with the smaller axis, so they stay round.
-- A part listed later sits above the parts listed before it.
-- A part marked `data-bite` cuts a notch out of each panel below it that it overlaps, 6 px wider than the part, through a `clip-path`. The lower panel's frame then stops short of the part, and the void shows around it.
-- The lower panel's contents step back from the edge that the part comes in over least deeply, so the notch falls on empty frame. When that edge would lose nearly half the panel, the contents stay and the part covers them.
-- Zoom still works, and a zoomed or docked panel drops its notch.
-- The tab-entry assembly starts the panels from the middle of the stage outwards, as in an orbit.
-- `set(places)` moves the parts to new places. Run inside `morph()`, it flies the panels there.
-
-The workbench header carries a layout segment for any app that offers layout modes. An app offers them by passing an object with `options`, `mode`, `active`, `persist` and `set()` to `offerLayouts(root, ...)`, and an orbit offers GRID | ORBIT this way. An app whose modes need a different set of views builds its stage for the chosen mode and fires `ax-reopen` on the stage from `set()`, and the workbench then opens the app again.
-
-Interp has a single layout built from overlapping parts. It offers two prompts, CODE and then IOI:
-
-- A hero panel at the top left or upper centre switches between attention arcs, attention chords, answer rings and the logit lens.
-- The findings panel and the prompt never move. A dock row of plain panels stands under or around the hero.
-- Two or three floats cascade beside the hero without a frame of their own, each with a tag for the selected head's value in it.
-- A disc sits on a seam of the hero: the selected head's attention as a polar disc, or all 144 heads' scores in one metric as a wheel.
-
-Opening a finding moves the panels through `morph()` to a scene for its kind. The leader overlay hides while the panels fly, and the finding's ripple plays again once they land:
-
-| Finding | Hero | Floats | Disc |
-|---|---|---|---|
-| none open | logit lens, top left | output logits, DLA, pattern | polar |
-| induction heads, previous-token heads | chords, upper centre | head scores, pattern | wheel of that score |
-| heads that write the answer or the foil | arcs, top left | DLA, ablation, output logits | wheel of DLA |
-| heads the answer depends on | arcs, top left | ablation, DLA, pattern | wheel of ablation |
-| answer appears at layer N | rings, upper centre | output logits, answer by layer | none |
-| low-confidence prediction | logit lens, top left | output logits, DLA, answer by layer | none |
-
-The other panels dock or hide, among them the attention thumbnails and the DLA, ablation and induction grids. A finding about heads also selects its first head.
-
-The views share the hub's record ids, so a head, token or layer lit in one lights in every other. On a stage of another size the collage scales the places from its 1428 by 833 reference.
+`set(mode)` switches between `grid` and `orbit` through `morph()`, so the panels fly between their boxes, and the choice persists per app. The stage shows the grid while it is narrower than `Orbit.MIN` (1150 px), whatever the choice, and switches back when it widens. The stage fires `orbit` with `detail` true or false whenever the layout it shows changes, and `Orbit.in(scope)` finds the orbit on a stage. The workbench puts a GRID | ORBIT segment in its header for apps that have one, Interp and RE. In RE's orbit the graph's callees and notes leave its blocks and float in two callout columns beside it. Each callout runs a spine of its own into every block it names, and a column pinned over a graph wider than the view stands on a backdrop. In Interp's orbit the pattern view answers for its head at the head's name, so the faint leaders of a head selection end there.
 
 `unfold(node)` types the children of `node` in row by row. Each row wipes in from the left in six steps, 28ms after the row above it. Opened findings and dev panel sections use it.
 

@@ -47,8 +47,8 @@ export class AxLinks extends AxElement {
   /** When each lock without a ripple landed, so the overlay, which is rebuilt on every data tick, keeps its timing. */
   private born = new Map<string, number>();
   /** The groups drawn last, and groups that went away and are fading out, with the time they went. */
-  private shown = new Map<string, SVGGElement[]>();
-  private dying = new Map<string, { g: SVGGElement[]; t: number }>();
+  private shown = new Map<string, SVGGElement>();
+  private dying = new Map<string, { g: SVGGElement; t: number }>();
   private sig = "";
   /** The groups drawn last for a hover or a preview, which go without fading out. */
   private quick = new Set<string>();
@@ -198,22 +198,21 @@ export class AxLinks extends AxElement {
     for (const [k, t] of this.dying) if (now - t.t > 160) this.dying.delete(k);
     for (const [k, g] of this.shown)
       if (!groups.has(k) && !this.dying.has(k) && !this.quick.has(k)) {
-        for (const e of g) e.classList.add("is-out");
+        g.classList.add("is-out");
         this.dying.set(k, { g, t: now });
       }
     for (const k of groups.keys()) this.dying.delete(k);
     this.born = alive;
     this.quick = quick;
-    const sig = `${Math.round(hub.lock?.t0 ?? 0)};${lk};${mask};${[...groups].map(([k, g]) => `${k}@${g.sig}`).join(";")};${[...this.dying.keys()].join(";")}`;
+    const sig = `${lk};${mask};${[...groups].map(([k, g]) => `${k}@${g.sig}`).join(";")};${[...this.dying.keys()].join(";")}`;
     if (sig === this.sig) return;
     this.sig = sig;
     this.root.style.setProperty("--lk", lk);
-    // the lines of every group share one masked layer, since a mask on each line costs a full-screen pass per line
-    const next = new Map<string, SVGGElement[]>();
+    const next = new Map<string, SVGGElement>();
     for (const [k, g] of groups) {
-      const lines = svg("g"), marks = svg("g");
-      for (const n of g.nodes()) (n.classList.contains("links__path") || n.classList.contains("links__pulse") ? lines : marks).append(n);
-      next.set(k, [lines, marks]);
+      const el = svg("g");
+      el.append(...g.nodes());
+      next.set(k, el);
     }
     this.shown = next;
     const m = svg("mask", { id: "ax-links-mask", maskUnits: "userSpaceOnUse", x: 0, y: 0, width: innerWidth, height: innerHeight });
@@ -221,10 +220,7 @@ export class AxLinks extends AxElement {
     for (const b of panes) m.append(svg("rect", { x: b.left, y: b.top, width: b.width, height: b.height, fill: "#b3b3b3" }));
     const defs = svg("defs");
     defs.append(m);
-    const all = [...[...this.dying.values()].map((d) => d.g), ...next.values()];
-    const masked = svg("g", { mask: "url(#ax-links-mask)" });
-    masked.append(...all.map(([lines]) => lines));
-    this.root.replaceChildren(defs, masked, ...all.map(([, marks]) => marks));
+    this.root.replaceChildren(defs, ...[...this.dying.values()].map((d) => d.g), ...next.values());
     clearTimeout(this.outTimer);
     if (this.dying.size) this.outTimer = window.setTimeout(() => this.draw(), 170);
   }
@@ -300,7 +296,10 @@ export class AxLinks extends AxElement {
     if (!o.soft && !faint) base.setAttribute("pathLength", "1");
     if (o.pulse) nodes.push(svg("path", { d, pathLength: 1, class: "links__pulse" }));
     const at = `${Math.round(o.at - now)}ms`;
-    for (const n of nodes) n.style.setProperty("--at", faint ? `${Math.max(-1e4, Math.round(o.faint! - now))}ms` : at);
+    for (const n of nodes) {
+      n.style.setProperty("--at", faint ? `${Math.max(-1e4, Math.round(o.faint! - now))}ms` : at);
+      n.setAttribute("mask", "url(#ax-links-mask)");
+    }
     return [...nodes, ...this.lock(t, sev, o.at, now)];
   }
 }

@@ -1,5 +1,4 @@
-import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, type Analyzer, type Job, cellAt, CellMorph, Collage, morph, type Place } from "../ax";
-import { HeadBars, RankChart, HeadWheel, LayerRings, AttnArcs, HeadPolar, ChordBloom } from "./interp-views";
+import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Orbit, type Slot } from "../ax";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];
@@ -14,8 +13,8 @@ interface InterpData { model: string; layers: number; heads: number; d_model: nu
  * arcs. `layer` is the logit-lens cursor, and `mode` picks what the lens grid shows.
  */
 export const ip = { d: null as InterpData | null, p: 0, head: [9, 6] as [number, number], query: -1, pin: -1, layer: 11, mode: "lens" as "lens" | "mlp" };
-export const P = () => ip.d!.prompts[ip.p];
-export const show = (s: string) => s.replace(/\n/g, "↵").replace(/ /g, "·");
+const P = () => ip.d!.prompts[ip.p];
+const show = (s: string) => s.replace(/\n/g, "↵").replace(/ /g, "·");
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 /** A token for the hover card, where a token of spaces alone shows them as open boxes. */
 const cardTok = (s: string) => (s.trim() ? show(s) : show(s).replace(/·/g, "␣"));
@@ -31,7 +30,7 @@ function tokNode(tag: "span" | "b", cls: string, s: string) {
  * Draws a token on a canvas with the font already set, dimming the dots standing in for spaces. `align` right
  * ends the token at `x`.
  */
-export function drawTok(g: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, dim: string, align: "left" | "right" = "left") {
+function drawTok(g: CanvasRenderingContext2D, s: string, x: number, y: number, color: string, dim: string, align: "left" | "right" = "left") {
   const t = show(s);
   let cx = align === "right" ? x - g.measureText(t).width : x;
   g.textAlign = "left";
@@ -44,8 +43,8 @@ export function drawTok(g: CanvasRenderingContext2D, s: string, x: number, y: nu
   }
 }
 
-export function changed() {
-  for (const n of document.querySelectorAll(TAGS.map(([t]) => t).join(", "))) (n as AxCanvas).invalidate();
+function changed() {
+  for (const n of document.querySelectorAll("ip-lens, ip-thumbs, ip-pattern, ip-grid, ip-scatter")) (n as AxCanvas).invalidate();
 }
 
 /* motion ------------------------------------------------------------------------------------------------------- */
@@ -87,7 +86,7 @@ function redrawFor(c: AxCanvas, ms: number) {
 }
 
 /** Four corner brackets around the box centred on (`x`, `y`), `w` by `h`, with arms of length `k`. */
-export function brackets(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number) {
+function brackets(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number) {
   g.beginPath();
   for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
     const cx = x + (sx * w) / 2, cy = y + (sy * h) / 2;
@@ -565,7 +564,7 @@ export class LensGrid extends AxCanvas {
       if (ms < colStart(T - 1, T) + r * ROW) continue;
       const u = (Math.log(med[r]) - lo) / (hi - lo || 1);
       g.fillStyle = alpha(th.s2, 0.75 * (0.3 + 0.7 * clamp(cy - r + 2)));
-      g.fillRect(hx, rTop + (r + 0.5) * rh - 1.5, Math.max(1, 2 + u * (bw - 2)), Math.min(3, rh - 1));
+      g.fillRect(hx, rTop + r * rh, Math.max(1, 2 + u * (bw - 2)), rh - 1);
     }
     const num = (v: number) => (v < 10 ? v.toFixed(1) : fmt(Math.round(v)));
     this.label(num(med[0]), this.w - 4, rTop + 2, alpha(th.text, 0.45), 6.5, "right");
@@ -1007,6 +1006,49 @@ export class HeadGrid extends AxCanvas {
   }
 }
 
+/* induction vs previous-token scatter ------------------------------------------------------------------------ */
+
+export class HeadScatter extends AxCanvas {
+  private pt(l: number, h: number) {
+    const d = ip.d!;
+    const L = 22, B = this.h - 14;
+    return { x: L + d.prev_token[l][h] * (this.w - L - 6), y: B - d.induction[l][h] * (B - 10) };
+  }
+
+  protected setup() {
+    this.listen(hub, "change", () => this.invalidate());
+    hub.anchor((id) => {
+      if (!ip.d || !this.isConnected || !id.startsWith("head:")) return null;
+      const [l, h] = id.slice(5).split(":").map(Number);
+      const p = this.pt(l, h);
+      const rc = this.cv.getBoundingClientRect();
+      const q: Spot = { x: rc.left + p.x, y: rc.top + p.y, r: 3.5, kind: "point" };
+      return within(this, q) ? q : null;
+    });
+  }
+
+  protected draw(th: Theme) {
+    const d = ip.d;
+    if (!d) return;
+    const g = this.g;
+    const L = 22, B = this.h - 14;
+    this.hair(L, B, this.w - 4, B, th.line);
+    this.hair(L, 8, L, B, th.line);
+    this.label("PREV-TOKEN →", this.w - 4, this.h - 5, alpha(th.text, 0.45), 7, "right");
+    this.label("IND", 0, 10, alpha(th.text, 0.45), 7);
+    for (let l = 0; l < d.layers; l++)
+      for (let h = 0; h < d.heads; h++) {
+        const p = this.pt(l, h);
+        const lit = hub.isLit(`head:${l}:${h}`);
+        g.fillStyle = alpha(l < 4 ? th.s3 : l < 8 ? th.s1 : th.s2, lit ? 1 : 0.6);
+        g.beginPath();
+        g.arc(p.x, p.y, lit ? 3.5 : 2, 0, Math.PI * 2);
+        g.fill();
+        if (lit || d.induction[l][h] > 0.6 || d.prev_token[l][h] > 0.5) this.label(`${l}.${h}`, p.x + 4, p.y - 4, lit ? th.text : alpha(th.text, 0.6), 7);
+      }
+  }
+}
+
 /* analyst ---------------------------------------------------------------------------------------------------- */
 
 function interpJobs(): Job[] {
@@ -1025,7 +1067,8 @@ function interpJobs(): Job[] {
     run: function* () {
       const heads = all.filter(([l, h]) => d.induction[l][h] > 0.4).sort((a, b) => d.induction[b[0]][b[1]] - d.induction[a[0]][a[1]]);
       yield 0.5;
-      const hurt = repeated ? heads.filter(([l, h]) => repeated!.ablate[l][h] < -0.3) : [];
+      const ind = d.prompts.find((x) => x.id === "induct")!;
+      const hurt = heads.filter(([l, h]) => ind.ablate[l][h] < -0.3);
       return [{
         id: "induct", job: "induction scan", severity: "info", title: `${heads.length} induction heads`, metric: d.induction[heads[0][0]][heads[0][1]].toFixed(2), where: name(heads[0]),
         facts: [
@@ -1148,205 +1191,69 @@ function interpJobs(): Job[] {
 
 /* page ------------------------------------------------------------------------------------------------------- */
 
-/** The prompts the tab offers, in order. The induction scan also reads the repeated-text prompt. */
-const SHOWN = ["code", "ioi"];
-let repeated: Prompt | undefined;
-
 export async function loadInterp() {
   if (ip.d) return;
-  const d: InterpData = await (await fetch("./data/interp.json")).json();
-  repeated = d.prompts.find((x) => x.id === "induct");
-  d.prompts = SHOWN.map((id) => d.prompts.find((x) => x.id === id)!).filter(Boolean);
-  ip.d = d;
-  ip.layer = d.layers - 1;
+  ip.d = await (await fetch("./data/interp.json")).json();
+  ip.layer = ip.d!.layers - 1;
 }
-
-const TAGS: [string, CustomElementConstructor][] = [
-  ["ip-lens", LensGrid], ["ip-thumbs", HeadThumbs], ["ip-pattern", PatternView], ["ip-grid", HeadGrid],
-  ["ip-bars", HeadBars], ["ip-rank", RankChart], ["ip-wheel", HeadWheel], ["ip-rings", LayerRings], ["ip-arcs", AttnArcs], ["ip-polar", HeadPolar], ["ip-bloom", ChordBloom],
-];
 
 export function defineInterp() {
-  for (const [n, c] of TAGS) if (!customElements.get(n)) customElements.define(n, c);
+  for (const [n, c] of [["ip-lens", LensGrid], ["ip-thumbs", HeadThumbs], ["ip-pattern", PatternView], ["ip-grid", HeadGrid], ["ip-scatter", HeadScatter]] as [string, CustomElementConstructor][])
+    if (!customElements.get(n)) customElements.define(n, c);
 }
 
-/* layouts ------------------------------------------------------------------------------------------------------ */
-
-const prompt = () => `
-  <ax-panel code="I1" title="Prompt" sub="Tokens" class="ip-prompt" data-at="I1">
-    <ax-segment slot="head" id="ip-prompt"></ax-segment>
-    <div class="ip-toks" id="ip-toks"></div>
-  </ax-panel>`;
-const panel = (code: string, title: string, sub: string, body: string) => `<ax-panel code="${code}" title="${title}" sub="${sub}" data-at="${code}">${body}</ax-panel>`;
-
-type HeroMode = "arcs" | "bloom" | "rings" | "lens";
-const HERO: Record<HeroMode, [tag: string, title: string, sub: string]> = {
-  arcs: ["ip-arcs", "Attention", "Arcs"], bloom: ["ip-bloom", "Attention", "Chords"], rings: ["ip-rings", "Answer", "Rings"], lens: ["ip-lens", "Logit", "Lens"],
+/** Interp in orbit: the prompt across the top, the lens on the left, the thumbnails beside it, the pattern in the middle, findings on the right and the score grids along the bottom. */
+const ORBIT: Record<string, Slot> = {
+  I1: [0.345, 0, 0.655, 0.19],
+  I2: [0, 0, 0.32, 0.64],
+  I3: [0.345, 0.235, 0.18, 0.33],
+  I5: [0.545, 0.235, 0.25, 0.43, "bare"],
+  I4: [0.815, 0.235, 0.185, 0.43],
+  I6: [0, 0.72, 0.2, 0.28],
+  I7: [0.4, 0.72, 0.2, 0.28],
+  I8: [0.8, 0.72, 0.2, 0.28],
 };
-
-/**
- * Scenes of the mix layout. The hero sits at the top left (`tl`) or the upper centre (`uc`). The `floats` cascade
- * beside it, each overlapping the one before and tagged with the selected head's value there, and the `dock` panels
- * line up in a rigid row. A `disc` sits on a seam of the hero: the selected head's attention as a polar disc, or every
- * head's score in that metric as a wheel. Opening a finding moves the panels to the scene for the finding's kind.
- */
-type Metric = "induction" | "prev" | "dla" | "ablate";
-interface Scene { at: "tl" | "uc"; hero: HeroMode; floats: string[]; dock: string[]; scores?: "induction" | "prev"; disc?: "polar" | Metric }
-const SCENES: Record<string, Scene> = {
-  base: { at: "tl", hero: "lens", floats: ["I10", "I6", "I5"], dock: ["I9", "I7", "I8"], disc: "polar" },
-  induct: { at: "uc", hero: "bloom", floats: ["I8", "I5"], dock: ["I9", "I3", "I11", "I10"], scores: "induction", disc: "induction" },
-  prev: { at: "uc", hero: "bloom", floats: ["I8", "I5"], dock: ["I9", "I3", "I11", "I10"], scores: "prev", disc: "prev" },
-  dla: { at: "tl", hero: "arcs", floats: ["I6", "I7", "I10"], dock: ["I5", "I9", "I8"], disc: "dla" },
-  ablate: { at: "tl", hero: "arcs", floats: ["I7", "I6", "I5"], dock: ["I9", "I10", "I8"], disc: "ablate" },
-  emerge: { at: "uc", hero: "rings", floats: ["I10", "I9"], dock: ["I5", "I6", "I7", "I11"] },
-  conf: { at: "tl", hero: "lens", floats: ["I10", "I6", "I9"], dock: ["I5", "I7", "I8"] },
-};
-/*
- * Each float overlaps the bottom corner of the one before it, where a ranked list has its smallest rows, so the
- * pattern and the answer chart come last in a cascade. At the top left the disc sits where the hero, the first float
- * and the last meet, and at the upper centre it hangs from the hero's bottom edge over the dock.
- */
-const MIX_AT: Record<Scene["at"], { hero: Place; floats: Place[]; dock: Place[]; disc: Place }> = {
-  tl: {
-    hero: [0, 100, 760, 470],
-    floats: [[752, 124, 380, 330], [1040, 380, 388, 150], [860, 520, 568, 313]],
-    dock: [[0, 578, 248, 255], [254, 578, 248, 255], [508, 578, 252, 255]],
-    disc: [770, 452, 78],
-  },
-  uc: {
-    hero: [258, 100, 842, 470],
-    floats: [[24, 330, 388, 300], [950, 360, 478, 264]],
-    dock: [[0, 100, 250, 200], [0, 640, 470, 193], [476, 640, 470, 193], [952, 640, 476, 193]],
-    disc: [679, 600, 76],
-  },
-};
-const sceneOf = (finding: string | undefined) => (finding && SCENES[finding.split(":")[0]] ? finding.split(":")[0] : "base");
-
-function mixPlaces(s: Scene) {
-  const m = MIX_AT[s.at];
-  const out: Record<string, Place> = { I1: [0, 0, 1428, 92], I4: [1140, 100, 288, 250] };
-  s.dock.forEach((c, i) => (out[c] = m.dock[i]));
-  out.I2 = m.hero;
-  s.floats.forEach((c, i) => {
-    const [x, y] = (out[c] = m.floats[i]);
-    out[`t:${c}`] = [x, y - 22, 132, 16];
-  });
-  if (s.disc) out[s.disc === "polar" ? "polar" : "wheel"] = m.disc;
-  return out;
-}
-
-const MIX_HTML = prompt() +
-  `<ax-panel code="I2" title="Attention" sub="Arcs" data-at="I2" class="ip-hero">
-    <ax-segment slot="head" id="ip-hero" options="${Object.keys(HERO).map((k) => `${k}=${k.toUpperCase()}`).join(",")}"></ax-segment>
-    <ax-segment slot="head" id="ip-mode" options="lens=TOP-1,mlp=MLP"></ax-segment>
-    ${Object.entries(HERO).map(([k, [tag]]) => `<${tag} class="fill" data-hero="${k}"></${tag}>`).join("")}
-  </ax-panel>` +
-  panel("I4", "Findings", "Scan", `<ax-issues class="fill"></ax-issues>`) +
-  panel("I3", "Attention", "All heads", `<ip-thumbs class="fill"></ip-thumbs>`) +
-  panel("I5", "Pattern", "Selected head", `<ip-pattern class="fill"></ip-pattern>`) +
-  panel("I6", "Direct", "Attribution", `<ip-bars metric="dla" class="fill"></ip-bars>`) +
-  panel("I7", "Ablation", "Sweep", `<ip-bars metric="ablate" class="fill"></ip-bars>`) +
-  panel("I8", "Induction", "Top heads", `<ip-bars metric="induction" class="fill"></ip-bars>`) +
-  panel("I9", "Answer", "By layer", `<ip-rank class="fill"></ip-rank>`) +
-  panel("I10", "Output", "Logits", `<ip-bars metric="next" class="fill"></ip-bars>`) +
-  panel("I11", "Head", "Scores", `<div class="ip-row">${["dla", "ablate", "induction"].map((m) => `<ip-grid metric="${m}" class="fill"></ip-grid>`).join("")}</div>`) +
-  ["I5", "I6", "I7", "I8", "I9", "I10"].map((c) => `<b class="ip-flow" data-at="t:${c}" data-bite></b>`).join("") +
-  `<div class="ip-disc" data-at="polar" data-bite><ip-polar class="fill"></ip-polar></div>` +
-  `<div class="ip-disc" data-at="wheel" data-bite><ip-wheel class="fill"></ip-wheel></div>`;
-
-/**
- * Wires the mix layout's hero and scenes. The hero's segment switches its view in place, and an opened finding moves
- * the panels to its scene through `morph()`.
- */
-function mountMix(root: HTMLElement, collage: Collage, moved: () => void) {
-  let scene = "";
-  const heroSeg = root.querySelector("#ip-hero") as HTMLElement & { value: string };
-  const hero = root.querySelector<HTMLElement>('[data-at="I2"]')!;
-  const lensSeg = root.querySelector<HTMLElement>("#ip-mode")!;
-  const setHero = (m: HeroMode) => {
-    heroSeg.setAttribute("value", m);
-    for (const v of hero.querySelectorAll<AxCanvas>("[data-hero]")) {
-      v.hidden = v.dataset.hero !== m;
-      if (!v.hidden) v.invalidate();
-    }
-    lensSeg.hidden = m !== "lens";
-    hero.setAttribute("title", HERO[m][1]);
-    hero.setAttribute("sub", HERO[m][2]);
-  };
-  heroSeg.addEventListener("change", () => setHero(heroSeg.value as HeroMode));
-  const apply = (key: string) => {
-    const s = SCENES[key];
-    scene = key;
-    root.dataset.scene = key;
-    setHero(s.hero);
-    if (s.scores) {
-      const p = root.querySelector<HTMLElement>('[data-at="I8"]')!;
-      p.setAttribute("title", s.scores === "prev" ? "Prev token" : "Induction");
-      p.querySelector("ip-bars")!.setAttribute("metric", s.scores);
-    }
-    if (s.disc && s.disc !== "polar") root.querySelector("ip-wheel")!.setAttribute("metric", s.disc);
-    for (const n of root.querySelectorAll<HTMLElement>(":scope > ax-panel[data-at]")) {
-      const f = s.floats.includes(n.dataset.at!);
-      n.toggleAttribute("data-bite", f);
-      n.classList.toggle("is-float", f);
-      if (f) n.setAttribute("variant", "rail");
-      else n.removeAttribute("variant");
-    }
-    collage.set(mixPlaces(s));
-    changed();
-  };
-  apply("base");
-  let open = "";
-  hub.addEventListener("change", () => {
-    const f = hub.inspect && !hub.previewing ? hub.inspect : null;
-    // an opened finding selects the head it is about, its focus or else the first head it cites
-    if (f && f.id !== open) {
-      const h = [f.focus ?? "", ...f.evidence].find((id) => id.startsWith("head:"));
-      if (h) {
-        ip.head = h.slice(5).split(":").map(Number) as [number, number];
-        changed();
-        moved();
-      }
-    }
-    open = f?.id ?? "";
-    const key = sceneOf(f?.id);
-    if (key !== scene) morph(root, () => (apply(key), moved())).then(() => hub.replay());
-  }, { signal: hub.signal });
-}
 
 export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = ip.d!;
-  stage.innerHTML = `<div id="ip-root">${MIX_HTML}</div>`;
-  const root = stage.querySelector<HTMLElement>("#ip-root")!;
-
-  // the tags of the floats give the selected head's value in each
-  const flows = () => {
-    const p = P(), [l, h] = ip.head;
-    const A = p.attn[l][h][p.tokens.length - 1];
-    let k = 0;
-    for (let t = 1; t < A.length; t++) if (A[t] > A[k]) k = t;
-    const sgn = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(2)}`;
-    const f1 = p.answer_rank.findIndex((r) => r === 0);
-    const scores = root.querySelector('[data-at="I8"] ip-bars')?.getAttribute("metric") === "prev";
-    const text: Record<string, string> = {
-      "t:I5": `L${l}H${h} A ${A[k].toFixed(2)} ${show(p.tokens[k]).replace(/^·/, "")}`, "t:I6": `L${l}H${h} DLA ${sgn(p.dla[l][h])}`, "t:I7": `L${l}H${h} ABL ${sgn(p.ablate[l][h])}`,
-      "t:I8": scores ? `L${l}H${h} PREV ${d.prev_token[l][h].toFixed(2)}` : `L${l}H${h} IND ${d.induction[l][h].toFixed(2)}`,
-      "t:I9": f1 >= 0 ? `RANK 1 FROM L${f1}` : `RANK ${p.answer_rank[d.layers - 1] + 1} AT L${d.layers - 1}`, "t:I10": `Δ ${p.logit_diff.toFixed(2)}`,
-    };
-    for (const n of root.querySelectorAll<HTMLElement>(".ip-flow")) n.textContent = text[n.dataset.at!] ?? "";
-  };
-  hub.addEventListener("change", flows, { signal: hub.signal });
-  mountMix(root, new Collage(root, mixPlaces(SCENES.base)), flows);
-
-  // discs are not panels, so they reveal after the panels around them
-  stage.addEventListener("assemble", (e) => {
-    const at = (e as CustomEvent<{ at: (n: Element) => number }>).detail.at;
-    for (const c of root.querySelectorAll<AxCanvas>(".ip-disc > .ax-canvas")) {
-      c.arriveAt = at(c) + 160;
-      c.invalidate();
-    }
-  }, { signal: hub.signal });
-
+  stage.innerHTML = `
+    <ax-split id="ip-left" dir="col" sizes="11,52,37">
+      <ax-panel code="I1" title="Prompt" sub="Tokens" class="ip-prompt">
+        <ax-segment slot="head" id="ip-prompt"></ax-segment>
+        <div class="ip-toks" id="ip-toks"></div>
+      </ax-panel>
+      <ax-split id="ip-mid2" dir="row" sizes="44,28,28">
+        <ax-panel code="I2" title="Logit" sub="Lens" foldable>
+        <ax-segment slot="head" id="ip-mode" options="lens=LENS,mlp=MLP"></ax-segment>
+          <ip-lens class="fill"></ip-lens>
+        </ax-panel>
+        <ax-panel code="I3" title="Attention" sub="All heads" foldable stacked>
+          <ip-thumbs class="fill"></ip-thumbs>
+        </ax-panel>
+        <ax-panel code="I4" id="ip-side"></ax-panel>
+      </ax-split>
+      <ax-split id="ip-bot" dir="row" sizes="40,20,20,20">
+        <ax-panel code="I5" title="Pattern" sub="Selected head">
+          <ip-pattern class="fill"></ip-pattern>
+        </ax-panel>
+        <ax-panel code="I6" title="Direct" sub="Attribution" foldable>
+          <ip-grid metric="dla" class="fill"></ip-grid>
+        </ax-panel>
+        <ax-panel code="I7" title="Ablation" sub="Sweep" foldable>
+          <ip-grid metric="ablate" class="fill"></ip-grid>
+        </ax-panel>
+        <ax-panel code="I8" title="Induction" sub="Score" foldable>
+          <ip-grid metric="induction" class="fill"></ip-grid>
+        </ax-panel>
+      </ax-split>
+    </ax-split>`;
+  const scatter = document.createElement("ip-scatter");
+  scatter.className = "fill";
+  panelTabs(stage.querySelector<HTMLElement>("#ip-side")!, [
+    { key: "findings", label: "Findings", node: document.createElement("ax-issues"), count: true },
+    { key: "scores", label: "Head scores", node: scatter },
+  ]);
+  new Orbit(stage.querySelector<HTMLElement>("#ip-left")!, "interp", ORBIT);
   ctx.innerHTML = "";
   for (const [k, v] of [["MODEL", "GPT-2 small"], ["PARAMS", `${fmt(d.params / 1e6, 1)}M`], ["SHAPE", `${d.layers}L · ${d.heads}H · d${d.d_model}`], ["VOCAB", fmt(d.vocab)]]) {
     const w = el("span");
@@ -1358,14 +1265,14 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   seg.setAttribute("options", d.prompts.map((p) => `${p.id}=${p.id.toUpperCase()}`).join(","));
   seg.setAttribute("value", d.prompts[ip.p].id);
   const toks = stage.querySelector<HTMLElement>("#ip-toks")!;
-  const lens = stage.querySelector<LensGrid>("ip-lens");
-  const pattern = stage.querySelector<PatternView>("ip-pattern");
-  const mode = stage.querySelector("#ip-mode") as (HTMLElement & { value: string }) | null;
-  mode?.setAttribute("value", ip.mode);
-  mode?.addEventListener("change", () => {
+  const lens = stage.querySelector<LensGrid>("ip-lens")!;
+  const pattern = stage.querySelector<PatternView>("ip-pattern")!;
+  const mode = stage.querySelector("#ip-mode") as HTMLElement & { value: string };
+  mode.setAttribute("value", ip.mode);
+  mode.addEventListener("change", () => {
     ip.mode = mode.value === "mlp" ? "mlp" : "lens";
     tokCardOff(true);
-    lens?.grow();
+    lens.grow();
   });
 
   const paintToks = () => {
@@ -1424,24 +1331,20 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     tokCardOff(true);
     paintToks();
     changed();
-    flows();
     run();
     startSeq(toks);
   });
-  lens?.addEventListener("layer", () => {
+  lens.addEventListener("layer", () => {
     const f = tip.follow;
     if (f && tip.on) tokCard(f.t, ip.layer, f.x, f.y, true);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || ip.pin < 0) return;
-    if (pattern) pattern.pin(-1);
-    else (ip.pin = -1), changed();
+    if (e.key === "Escape" && ip.pin >= 0) pattern.pin(-1);
   }, { signal: hub.signal });
   // the prompt sequence is I1's and I2's part of the tab-entry assembly
   toks.dataset.arrive = "";
   stage.addEventListener("assemble", (e) => startSeq(toks, (e as CustomEvent<{ at: (n: Element) => number }>).detail.at(toks)), { signal: hub.signal });
   paintToks();
-  flows();
   run();
   return () => {
     endSeq();
