@@ -19,6 +19,14 @@ These lessons come from the perf passes on Train, Sim, the VX seismic terrain an
 - Inside `blend()`, marks in a single path do not add up where they overlap, because the path rasterizes as one coverage. To keep the brightness that coinciding marks build up, count the marks that land on the same spot and draw the spot once at the summed alpha, `min(1, a * count)`. Train's tower does this for history ticks older than eight samples.
 - Stroke a set of contours or a glow once for the whole set, not once per element.
 
+- For bloom on a 2D canvas, call `AxCanvas.glow()` once per draw, around all the marks that should bloom. Leave `imageSmoothingQuality` at its default when downsampling: with three calls per frame at "high", Train fell from 60 to 21 fps.
+
+### Lit scenes (WebGL)
+
+- All scenes share the context in `light.ts`, so a new scene adds programs and buffers, not a context. Put static geometry in a still buffer once and move it with uniforms.
+- Clamp every `pow()` base to 0 or more. A negative base gives NaN, and the bloom passes spread it into black rectangles.
+- Keep dense marks dim before adding bloom. Thousands of additive edges reach white on their own.
+
 ### Caching
 
 - Put anything that depends only on the data sample, the size and the theme into `layer(name, key, paint)`. While marks inside the layer are still easing, add a counter to the key so that the layer repaints every frame, and drop the counter once the fade has settled. Train's floor, the hero terrain and the seismic terrain all work this way. The terrain went from 17 ms to 2 ms for an unchanged frame.

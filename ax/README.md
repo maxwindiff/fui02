@@ -181,9 +181,29 @@ A view animates a data change through `tween(key, ms)`, `progress(key)` and `eas
 
 A view with a large static part and a small moving part, such as a timeline under a playhead, draws the static part through `layer(name, key, paint)`. The layer is an offscreen canvas inside the element, so its text picks up the same CSS as the visible canvas, such as tabular figures. It repaints only when its key, the size or the theme changes, and each frame copies it with one `drawImage()` before drawing the moving part on top. The Sim timeline and joint plots use it for their traces.
 
-The 3D views (`ax-terrain`, `ax-globe`, `ax-schematic`, `ax-network` and the Sim scene) project points with Canvas 2D instead of WebGL. Drag orbits the camera and the wheel zooms. While live data is on, a view turns slowly and redraws at up to 30 Hz. With live data off it redraws only on interaction.
+#### Lit scenes
 
-The Sim scene shows the techniques that keep a dense 3D view legible:
+`light.ts` is a WebGL2 renderer for views that need solids with depth, large point clouds or real bloom. All views share one context through `Light.get()`. A view calls `L.render(this.g, w, h, dpr, cam, time, draw, post)`. `draw` issues the draw calls into a multisampled float target, and `render()` adds bloom, tones the result down to the screen's range and copies it onto the view's 2D canvas. Labels go on afterwards in 2D, which keeps them sharp. `AxView3D.lightCam()` returns the camera in the form `render()` takes, so a point drawn in a shader lands on the pixel that `pr()` gives for its label.
+
+Each app has one lit scene that lies under the whole page:
+
+- Train: the synthetic fleet as a machine hall, in `hall.ts`.
+- Perf: the trace window as a canyon of slices, in `canyon.ts`.
+- Interp: every head's attention as threads between the tokens' streams, in `loom.ts`.
+- Binary: every function's blocks as towers with call arcs between them, in `program.ts`.
+- Sim: the dig site, in `site-light.ts`.
+
+The first four extend `Backdrop` in `backdrop.ts`. `seatBackdrop(stage, scene, win)` keeps the camera centered on the body of the panel `win`, which stays clear, and the page's other panels float over the scene as smoked glass.
+
+Light and print palettes cannot carry emitted light, which `canGlow(th)` reports. There, Train shows the flat rack floor, Sim draws its scene in 2D, and the other three pages hide the window panel.
+
+`AxCanvas.glow(draw)` gives 2D marks a bloom of their own. It draws them into an offscreen layer and adds copies of the layer back at a quarter and a sixteenth of the size. Keep type out of `draw`, and call it once per frame rather than once per mark.
+
+#### Projected views
+
+The toolkit's own 3D views (`ax-terrain`, `ax-globe`, `ax-schematic` and `ax-network`) project points with Canvas 2D instead of WebGL. Drag orbits the camera and the wheel zooms. While live data is on, a view turns slowly and redraws at up to 30 Hz. With live data off it redraws only on interaction.
+
+On light palettes, the Sim scene shows the techniques that keep a dense 2D-projected view legible:
 
 - Translucent faces sort back to front and fill at low alpha, and edges draw over them.
 - Depth fade dims geometry with distance from the camera.

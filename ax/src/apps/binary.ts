@@ -1,8 +1,10 @@
 import { AxCanvas, TEXT, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Spot, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job, Orbit, type Slot, SEV_RANK } from "../ax";
+import { seatBackdrop } from "./backdrop";
+import { Program } from "./program";
 
 interface Ins { a: number; b: string; m: string; o: string; c: string; l: number | null; ref?: string; t?: number }
-interface Block { id: number; start: number; end: number; n: number; succ: [number, string][] }
-interface Fn { name: string; insns: Ins[]; start: number; end: number; blocks: Block[] }
+export interface Block { id: number; start: number; end: number; n: number; succ: [number, string][] }
+export interface Fn { name: string; insns: Ins[]; start: number; end: number; blocks: Block[] }
 interface BinData {
   file: string; format: string; size: number; compiler: string; flags: string; entry: number;
   functions: Fn[]; symbols: { addr: number; name: string }[]; imports: string[];
@@ -28,6 +30,9 @@ function select(addr: number, from: Element | null = null) {
   }
   document.dispatchEvent(new Event("re-sel"));
 }
+
+/** Opens the instruction at `addr` in every view. */
+export const openAt = (addr: number) => select(addr);
 
 /* motion -------------------------------------------------------------------------------------------------------- */
 
@@ -1407,7 +1412,7 @@ export async function loadBinary() {
 }
 
 export function defineBinary() {
-  for (const [n, c] of [["re-list", Listing], ["re-cfg", CfgView], ["re-hex", HexView]] as [string, CustomElementConstructor][])
+  for (const [n, c] of [["re-space", Program], ["re-list", Listing], ["re-cfg", CfgView], ["re-hex", HexView]] as [string, CustomElementConstructor][])
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
@@ -1419,13 +1424,15 @@ const ORBIT: Record<string, Slot> = {
   B1: [0, 0.7, 0.17, 0.3],
   B2: [0.2, 0.7, 0.2, 0.3],
   B3: [0.43, 0.7, 0.12, 0.3],
-  B6: [0.58, 0.7, 0.42, 0.3],
+  B6: [0.58, 0.7, 0.2, 0.3],
+  B8: [0.8, 0.7, 0.2, 0.3, "bare"],
 };
 
 export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = bin.d!;
   stage.innerHTML = `
-  <ax-split id="re-root" dir="row" sizes="17,83">
+  <re-space></re-space>
+  <ax-split id="re-root" class="ax-over" dir="row" sizes="17,83">
     <ax-split id="re-side" dir="col" sizes="45,35,20">
       <ax-panel code="B1" title="Functions" foldable><div class="re-list" id="re-fns"></div></ax-panel>
       <ax-panel code="B2" title="Strings" foldable><div class="re-list" id="re-strs"></div></ax-panel>
@@ -1440,14 +1447,17 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
           <re-cfg class="fill"></re-cfg>
         </ax-panel>
       </ax-split>
-      <ax-split id="re-bot" dir="row" sizes="50,50">
+      <ax-split id="re-bot2" dir="row" sizes="29,41,30">
         <ax-panel code="B6" id="re-tabs"></ax-panel>
+        <ax-panel code="B8" id="re-win" title="Program" sub="Space"></ax-panel>
         <ax-panel code="B7" title="Source" sub="Debug info" foldable>
           <div class="re-src" id="re-src"></div>
         </ax-panel>
       </ax-split>
     </ax-split>
   </ax-split>`;
+  const win = stage.querySelector<HTMLElement>("#re-win")!;
+  seatBackdrop(stage, stage.querySelector("re-space") as Program, win, (lit) => (win.hidden = !lit));
   const hex = document.createElement("re-hex");
   hex.className = "fill";
   panelTabs(stage.querySelector<HTMLElement>("#re-tabs")!, [

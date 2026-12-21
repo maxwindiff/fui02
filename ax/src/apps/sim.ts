@@ -1820,12 +1820,14 @@ export class SimFold extends AxCanvas {
     }
     this.sweep = null;
     if (!cur) return;
-    for (let j = 0; j < 4; j++) {
-      const { q, p, x } = this.paths(cur, j, sim.f);
-      this.line(q, th.s1, 1.25);
-      this.line(p, th.s4, 1);
-      if (j === 0) this.hair(x, 0, x, B, th.accent, 1);
-    }
+    this.glow(() => {
+      for (let j = 0; j < 4; j++) {
+        const { q, p, x } = this.paths(cur, j, sim.f);
+        this.line(q, th.s1, 1.25);
+        this.line(p, th.s4, 1);
+        if (j === 0) this.hair(x, 0, x, B, th.accent, 1);
+      }
+    });
   }
 }
 
@@ -2366,9 +2368,9 @@ function lockPlan(f: Finding): Pick<Lock, "ep" | "f0" | "f1" | "aim" | "tip"> | 
 
 export function mountSim(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-    <sm-scene class="sm-back"></sm-scene>
-    <ax-split id="sm-left3" class="sm-over" dir="col" sizes="66,34">
-      <ax-panel code="S1" id="sm-site" title="Site" sub="Replay">
+    <sm-scene class="ax-back"></sm-scene>
+    <ax-split id="sm-left3" class="ax-over" dir="col" sizes="66,34">
+      <ax-panel code="S1" id="sm-site" class="is-window" title="Site" sub="Replay">
         <div slot="meta" class="transport" id="sm-tr"></div>
         <div class="sm-stage fill">
           <div class="sm-hud" id="sm-hud">

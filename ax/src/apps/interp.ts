@@ -1,4 +1,6 @@
 import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Orbit, type Slot } from "../ax";
+import { seatBackdrop } from "./backdrop";
+import { Loom } from "./loom";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];
@@ -44,7 +46,7 @@ function drawTok(g: CanvasRenderingContext2D, s: string, x: number, y: number, c
 }
 
 function changed() {
-  for (const n of document.querySelectorAll("ip-lens, ip-thumbs, ip-pattern, ip-grid, ip-scatter")) (n as AxCanvas).invalidate();
+  for (const n of document.querySelectorAll("ip-loom, ip-lens, ip-thumbs, ip-pattern, ip-grid, ip-scatter")) (n as AxCanvas).invalidate();
 }
 
 /* motion ------------------------------------------------------------------------------------------------------- */
@@ -1198,7 +1200,7 @@ export async function loadInterp() {
 }
 
 export function defineInterp() {
-  for (const [n, c] of [["ip-lens", LensGrid], ["ip-thumbs", HeadThumbs], ["ip-pattern", PatternView], ["ip-grid", HeadGrid], ["ip-scatter", HeadScatter]] as [string, CustomElementConstructor][])
+  for (const [n, c] of [["ip-loom", Loom], ["ip-lens", LensGrid], ["ip-thumbs", HeadThumbs], ["ip-pattern", PatternView], ["ip-grid", HeadGrid], ["ip-scatter", HeadScatter]] as [string, CustomElementConstructor][])
     if (!customElements.get(n)) customElements.define(n, c);
 }
 
@@ -1207,32 +1209,35 @@ const ORBIT: Record<string, Slot> = {
   I1: [0.345, 0, 0.655, 0.19],
   I2: [0, 0, 0.32, 0.64],
   I3: [0.345, 0.235, 0.18, 0.33],
-  I5: [0.545, 0.235, 0.25, 0.43, "bare"],
+  I9: [0.545, 0.235, 0.25, 0.43, "bare"],
+  I5: [0.3, 0.72, 0.2, 0.28],
   I4: [0.815, 0.235, 0.185, 0.43],
   I6: [0, 0.72, 0.2, 0.28],
-  I7: [0.4, 0.72, 0.2, 0.28],
+  I7: [0.6, 0.72, 0.2, 0.28],
   I8: [0.8, 0.72, 0.2, 0.28],
 };
 
 export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   const d = ip.d!;
   stage.innerHTML = `
-    <ax-split id="ip-left" dir="col" sizes="11,52,37">
+    <ip-loom></ip-loom>
+    <ax-split id="ip-left3" class="ax-over" dir="col" sizes="11,55,34">
       <ax-panel code="I1" title="Prompt" sub="Tokens" class="ip-prompt">
         <ax-segment slot="head" id="ip-prompt"></ax-segment>
         <div class="ip-toks" id="ip-toks"></div>
       </ax-panel>
-      <ax-split id="ip-mid2" dir="row" sizes="44,28,28">
+      <ax-split id="ip-mid3" dir="row" sizes="38,38,24">
         <ax-panel code="I2" title="Logit" sub="Lens" foldable>
         <ax-segment slot="head" id="ip-mode" options="lens=LENS,mlp=MLP"></ax-segment>
           <ip-lens class="fill"></ip-lens>
         </ax-panel>
+        <ax-panel code="I9" id="ip-win" title="Attention" sub="Loom"></ax-panel>
+        <ax-panel code="I4" id="ip-side"></ax-panel>
+      </ax-split>
+      <ax-split id="ip-bot3" dir="row" sizes="20,20,20,20,20">
         <ax-panel code="I3" title="Attention" sub="All heads" foldable stacked>
           <ip-thumbs class="fill"></ip-thumbs>
         </ax-panel>
-        <ax-panel code="I4" id="ip-side"></ax-panel>
-      </ax-split>
-      <ax-split id="ip-bot" dir="row" sizes="40,20,20,20">
         <ax-panel code="I5" title="Pattern" sub="Selected head">
           <ip-pattern class="fill"></ip-pattern>
         </ax-panel>
@@ -1247,13 +1252,15 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
         </ax-panel>
       </ax-split>
     </ax-split>`;
+  const win = stage.querySelector<HTMLElement>("#ip-win")!;
+  seatBackdrop(stage, stage.querySelector("ip-loom") as Loom, win, (lit) => (win.hidden = !lit));
   const scatter = document.createElement("ip-scatter");
   scatter.className = "fill";
   panelTabs(stage.querySelector<HTMLElement>("#ip-side")!, [
     { key: "findings", label: "Findings", node: document.createElement("ax-issues"), count: true },
     { key: "scores", label: "Head scores", node: scatter },
   ]);
-  new Orbit(stage.querySelector<HTMLElement>("#ip-left")!, "interp", ORBIT);
+  new Orbit(stage.querySelector<HTMLElement>("#ip-left3")!, "interp", ORBIT);
   ctx.innerHTML = "";
   for (const [k, v] of [["MODEL", "GPT-2 small"], ["PARAMS", `${fmt(d.params / 1e6, 1)}M`], ["SHAPE", `${d.layers}L · ${d.heads}H · d${d.d_model}`], ["VOCAB", fmt(d.vocab)]]) {
     const w = el("span");

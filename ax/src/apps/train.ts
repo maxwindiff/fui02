@@ -1,8 +1,9 @@
-import { AxCanvas, Light, canGlow, theme, alpha, el, fmt, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt, reducedMotion } from "../ax";
+import { AxCanvas, alpha, el, fmt, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt, reducedMotion } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
 import { FleetFloor, FleetSpectra, fleetJob } from "./fleet";
 import { FleetHall } from "./hall";
+import { seatBackdrop } from "./backdrop";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -347,6 +348,13 @@ export class TrainLoss extends AxCanvas {
       gr.addColorStop(1, alpha(th.s1, a * 0.15));
       return gr;
     };
+    this.glow((g) => {
+    // light falls from the curve to the floor of the band
+    const fall = g.createLinearGradient(0, B.loss[0], 0, B.loss[1]);
+    fall.addColorStop(0, alpha(th.s3, 0.16));
+    fall.addColorStop(1, alpha(th.s3, 0));
+    g.fillStyle = fall;
+    g.fill(area(y1, xs.map(() => B.loss[1])));
     g.fillStyle = front(0.07);
     g.fill(area(y3, y0));
     g.fillStyle = front(0.15);
@@ -365,6 +373,13 @@ export class TrainLoss extends AxCanvas {
     });
     this.line(old, th.s1, 1.2);
     this.line(fresh, th.s1, 2);
+    const flare = g.createRadialGradient(cx, this.yLoss(run.ewma[cur]), 0, cx, this.yLoss(run.ewma[cur]), 16);
+    flare.addColorStop(0, alpha(th.s1, 0.9));
+    flare.addColorStop(0.12, alpha(th.s1, 0.35));
+    flare.addColorStop(1, alpha(th.s3, 0));
+    g.fillStyle = flare;
+    g.fillRect(cx - 16, this.yLoss(run.ewma[cur]) - 16, 32, 32);
+    }, 0.7);
 
     // evals: a diamond on the curve, a drop line with a heavy foot, and a feed of the latest at the lower left
     for (const e of evals) {
@@ -702,6 +717,7 @@ export class LayerTower extends AxCanvas {
       }
     };
     const ell = (y: number, a0: number, a1: number, ink: string, a: number, ph: number) => {
+      const g = this.g;
       for (const near of [false, true]) {
         const p = new Path2D();
         arc(p, y, a0, a1, ph, near);
@@ -711,6 +727,7 @@ export class LayerTower extends AxCanvas {
     };
     // the spine through the rings and their tracks, adding up where the rings cross
     this.hair(cx, this.yOf(0) - ry, cx, this.yOf(n - 1) + ry, alpha(th.text, 0.2), 1);
+    this.glow((g) => {
     this.blend(() => {
       g.lineWidth = 1;
       for (let r = 0; r < n; r++) ell(this.yOf(r), 0, Math.PI * 2, th.text, 0.16, RING_PH[r]);
@@ -753,6 +770,7 @@ export class LayerTower extends AxCanvas {
         g.stroke(p);
       }
     });
+    }, 0.8);
     // the 1e-3 mark on every ring, a short tick across the ring at the ring's own phase
     g.lineWidth = 1;
     for (let r = 0; r < n; r++) {
@@ -1057,8 +1075,8 @@ export function trainJobs(): Job[] {
 
 export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyzer) {
   stage.innerHTML = `
-    <tr-hall class="tr-back"></tr-hall>
-    <div class="tr-page tr-over">
+    <tr-hall></tr-hall>
+    <div class="tr-page ax-over">
     <ax-panel variant="bare" class="tr-kpi-panel"><div class="kpis" id="tr-kpis"></div></ax-panel>
     <ax-split id="tr-cols" dir="row" sizes="70,30">
       <ax-split id="tr-left2" dir="col" sizes="50,50">
@@ -1085,20 +1103,9 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       </ax-split>
     </ax-split>
     </div>`;
-  // the hall lies under the whole page and centers on the part T2 leaves clear. A light palette, which cannot carry
-  // it, keeps the flat floor in T2.
-  const hall = stage.querySelector("tr-hall") as FleetHall, t2 = stage.querySelector<HTMLElement>("#tr-t2")!, floor = stage.querySelector<HTMLElement>("tr-racks")!;
-  const place = () => {
-    const a = hall.getBoundingClientRect(), b = t2.querySelector(".ax-panel__body")!.getBoundingClientRect(), on = canGlow(theme(stage)) && !!Light.get();
-    floor.hidden = on;
-    hall.hidden = !on;
-    t2.classList.toggle("is-window", on);
-    if (on && a.width) hall.setClear(b.left - a.left, b.top - a.top, a.right - b.right, a.bottom - b.bottom);
-  };
-  const seat = new ResizeObserver(place);
-  for (const n of [hall, t2]) seat.observe(n);
-  store.addEventListener("change", place, { signal: hub.signal });
-  place();
+  // a light palette, which cannot carry the hall, keeps the flat floor in T2
+  const floor = stage.querySelector<HTMLElement>("tr-racks")!;
+  seatBackdrop(stage, stage.querySelector("tr-hall") as FleetHall, stage.querySelector<HTMLElement>("#tr-t2")!, (lit) => (floor.hidden = lit));
   const side = stage.querySelector<HTMLElement>("#tr-side")!;
   const alerts = el("div", "tr-alerts");
   const logEl = el("div", "tr-log");

@@ -1,4 +1,5 @@
-import { AxView3D, Light, alpha, canGlow, hideCard, hub, lin, reducedMotion, sevTone, showCard, type Batch, type Rgb, type Spot, type Theme } from "../ax";
+import { Light, alpha, hideCard, hub, lin, sevTone, showCard, type Batch, type Rgb, type Spot, type Theme } from "../ax";
+import { Backdrop } from "./backdrop";
 import { CAUSE_TONE, EVERY, Fade, N, RACKS, cur, getFleet, gpuCard, rackPool, shownEx } from "./fleet";
 import { hoverStep, hubChanged, run } from "./train";
 
@@ -33,7 +34,7 @@ float haze(float w) { return exp(-max(w - uProj.y + 0.6, 0.0) * 0.62); }
  * the strip on the floor before it is that excess over the last 30 samples, newest at the rack. The step is the one
  * under the pointer in the loss plot, or else the replay position.
  */
-export class FleetHall extends AxView3D {
+export class FleetHall extends Backdrop {
   private fade = new Fade(this);
   private cells = new Float32Array(N * 4);
   private hist = new Float32Array(RACKS * HIST * 2);
@@ -41,16 +42,13 @@ export class FleetHall extends AxView3D {
   private riseC = new Uint8Array(RACKS);
   private tagS = new Map<number, { a: number; ink: string; note: string; lit: boolean }>();
   private gl: { boxes: Batch; beams: Batch; trays: Batch; cell: WebGLTexture | null; hist: WebGLTexture | null; L: Light } | null = null;
-  /** The clear part of the canvas that the camera centers on, as left, top, right and bottom insets in CSS px. */
-  private clear = [0, 0, 0, 0];
-  private aim = 0;
+  protected seat = [0.5, 0.62];
+  protected swayBy = 0.05;
 
-  protected setup3d() {
+  protected setupScene() {
     this.yaw = -0.3;
     this.pitch = 0.37;
     this.dist = 3.6;
-    this.zoom = 1;
-    this.setAttribute("still", "");
     const changed = hubChanged(["rack:", "pod:"], true);
     this.listen(hub, "change", () => changed() && this.invalidate());
     hub.anchor((id) => {
@@ -76,25 +74,14 @@ export class FleetHall extends AxView3D {
     });
   }
 
-  setClear(l: number, t: number, r: number, b: number) {
-    if ([l, t, r, b].every((v, i) => v === this.clear[i])) return;
-    this.clear = [l, t, r, b];
-    this.invalidate();
-  }
-
-  private origin(): [number, number] {
-    const [l, t, r, b] = this.clear;
-    return [(l + this.w - r) / 2, t + (this.h - t - b) * 0.62];
-  }
-
-  private cam() {
+  protected cam() {
     const [l, , r] = this.clear;
     // the hall spans the clear width, whatever its height, and runs on behind the panels
     this.camera((0.61 * (this.w - l - r)) / Math.min(this.w, this.h * 1.25));
   }
 
-  protected pr(x: number, y: number, z: number, cx = this.origin()[0], cyy = this.origin()[1]) {
-    super.pr(x * K, y * K, z * K, cx, cyy);
+  protected pr(x: number, y: number, z: number) {
+    super.pr(x * K, y * K, z * K);
   }
 
   private sample() {
@@ -189,29 +176,22 @@ export class FleetHall extends AxView3D {
     return (this.gl = { L, boxes, beams: L.batch([3, 1, 1], true), trays, cell: null, hist: null });
   }
 
-  protected step() {
-    // a slow sway, a couple of degrees either side, keeps the rows sliding past each other
-    if (reducedMotion.matches) return;
-    this.aim = Math.sin(this.t * 0.11) * 0.05;
-  }
-
   protected draw(th: Theme) {
     if (!run.d) return;
-    const L = canGlow(th) ? Light.get() : null;
+    const L = this.light();
     if (!L) return;
-    const s = this.sample(), G = this.gl?.L === L ? this.gl : this.build(L), sway = this.dragging ? 0 : this.aim;
-    this.yaw += sway;
-    this.cam();
+    const s = this.sample(), G = this.gl?.L === L ? this.gl : this.build(L);
     this.advance(s);
     G.cell = L.data(G.cell, 32, RACKS, 4, this.cells);
     G.hist = L.data(G.hist, RACKS, HIST, 2, this.hist);
     const beams: number[] = [];
     AT.forEach(([x, z], r) => this.rise[r] > 0.004 && beams.push(x, H, z, this.rise[r], this.riseC[r]));
     L.fill(G.beams, beams);
+    this.swaying(() => {
     const [ox, oy] = this.origin();
-    L.render(this.g, this.w, this.h, this.dpr, this.lightCam(ox, oy), this.t, () => this.light(L, G, th), { bloom: 0.85, knee: 0.55, exposure: 1.15, grain: 0.025, fringe: 1.2 });
+    L.render(this.g, this.w, this.h, this.dpr, this.lightCam(ox, oy), this.t, () => this.scene(L, G, th), { bloom: 0.85, knee: 0.55, exposure: 1.15, grain: 0.025, fringe: 1.2 });
     this.type(th, s);
-    this.yaw -= sway;
+    });
     this.fade.end();
     const gh = this.hit();
     if (gh == null) return hideCard(this);
@@ -219,11 +199,11 @@ export class FleetHall extends AxView3D {
     showCard(this, gpuCard(th, gh, s), rc.left + this.hover!.x, rc.top + this.hover!.y);
   }
 
-  private light(L: Light, G: NonNullable<FleetHall["gl"]>, th: Theme) {
+  private scene(L: Light, G: NonNullable<FleetHall["gl"]>, th: Theme) {
     let gl = L.gl;
     const tones = new Float32Array(CAUSE_TONE.flatMap((k, i) => lin(th[k] as string, i === 1 ? 1.1 : 1.5))), ink = lin(th.text), ice = lin(th.s3);
     const lit = new Float32Array(RACKS);
-    for (let r = 0; r < RACKS; r++) lit[r] = hub.isLit(`rack:${r}`) ? 1 : hub.isLit(`pod:${r >> 4}`) ? 0.45 : 0;
+    for (let r = 0; r < RACKS; r++) lit[r] = hub.isLit(`rack:${r}`) ? 1 : hub.isLit(`pod:${r >> 4}`) ? 0.16 : 0;
     const use = (P: ReturnType<Light["program"]>) => {
       gl = L.use(P);
       L.bind(P, "uCell", G.cell!, 0);
@@ -275,6 +255,8 @@ export class FleetHall extends AxView3D {
     L.blend("add");
     gl.bindVertexArray(null);
     L.drawCount(6);
+
+    this.motes(L, th, 0.25);
 
     /* racks, first as their reflection in the floor, then standing */
     const rp = L.program("hall.rack", FX + /* glsl */ `
