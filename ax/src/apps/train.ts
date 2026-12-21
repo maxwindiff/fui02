@@ -1,4 +1,4 @@
-import { AxCanvas, alpha, el, fmt, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt, reducedMotion } from "../ax";
+import { AxCanvas, alpha, el, fmt, mix, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt, reducedMotion } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
 import { FleetFloor, FleetSpectra, fleetJob } from "./fleet";
@@ -133,7 +133,7 @@ export class TrainLoss extends AxCanvas {
 
   private get bands() {
     const h = this.h - this.pad.t - this.pad.b;
-    const lossH = h * 0.62;
+    const lossH = h * 0.71;
     const gH = h * 0.2;
     const top = this.pad.t;
     return { loss: [top, top + lossH], g: [top + lossH + 8, top + lossH + 8 + gH - 8], lr: [top + lossH + gH + 6, this.h - this.pad.b] } as Record<string, [number, number]>;
@@ -853,7 +853,7 @@ export class HeadEntropy extends AxCanvas {
             g.fillStyle = alpha(th.text, 0.04);
           } else {
             const sharp = Math.max(0, Math.min(1, (eHi - m.ent[j][l][h]) / (eHi - eLo || 1)));
-            g.fillStyle = alpha(th.s2, (0.04 + sharp ** 1.3 * 0.94) * (i === k * k - 1 ? 1 : 0.8));
+            g.fillStyle = alpha(mix(th.s2, th.text, 0.6 * sharp ** 3), (0.1 + sharp ** 1.5 * 0.9) * (i === k * k - 1 ? 1 : 0.8));
           }
           g.fillRect(dx, dy, ds - (k > 1 ? 1 : 0), ds - (k > 1 ? 1 : 0));
         }

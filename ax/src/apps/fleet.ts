@@ -436,7 +436,7 @@ export class FleetFloor extends AxCanvas {
         }
       for (const [key, path] of hist) {
         const age = key % 3, kb = (key - age) / 3, k = kb >> 2, b = kb & 3, fade = [1, 0.7, 0.45][age];
-        g.fillStyle = k === 3 ? alpha(th.text, 0.06 * fade) : alpha(tones[k], (0.3 + 0.23 * b) * fade);
+        g.fillStyle = k === 3 ? alpha(th.text, 0.09 * fade) : alpha(tones[k], (0.5 + 0.166 * b) * fade);
         g.fill(path);
       }
 
@@ -447,7 +447,7 @@ export class FleetFloor extends AxCanvas {
         for (let r = 0; r < RACKS; r++) for (let i = 0; i < 32; i++) p.rect(G.cx(r) + 0.5, G.cy(i) + 0.5, Math.max(1, G.cw - 1), Math.max(1, G.ch - 1));
         this.bed = { key: bk, p };
       }
-      g.fillStyle = alpha(th.text, 0.075);
+      g.fillStyle = alpha(th.text, 0.1);
       g.fill(this.bed.p);
       // marks and dots ease toward the sample's values, so a straggler fades in and out instead of blinking
       const box = new Map<number, Path2D>(), cross = new Map<number, Path2D>(), slash = new Map<number, Path2D>();
@@ -484,7 +484,7 @@ export class FleetFloor extends AxCanvas {
         if (tr > 0.25 && lvs < 0.3) ghosts.rect(x + 0.5, y + 0.5, w - 1, hgt - 1);
       }
       dots.forEach((path, b) => {
-        g.fillStyle = alpha(th.text, 0.24 + b * 0.12);
+        g.fillStyle = alpha(th.text, 0.5 + b * 0.1);
         g.fill(path);
       });
       g.strokeStyle = alpha(th.text, 0.22);
@@ -493,14 +493,14 @@ export class FleetFloor extends AxCanvas {
       // a mark's ink follows its strength bucket, and the weakest buckets thin out further so a fading mark dissolves
       const thin = (b: number) => Math.min(1, (b + 0.5) / 1.5);
       for (const [key, path] of box) {
-        g.fillStyle = alpha(tones[key >> 3], (0.25 + 0.75 * ((key & 7) / 7)) * thin(key & 7));
+        g.fillStyle = alpha(tones[key >> 3], (0.5 + 0.5 * ((key & 7) / 7) ** 0.6) * thin(key & 7));
         g.fill(path);
       }
       g.lineWidth = Math.max(1, w * 0.22);
       g.lineCap = "round";
       for (const m of [cross, slash])
         for (const [key, path] of m) {
-          g.strokeStyle = alpha(tones[key >> 3], (0.4 + 0.6 * ((key & 7) / 7)) * thin(key & 7));
+          g.strokeStyle = alpha(tones[key >> 3], (0.6 + 0.4 * ((key & 7) / 7) ** 0.6) * thin(key & 7));
           g.stroke(path);
         }
       g.lineCap = "butt";
@@ -549,7 +549,7 @@ export class FleetFloor extends AxCanvas {
     }
     this.fade.end();
     this.label(`S${s * EVERY}`, this.w - this.pad.r, 6, alpha(th.text, 0.6), 7, "right");
-    this.label("4,096 GPU · SYNTHETIC", this.w - this.pad.r, 14, alpha(th.text, 0.3), 6, "right");
+    this.label("4,096 GPU · SYNTHETIC", this.w - this.pad.r, 14, alpha(th.text, 0.5), 6, "right");
 
     const gh = this.hit();
     if (gh == null) return hideCard(this);
@@ -684,7 +684,7 @@ export class FleetSpectra extends AxCanvas {
       t.a = this.fade.to(t.a, on ? 1 : 0);
     });
     this.label(`S${s * EVERY}`, 0, 5, alpha(th.text, 0.6), 7.5);
-    this.label("4,096 GPU · SYNTHETIC", this.w - 4, 5, alpha(th.text, 0.3), 6.5, "right");
+    this.label("4,096 GPU · SYNTHETIC", this.w - 4, 5, alpha(th.text, 0.5), 6.5, "right");
     // the scale: the median, and ticks at 5, 10 and 20% either side
     for (const t of [-0.1, -0.05, 0, 0.05, 0.1, 0.2, 0.4]) {
       const x = G.xd(t);
