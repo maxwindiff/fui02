@@ -13,16 +13,21 @@ export interface Palette {
   ok: string;
   warn: string;
   alert: string;
+  /**
+   * The hue that the neutral inks (`text`, `accent`, `s1`) take as they dim, so a faint mark reads as a dark shade of
+   * the display's own color instead of gray. Bright marks stay neutral. Palettes without one dim straight to gray.
+   */
+  tint?: string;
   /** Renders as print on paper: translucent canvas fills become halftone dot screens in overprinting ink. */
   print?: boolean;
 }
 
 export const PALETTES: Record<string, Palette> = {
-  p1: { label: "P1", void: "#0b0c0f", panel: "#13151a", band: "#1f232b", line: "#2a2f39", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8f9bb0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
+  p1: { label: "P1", tint: "#93a6dc", void: "#070a0d", panel: "#121b22", band: "#22303b", line: "#34454f", text: "#e8eaee", accent: "#f2f4f7", s1: "#f2f4f7", s2: "#8c9fe0", s3: "#5fc4ff", s4: "#ff8a3d", ok: "#7be08f", warn: "#ffbf3d", alert: "#ff4d4d" },
   p2: { label: "P2", print: true, void: "#ececea", panel: "#f3f3f1", band: "#e2e2ee", line: "#c4c4dc", text: "#1d1dd0", accent: "#1d1dd0", s1: "#1d1dd0", s2: "#ff3d8b", s3: "#00a59b", s4: "#ff8a00", ok: "#00a35a", warn: "#ff8a00", alert: "#ff2f5b" },
-  p3: { label: "P3", void: "#161411", panel: "#1e1c18", band: "#2c2924", line: "#3e3a33", text: "#f3f2ef", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
+  p3: { label: "P3", tint: "#b98f6c", void: "#161411", panel: "#1e1c18", band: "#2c2924", line: "#3e3a33", text: "#f3f2ef", accent: "#ffe29b", s1: "#ffe29b", s2: "#9bbcff", s3: "#cdc6b8", s4: "#f2a065", ok: "#3cc48f", warn: "#ffc861", alert: "#f9576a" },
   p4: { label: "P4", void: "#f0ebe5", panel: "#fcf6ee", band: "#e2dbd5", line: "#cfc7ba", text: "#23221f", accent: "#575349", s1: "#575349", s2: "#4f7bd6", s3: "#c3901c", s4: "#dd7436", ok: "#10a76f", warn: "#cf8a10", alert: "#e5485e" },
-  p5: { label: "P5", void: "#060a12", panel: "#0b1322", band: "#13243d", line: "#1d3150", text: "#dbe6f3", accent: "#4fd6ec", s1: "#4fd6ec", s2: "#e3ec7a", s3: "#f2f6fb", s4: "#ff9a4a", ok: "#9be86a", warn: "#ffb547", alert: "#ff4d62" },
+  p5: { label: "P5", tint: "#5f8fd0", void: "#060a12", panel: "#0b1322", band: "#13243d", line: "#1d3150", text: "#dbe6f3", accent: "#4fd6ec", s1: "#4fd6ec", s2: "#e3ec7a", s3: "#f2f6fb", s4: "#ff9a4a", ok: "#9be86a", warn: "#ffb547", alert: "#ff4d62" },
 };
 
 /** Typeface choices for labels and headings (`font`) and for numbers and code (`mono`), as CSS font stacks. */
@@ -78,7 +83,7 @@ export const DEFAULTS: Settings = {
   mono: "jetbrains",
   size: 1,
   density: "dense",
-  glow: 0.35,
+  glow: 0.2,
   glass: 0.6,
   rules: 0.6,
   zebra: true,
@@ -267,6 +272,7 @@ export class Store extends EventTarget {
       "--ax-band": p.band,
       "--ax-line": p.line,
       "--ax-text": p.text,
+      "--ax-tint": p.tint ?? p.text,
       "--ax-accent": p.accent,
       "--ax-s1": p.s1,
       "--ax-s2": p.s2,
@@ -385,16 +391,33 @@ export function toneColor(tone: string | null | undefined, t = theme()): string 
   return t.accent;
 }
 
-/** `color` at `alpha`, for canvas fills derived from palette hex values. */
-const rgbaHead = new Map<string, string>();
+const DIMS = new Map<string, string>();
+for (const p of Object.values(PALETTES)) if (p.tint) for (const c of [p.text, p.accent, p.s1]) DIMS.set(c, p.tint);
 
+const rgbaHead = new Map<string, string[]>();
+const DIM_STEPS = 24;
+
+/**
+ * `color` at `alpha`, for canvas fills derived from palette hex values. A neutral ink shifts toward its palette's
+ * `tint` as `a` falls.
+ */
 export function alpha(color: string, a: number): string {
-  let head = rgbaHead.get(color);
-  if (!head) {
-    const n = parseInt(color.slice(1), 16);
-    rgbaHead.set(color, (head = `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},`));
+  let heads = rgbaHead.get(color);
+  if (!heads) rgbaHead.set(color, (heads = []));
+  const tint = DIMS.get(color), i = tint ? Math.round(Math.max(0, Math.min(1, a)) * DIM_STEPS) : 0;
+  if (!heads[i]) {
+    const n = parseInt(color.slice(1), 16), t = tint ? parseInt(tint.slice(1), 16) : n, k = tint ? (1 - i / DIM_STEPS) ** 0.8 : 0;
+    const c = (s: number) => Math.round(((n >> s) & 255) * (1 - k) + ((t >> s) & 255) * k);
+    heads[i] = `rgba(${c(16)},${c(8)},${c(0)},`;
   }
-  return `${head}${a})`;
+  return `${heads[i]}${a})`;
+}
+
+/** `color` faded by `a`, where `color` is a palette hex or an `rgba()` string that already carries an alpha. */
+function fadeInk(g: CanvasRenderingContext2D, color: string, a: number) {
+  if (color[0] !== "#" || color.length !== 7) return (g.globalAlpha = a), color;
+  g.globalAlpha = 1;
+  return alpha(color, a);
 }
 
 export const SERIES: Tone[] = ["s1", "s2", "s3", "s4"];
@@ -1154,8 +1177,7 @@ export abstract class AxCanvas extends AxElement {
     g.lineTo(x0 === x1 ? sx : x1, y0 === y1 ? sy : y1);
     g.setLineDash(dash);
     g.lineWidth = 1 / this.dpr;
-    g.globalAlpha = a;
-    g.strokeStyle = color;
+    g.strokeStyle = fadeInk(g, color, a);
     g.stroke();
     g.setLineDash([]);
     g.globalAlpha = 1;
@@ -1166,8 +1188,7 @@ export abstract class AxCanvas extends AxElement {
     this.font(px, mono, weight);
     g.textAlign = align;
     g.textBaseline = "middle";
-    g.fillStyle = color;
-    g.globalAlpha = a;
+    g.fillStyle = fadeInk(g, color, a);
     g.fillText(s, x, y);
     g.globalAlpha = 1;
   }

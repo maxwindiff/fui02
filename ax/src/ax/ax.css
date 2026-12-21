@@ -1,12 +1,13 @@
 :root {
-  --ax-void: #0b0c0f;
-  --ax-panel: #13151a;
-  --ax-band: #1f232b;
-  --ax-line: #2a2f39;
+  --ax-void: #070a0d;
+  --ax-panel: #121b22;
+  --ax-band: #22303b;
+  --ax-line: #34454f;
   --ax-text: #e8eaee;
+  --ax-tint: #93a6dc;
   --ax-accent: #f2f4f7;
   --ax-s1: #f2f4f7;
-  --ax-s2: #8f9bb0;
+  --ax-s2: #8c9fe0;
   --ax-s3: #5fc4ff;
   --ax-s4: #ff8a3d;
   --ax-ok: #7be08f;
@@ -34,10 +35,11 @@
 /* values derived from the palette and scale, declared again on each screen so a screen with its own store
    derives them from its own values */
 :root, ax-screen {
-  --ax-t70: color-mix(in srgb, var(--ax-text) 70%, transparent);
-  --ax-t45: color-mix(in srgb, var(--ax-text) 56%, transparent);
-  --ax-t22: color-mix(in srgb, var(--ax-text) 28%, transparent);
-  --ax-t08: color-mix(in srgb, var(--ax-text) 8%, transparent);
+  /* faint text and fills take the palette's tint, as `alpha()` does on canvas */
+  --ax-t70: color-mix(in srgb, color-mix(in srgb, var(--ax-text) 72%, var(--ax-tint)) 76%, transparent);
+  --ax-t45: color-mix(in srgb, color-mix(in srgb, var(--ax-text) 45%, var(--ax-tint)) 62%, transparent);
+  --ax-t22: color-mix(in srgb, color-mix(in srgb, var(--ax-text) 20%, var(--ax-tint)) 34%, transparent);
+  --ax-t08: color-mix(in srgb, var(--ax-tint) 12%, transparent);
   --ax-rule: color-mix(in srgb, var(--ax-line) calc(var(--ax-rules) * 100%), transparent);
   --ax-rule-hi: color-mix(in srgb, var(--ax-accent) calc(var(--ax-rules) * 55%), var(--ax-line));
   --ax-tone: var(--ax-accent);
@@ -78,8 +80,9 @@ ax-screen {
   inset: 0;
   background:
     radial-gradient(ellipse 120% 90% at 50% 45%, transparent 55%, var(--ax-vig, rgb(0 0 0 / 0.55)) 100%),
-    radial-gradient(ellipse 70% 55% at 42% 38%, color-mix(in srgb, var(--ax-band) 80%, transparent), transparent 70%),
-    radial-gradient(ellipse 45% 40% at 88% 96%, color-mix(in srgb, var(--ax-accent) 8%, transparent), transparent 70%);
+    radial-gradient(ellipse 80% 90% at 22% 0%, color-mix(in srgb, var(--ax-s3) 17%, transparent), transparent 72%),
+    radial-gradient(ellipse 55% 70% at 100% 70%, color-mix(in srgb, var(--ax-s2) 15%, transparent), transparent 72%),
+    radial-gradient(ellipse 50% 45% at 12% 104%, color-mix(in srgb, var(--ax-s4) 9%, transparent), transparent 72%);
 }
 :where(ax-screen > :not(.ax-screen__bg)) { position: relative; z-index: 1; }
 
@@ -186,7 +189,12 @@ ax-panel[hidden]:not(#_), .ax-panel__head[hidden] { display: none; }
   flex: none;
   height: calc(15px * var(--ax-scale));
   padding: 0 7px 0 0;
-  background: var(--ax-band);
+  /* the strip steps down in flat tones instead of fading */
+  --b1: color-mix(in srgb, var(--ax-band) 95%, transparent);
+  --b2: color-mix(in srgb, var(--ax-band) 74%, transparent);
+  --b3: color-mix(in srgb, var(--ax-band) 56%, transparent);
+  --b4: color-mix(in srgb, var(--ax-band) 40%, transparent);
+  background: linear-gradient(90deg, var(--b1) 0 46%, var(--b2) 46% 66%, var(--b3) 66% 82%, var(--b4) 82%);
   white-space: nowrap;
   overflow: hidden;
 }
@@ -220,7 +228,9 @@ ax-panel[variant="rail"] .ax-panel__code,
 ax-panel[variant="bare"] .ax-panel__code { background: transparent; box-shadow: none; }
 :is(html, ax-screen).ax-depth-lifted ax-panel:not([variant]) { box-shadow: inset 0 0 0 1px var(--ax-rule), inset 0 1px 0 rgb(255 255 255 / calc(var(--ax-lift) * 0.14)); }
 :is(html, ax-screen).ax-depth-lifted ax-panel[active] { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ax-tone) 45%, transparent), inset 0 1px 0 rgb(255 255 255 / calc(var(--ax-lift) * 0.18)); }
-:is(html, ax-screen).ax-depth-lifted ax-panel:has(.ax-canvas) .ax-panel__body { background: color-mix(in srgb, var(--ax-void) calc(var(--ax-lift) * 38%), transparent); }
+/* a plot sits in a dark well, and a list on a lighter sheet of the same glass */
+:is(html, ax-screen).ax-depth-lifted ax-panel:has(.ax-canvas) .ax-panel__body { background: color-mix(in srgb, var(--ax-void) calc(var(--ax-lift) * 75%), transparent); }
+:is(html, ax-screen).ax-depth-lifted ax-panel:not([variant]):not(:has(.ax-canvas)) .ax-panel__body { background: color-mix(in srgb, var(--ax-tint) calc(var(--ax-lift) * 7%), transparent); }
 .ax-panel__meta {
   margin-left: auto;
   font: 500 var(--ax-t5) var(--ax-m);
