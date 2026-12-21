@@ -1,7 +1,7 @@
 import { AxCanvas, alpha, el, fmt, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
-import { FleetRaster, FleetDisc, FleetRidges, FleetCube, FleetMap, FleetScatter } from "./fleet";
+import { CAUSE, CAUSE_TONE, EVERY, N, RACKS, S as FS, getFleet, gpuCard, lvl, rackPool, rgb } from "./fleet";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -33,6 +33,11 @@ export const run = {
   arSum: [] as number[][],
   /** Running sums per rank of step time, all-reduce time and data time, so a column average costs two reads. */
   sums: [] as { tot: Float64Array; wait: Float64Array; dat: Float64Array }[],
+  /**
+   * Per rank, how much slower it was than the median of the ranks in data loading, compute and the optimizer step,
+   * as a share of the median compute, at [s * 3 + cause].
+   */
+  exc: [] as Float32Array[],
   fit: null as null | { a: number; b: number; c: number; sd: number; from: number },
 };
 
@@ -56,6 +61,17 @@ function prep(d: TrainData) {
     }
     return { tot, wait, dat };
   });
+  const n = d.ranks[0].t0.length, W = d.ranks.length;
+  run.exc = d.ranks.map(() => new Float32Array(n * 3));
+  const mid = (v: number[]) => {
+    const q = [...v].sort((x, y) => x - y);
+    return q.length & 1 ? q[q.length >> 1] : (q[q.length / 2 - 1] + q[q.length / 2]) / 2;
+  };
+  for (let s = 0; s < n; s++) {
+    const parts = [d.ranks.map((r) => r.data[s]), d.ranks.map((r) => r.fwd[s] + r.bwd[s]), d.ranks.map((r) => r.opt[s])];
+    const m = parts.map(mid), mc = m[1] || 1;
+    for (let r = 0; r < W; r++) for (let q = 0; q < 3; q++) run.exc[r][s * 3 + q] = (parts[q][r] - m[q]) / mc;
+  }
   sortedSteps = [];
 }
 
@@ -572,11 +588,32 @@ function lrAt(d: TrainData, s: number) {
   return lr * (0.1 + 0.9 * 0.5 * (1 + Math.cos(Math.PI * k)));
 }
 
-/* per-rank step timing heatmap ------------------------------------------------------------------------------ */
+/* the run's ranks over the synthetic fleet's racks, on the loss plot's step axis ---------------------------------- */
 
+const RUN_CAUSE = ["DAT", "CMP", "OPT"];
+const RUN_NAME = ["Data", "Compute", "Optimizer"];
+const RUN_TONE: (keyof Theme)[] = ["s4", "s1", "s3"];
+/** A rank's excess over the other ranks below this share of the median compute is noise and draws nothing. */
+const FLOOR = 0.03;
+/** The excess past the floor that fills a lane. */
+const FULL = 0.3;
+
+/**
+ * Two raster sections on the loss plot's margins and step domain, so their steps and cursors line up with it.
+ *
+ * The top section has a lane per rank of the run. Each column stacks how much slower the rank was than the median of
+ * the ranks at those steps, in data loading, compute and the optimizer step, as a share of the median compute. A
+ * column takes the most of each over its steps, so a single stalled step still shows. The fill brightens with height,
+ * and a column past the lane's top gets a bright cap.
+ *
+ * The bottom section is the synthetic fleet in pods of 16 racks, one row per rack. A pixel takes the ink of the
+ * cause the rack's slowest GPU is slow in, at a strength in proportion to how much slower it is, so a steady 5% straggler
+ * stays dimmer than a rack that throttles by 9%. The racks slowest over the last
+ * 30 samples get leaders across the room ahead of the cursor to their names in the right margin.
+ */
 export class RankHeat extends AxCanvas {
-  /** The loss plot's margins and step domain, so the two views' steps and cursors line up. */
   private pad = { l: 34, r: 60, t: 4, b: 14 };
+  private img: { cv: HTMLCanvasElement; upto: number; th: Theme | null } = { cv: document.createElement("canvas"), upto: -1, th: null };
 
   protected setup() {
     this.listen(hub, "change", () => this.invalidate());
@@ -588,52 +625,255 @@ export class RankHeat extends AxCanvas {
     this.cv.addEventListener("pointerleave", () => hub.setHover(null));
     this.cv.addEventListener("click", () => {
       const c = this.cellAt(this.hover!);
-      if (c) hub.select([`rank:${c.r}`, `step:${c.s}`]);
+      if (c?.r != null) hub.select([`rank:${c.r}`, `step:${c.s}`]);
     });
   }
 
-  private rowH() {
-    const n = run.d!.meta.world;
-    return (this.h - this.pad.t - this.pad.b) / n;
+  private geom() {
+    const top = this.pad.t, bot = this.h - this.pad.b, H = bot - top;
+    const runH = H * 0.4, lane = runH / run.d!.meta.world;
+    const ft = top + runH + 14, gap = 2;
+    const rowH = Math.max(0.5, (bot - ft - gap * 7) / RACKS);
+    return { L: this.pad.l, R: this.w - this.pad.r, top, bot, lane, ft, gap, rowH, podH: 16 * rowH };
+  }
+
+  private podY(p: number) {
+    const { ft, gap, podH } = this.geom();
+    return ft + p * (podH + gap);
+  }
+
+  private rackY(r: number) {
+    return this.podY(r >> 4) + (r & 15) * this.geom().rowH;
   }
 
   private x(s: number) {
     return this.pad.l + (s / Math.max(1, lossDom(run.d!.meta.steps) - 1)) * (this.w - this.pad.l - this.pad.r);
   }
 
+  /** The step under `p`, with the rank lane or the fleet rack it falls in. */
   private cellAt(p: { x: number; y: number }) {
     const d = run.d;
     if (!d || p.x < this.pad.l || p.x > this.w - this.pad.r) return null;
     const s = Math.round(((p.x - this.pad.l) / (this.w - this.pad.l - this.pad.r)) * (lossDom(d.meta.steps) - 1));
-    const r = Math.floor((p.y - this.pad.t) / this.rowH());
-    if (r < 0 || r >= d.meta.world || s < 0 || s > run.cursor) return null;
-    return { r, s };
+    if (s < 0 || s > run.cursor) return null;
+    const G = this.geom();
+    const r = Math.floor((p.y - G.top) / G.lane);
+    if (r >= 0 && r < d.meta.world) return { s, r, rack: null };
+    for (let q = 0; q < 8; q++) {
+      const y0 = this.podY(q);
+      if (p.y >= y0 && p.y < y0 + G.podH) return { s, r: null, rack: q * 16 + Math.min(15, Math.floor((p.y - y0) / G.rowH)) };
+    }
+    return null;
   }
 
   private anchorOf(id: string) {
     if (!run.d || !this.isConnected) return null;
     const rc = this.cv.getBoundingClientRect();
-    const rh = this.rowH();
+    const { top, lane } = this.geom();
     let p: Spot | null = null;
-    // a rank's lock holds its label, since the view outlines the rank's row itself
+    // a rank's lock holds its label, since the view outlines the rank's lane itself
     if (id.startsWith("rank:")) {
       const r = Number(id.slice(5));
-      p = { x: rc.left + this.pad.l / 2, y: rc.top + this.pad.t + rh * (r + 0.5), w: this.pad.l - 6, h: rh - 2, kind: "row" };
+      p = { x: rc.left + this.pad.l / 2, y: rc.top + top + lane * (r + 0.5), w: this.pad.l - 6, h: lane - 2, kind: "row" };
     } else if (id.startsWith("rs:")) {
       const [r, s] = id.slice(3).split(":").map(Number);
       if (s > run.cursor) return null;
-      p = { x: rc.left + this.x(s), y: rc.top + this.pad.t + rh * (r + 0.3), w: 6, h: rh * 0.6 - 1, kind: "cell" };
+      p = { x: rc.left + this.x(s), y: rc.top + top + lane * (r + 0.5), w: 6, h: lane - 4, kind: "cell" };
     }
     return p && within(this, p) ? p : null;
   }
 
-  /**
-   * A rank's last 50 steps in the right margin: a dial of the share of step time spent waiting in all-reduce, and a
-   * bar from the median step time to the rank's mean, with its excess printed above.
-   */
-  private glyphs(th: Theme, y0: number, rh: number, wait: number, vs: number, R: number) {
+  /** The rank's largest excess over the last 20 steps, as a cause and a share. */
+  private recent(r: number) {
+    const e = run.exc[r], c = run.cursor;
+    let best = 0, k = -1;
+    for (let q = 0; q < 3; q++) {
+      let sum = 0, n = 0;
+      for (let s = Math.max(0, c - 19); s <= c; s++) (sum += e[s * 3 + q]), n++;
+      if (sum / n > best) (best = sum / n), (k = q);
+    }
+    return { k, v: best };
+  }
+
+  protected draw(th: Theme) {
+    const d = run.d;
+    if (!d) return;
     const g = this.g;
-    const cy = y0 + rh * 0.5 + 2, cx = R + 14, r = Math.max(3, Math.min(rh * 0.3, 8));
+    const G = this.geom();
+    const { L, R, top, bot, lane } = G;
+    const dom = lossDom(d.meta.steps);
+    const cur = run.cursor;
+    const xc = this.x(cur);
+    const cols = Math.max(1, Math.floor((R - L) / 2)), cw = (R - L) / cols, per = dom / cols;
+    const a = Math.max(0, cur - 50);
+
+    for (let r = 0; r < d.meta.world; r++) {
+      const y0 = top + r * lane, base = y0 + lane - 3, hMax = lane - 7;
+      const lit = hub.isLit(`rank:${r}`);
+      this.label(`R${r}`, 4, y0 + lane * 0.42, lit ? th.accent : alpha(th.text, 0.7), 9, "left", 1, true, 600);
+      const rc = this.recent(r);
+      this.label(rc.k >= 0 && rc.v > FLOOR ? `${RUN_CAUSE[rc.k]}` : "–", 4, y0 + lane * 0.42 + 9, rc.k >= 0 && rc.v > FLOOR ? (th[RUN_TONE[rc.k]] as string) : alpha(th.text, 0.35), 6.5);
+      this.hair(L, base, R, base, th.text, 0.22);
+      const y10 = base - ((0.1 - FLOOR) / FULL) * hMax;
+      this.hair(L, y10, xc, y10, th.text, 0.1, [1, 3]);
+      const fills = RUN_TONE.map((k) => {
+        const gr = g.createLinearGradient(0, base, 0, base - hMax);
+        gr.addColorStop(0, alpha(th[k] as string, 0.25));
+        gr.addColorStop(1, alpha(th[k] as string, 0.95));
+        return gr;
+      });
+      const e = run.exc[r];
+      for (let c = 0; c < cols; c++) {
+        const s0 = Math.floor(c * per);
+        if (s0 > cur) break;
+        const s1 = Math.min(cur, Math.max(s0, Math.floor((c + 1) * per) - 1));
+        const x = L + c * cw;
+        let y = base, over = -1, top3 = 0;
+        for (let q = 0; q < 3; q++) {
+          let m = 0;
+          for (let s = s0; s <= s1; s++) m = Math.max(m, e[s * 3 + q]);
+          const v = Math.max(0, m - FLOOR);
+          if (v <= 0) continue;
+          const h = Math.min(y - (base - hMax), (v / FULL) * hMax);
+          if (v > top3) (top3 = v), (over = q);
+          g.fillStyle = fills[q];
+          g.fillRect(x, y - h, cw + 0.3, h);
+          y -= h;
+        }
+        if (y <= base - hMax + 0.01 && over >= 0) {
+          g.fillStyle = th[RUN_TONE[over]] as string;
+          g.fillRect(x, base - hMax - 2, cw + 0.3, 1.5);
+        }
+      }
+      if (lit) {
+        g.strokeStyle = th.accent;
+        g.lineWidth = 1;
+        g.strokeRect(L - 0.5, y0 + 0.5, R - L + 1, lane - 1);
+      }
+      this.glyphs(th, y0, lane, (run.sums[r].wait[cur + 1] - run.sums[r].wait[a]) / (run.sums[r].tot[cur + 1] - run.sums[r].tot[a] || 1), rc, R);
+    }
+    for (const f of hub.findings) {
+      if (!f.range || f.range[0] > cur) continue;
+      const open = hub.inspect?.id === f.id;
+      for (const id of f.evidence) {
+        if (!id.startsWith("rank:")) continue;
+        const y0 = top + Number(id.slice(5)) * lane;
+        const x0 = this.x(f.range[0]), x1 = Math.max(x0 + 3, this.x(Math.min(f.range[1], cur)));
+        g.strokeStyle = alpha(sevTone(th, f.severity), open ? 1 : 0.7);
+        g.lineWidth = open ? 1.5 : 1;
+        g.strokeRect(x0 - 0.5, y0 + 0.5, x1 - x0 + 1, lane - 1);
+      }
+    }
+
+    // the section rule, with the fleet's name set into it
+    const ry = G.ft - 7;
+    const name = "FLEET · 4,096 GPU · 128 RACKS · SYNTHETIC";
+    this.font(6.5);
+    const nw = g.measureText(name).width;
+    this.hair(L, ry, L + 2, ry, th.text, 0.3);
+    this.label(name, L + 6, ry, alpha(th.text, 0.45), 6.5);
+    this.hair(L + nw + 10, ry, R, ry, th.text, 0.3);
+    this.fleet(th, xc, cur);
+
+    const major = [50, 100, 250, 500, 1000].find((m) => m >= dom / 8) ?? 1000;
+    for (let s = major / 5; s < dom; s += major / 5) this.hair(this.x(s), bot, this.x(s), bot + (s % major ? 2 : 4), th.text, s % major ? 0.25 : 0.5);
+    for (let s = major; s < dom; s += major) if (this.x(s) < R - 16) this.label(String(s), this.x(s), this.h - 5, alpha(th.text, 0.4), 7.5, "center");
+    this.hair(xc, top, xc, bot, th.accent, 0.9);
+    const hs = hoverStep();
+    if (hs != null) this.hair(this.x(hs), top, this.x(hs), bot, th.text, 0.6);
+    for (const id of hub.selection)
+      if (id.startsWith("step:")) this.hair(this.x(Number(id.slice(5))), top, this.x(Number(id.slice(5))), bot, th.warn, 0.9, [2, 2]);
+
+    const c = this.hover && this.cellAt(this.hover);
+    if (!c) return cardAt(this, this.cv, null, null);
+    if (c.rack != null) {
+      const sm = Math.min(FS - 1, Math.floor(c.s / EVERY));
+      return cardAt(this, this.cv, this.hover, gpuCard(th, rackPool().who[c.rack * FS + sm], sm));
+    }
+    const rk = d.ranks[c.r!], st = stepTime(rk, c.s), ar = run.arSum[c.r!][c.s], e = run.exc[c.r!];
+    const k = [0, 1, 2].reduce((u, q) => (e[c.s * 3 + q] > e[c.s * 3 + u] ? q : u), 0);
+    cardAt(this, this.cv, this.hover, {
+      tone: e[c.s * 3 + k] > FLOOR ? (th[RUN_TONE[k]] as string) : th.s1,
+      chip: `R${c.r}`,
+      right: `S${c.s}`,
+      title: "Step time",
+      rows: [
+        ["STEP", ms(st)],
+        ...RUN_NAME.map((n, q) => [`${n.toUpperCase()} VS RANKS`, pct(e[c.s * 3 + q])] as [string, string]),
+        ["ALL-REDUCE", ms(ar)],
+      ],
+      share: ar / st,
+    });
+  }
+
+  /** The fleet's racks in pods, from an image cached per sample, and leaders to the slowest racks. */
+  private fleet(th: Theme, xc: number, cur: number) {
+    const g = this.g, G = this.geom(), f = getFleet(), p = rackPool(), c = Math.min(FS - 1, Math.floor(cur / EVERY));
+    const im = this.img;
+    if (im.upto !== c || im.th !== th) {
+      im.cv.width = FS;
+      im.cv.height = RACKS;
+      const ig = im.cv.getContext("2d")!, data = ig.createImageData(FS, RACKS), px = data.data;
+      const tones = CAUSE_TONE.map((k) => rgb(th[k] as string));
+      for (let r = 0; r < RACKS; r++)
+        for (let s = 0; s <= c; s++) {
+          const i = r * FS + s, v = lvl(p.ex[i]), q = i * 4;
+          if (v <= 0) continue;
+          const tone = tones[f.cause[s * N + p.who[i]]];
+          px[q] = tone[0];
+          px[q + 1] = tone[1];
+          px[q + 2] = tone[2];
+          px[q + 3] = Math.round(255 * (0.12 + 0.88 * v));
+        }
+      ig.putImageData(data, 0, 0);
+      im.upto = c;
+      im.th = th;
+    }
+    const xe = this.x((c + 1) * EVERY);
+    g.imageSmoothingEnabled = false;
+    for (let q = 0; q < 8; q++) {
+      const y0 = this.podY(q);
+      g.fillStyle = alpha(th.text, 0.035);
+      g.fillRect(G.L, y0, xe - G.L, G.podH);
+      g.drawImage(im.cv, 0, q * 16, c + 1, 16, G.L, y0, xe - G.L, G.podH);
+      this.label(`P${q}`, G.L - 4, y0 + G.podH / 2, alpha(th.text, 0.5), 7, "right");
+    }
+    g.imageSmoothingEnabled = true;
+
+    const from = Math.max(0, c - 29);
+    const score = Array.from({ length: RACKS }, (_, r) => {
+      let sum = 0;
+      for (let s = from; s <= c; s++) sum += lvl(p.ex[r * FS + s]);
+      return { r, v: sum / (c - from + 1) };
+    }).filter((o) => o.v > 0.12).sort((u, v) => v.v - u.v).slice(0, 4).sort((u, v) => u.r - v.r);
+    let last = -Infinity;
+    for (const o of score) {
+      const y = this.rackY(o.r) + G.rowH / 2;
+      const ly = Math.min(G.bot - 3, Math.max(y, last + 9));
+      last = ly;
+      let k = 0, best = -1;
+      const n = [0, 0, 0];
+      for (let s = from; s <= c; s++) if (lvl(p.ex[o.r * FS + s]) > 0) n[f.cause[s * N + p.who[o.r * FS + s]]]++;
+      n.forEach((v, q) => v > best && ((best = v), (k = q)));
+      const ink = th[CAUSE_TONE[k]] as string;
+      this.hair(xc + 3, y, G.R + 1, y, ink, 0.45, [1, 2]);
+      g.strokeStyle = alpha(ink, 0.45);
+      g.lineWidth = 1 / this.dpr;
+      g.beginPath();
+      g.moveTo(G.R + 1, y);
+      g.lineTo(G.R + 5, ly);
+      g.stroke();
+      g.fillStyle = ink;
+      g.fillRect(xc + 1, y - 1, 2, 2);
+      this.label(`RK${o.r}`, G.R + 7, ly, alpha(th.text, 0.75), 6.5);
+      this.label(CAUSE[k].slice(0, 3), this.w - 2, ly, ink, 6.5, "right");
+    }
+  }
+
+  /** A rank's all-reduce share over the last 50 steps as a dial, and its largest recent excess over the other ranks. */
+  private glyphs(th: Theme, y0: number, lane: number, wait: number, rc: { k: number; v: number }, R: number) {
+    const g = this.g;
+    const cy = y0 + lane * 0.45, cx = R + 12, r = Math.max(3, Math.min(lane * 0.3, 7));
     g.lineWidth = 1;
     g.strokeStyle = alpha(th.text, 0.22);
     g.beginPath();
@@ -645,103 +885,8 @@ export class RankHeat extends AxCanvas {
     g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.min(1, wait / 0.6) * Math.PI * 2);
     g.stroke();
     this.label(`${Math.round(wait * 100)}`, cx, cy, alpha(th.text, 0.6), 6, "center");
-    const bx = R + 27, bw = 28, by = cy + 3;
-    const X = (v: number) => bx + Math.max(0, Math.min(1, (v - 0.9) / 0.6)) * bw;
-    this.hair(bx, by, bx + bw, by, th.text, 0.22);
-    this.hair(X(1), by - 3, X(1), by + 3, th.text, 0.6);
-    const tone = vs > 1.25 ? th.alert : vs > 1.08 ? th.warn : th.s1;
-    g.fillStyle = alpha(tone, 0.75);
-    g.fillRect(Math.min(X(1), X(vs)), by - 1, Math.abs(X(vs) - X(1)), 2);
-    this.label(pct(vs - 1), bx + bw, cy - 5, vs > 1.08 ? tone : alpha(th.text, 0.5), 6.5, "right");
-  }
-
-  protected draw(th: Theme) {
-    const d = run.d;
-    if (!d) return;
-    const g = this.g;
-    const rh = this.rowH();
-    const W = this.w - this.pad.l - this.pad.r;
-    const cols = Math.max(1, Math.floor(W / 2));
-    const dom = lossDom(d.meta.steps);
-    const per = dom / cols;
-    const med = stepMedian(Math.max(1, run.cursor));
-    const cur = run.cursor, a = Math.max(0, cur - 50);
-    const R = this.w - this.pad.r;
-    for (let r = 0; r < d.meta.world; r++) {
-      const rk = d.ranks[r];
-      const sum = run.sums[r];
-      const y0 = this.pad.t + r * rh;
-      const lit = hub.isLit(`rank:${r}`);
-      this.label(`R${r}`, 4, y0 + rh * 0.32, lit ? th.accent : alpha(th.text, 0.7), 9, "left", 1, true, 600);
-      this.glyphs(th, y0, rh, (sum.wait[cur + 1] - sum.wait[a]) / (sum.tot[cur + 1] - sum.tot[a] || 1), (sum.tot[cur + 1] - sum.tot[a]) / (cur + 1 - a) / (med || 1), R);
-      this.label(`${fmt(median(rk.data.slice(Math.max(0, run.cursor - 50), run.cursor + 1)) * 1000, 1)}ms`, 4, y0 + rh * 0.72, alpha(th.text, 0.4), 7);
-      for (let c = 0; c < cols; c++) {
-        const s0 = Math.floor(c * per);
-        if (s0 > run.cursor) break;
-        const s1 = Math.min(run.cursor, Math.floor((c + 1) * per) - 1);
-        const e = Math.max(s0, s1) + 1, k = e - s0;
-        const tot = (sum.tot[e] - sum.tot[s0]) / k;
-        const wait = (sum.wait[e] - sum.wait[s0]) / k;
-        const dat = (sum.dat[e] - sum.dat[s0]) / k;
-        const x = this.pad.l + (c / cols) * W;
-        const v = Math.min(1, Math.max(0, (tot / med - 0.85) / 0.9));
-        g.fillStyle = heat(th, v);
-        g.fillRect(x, y0 + 1, W / cols + 0.5, rh * 0.6 - 1);
-        const wv = Math.min(1, wait / tot / 0.6);
-        g.fillStyle = alpha(th.s2, 0.1 + wv * 0.75);
-        g.fillRect(x, y0 + rh * 0.6 + 1, W / cols + 0.5, rh * 0.2 - 1);
-        const dv = Math.min(1, dat / tot / 0.4);
-        g.fillStyle = alpha(th.s4, 0.08 + dv * 0.85);
-        g.fillRect(x, y0 + rh * 0.8 + 1, W / cols + 0.5, rh * 0.2 - 2);
-      }
-      if (lit) {
-        g.strokeStyle = th.accent;
-        g.lineWidth = 1;
-        g.strokeRect(this.pad.l - 0.5, y0 + 0.5, W + 1, rh - 1);
-      }
-    }
-    for (const f of hub.findings) {
-      if (!f.range || f.range[0] > run.cursor) continue;
-      const open = hub.inspect?.id === f.id;
-      for (const id of f.evidence) {
-        if (!id.startsWith("rank:")) continue;
-        const y0 = this.pad.t + Number(id.slice(5)) * rh;
-        const x0 = this.x(f.range[0]), x1 = Math.max(x0 + 3, this.x(Math.min(f.range[1], run.cursor)));
-        g.strokeStyle = alpha(sevTone(th, f.severity), open ? 1 : 0.7);
-        g.lineWidth = open ? 1.5 : 1;
-        g.strokeRect(x0 - 0.5, y0 + 0.5, x1 - x0 + 1, rh - 1);
-      }
-    }
-    const major = [50, 100, 250, 500, 1000].find((m) => m >= dom / 8) ?? 1000;
-    const base = this.h - this.pad.b;
-    for (let s = major / 5; s < dom; s += major / 5) this.hair(this.x(s), base, this.x(s), base + (s % major ? 2 : 4), th.text, s % major ? 0.25 : 0.5);
-    for (let s = major; s < dom; s += major) if (this.x(s) < R - 16) this.label(String(s), this.x(s), this.h - 5, alpha(th.text, 0.4), 7.5, "center");
-    this.label("AR%", R + 14, this.h - 5, alpha(th.text, 0.35), 6.5, "center");
-    this.label("VS MED", R + 41, this.h - 5, alpha(th.text, 0.35), 6.5, "center");
-    const cx = this.x(run.cursor);
-    this.hair(cx, this.pad.t, cx, this.h - this.pad.b, th.accent, 0.9);
-    const hs = hoverStep();
-    if (hs != null) this.hair(this.x(hs), this.pad.t, this.x(hs), this.h - this.pad.b, th.text, 0.6);
-    for (const id of hub.selection)
-      if (id.startsWith("step:")) this.hair(this.x(Number(id.slice(5))), this.pad.t, this.x(Number(id.slice(5))), this.h - this.pad.b, th.warn, 0.9, [2, 2]);
-    const c = this.hover && this.cellAt(this.hover);
-    if (!c) return cardAt(this, this.cv, null, null);
-    const rk = d.ranks[c.r], st = stepTime(rk, c.s), ar = run.arSum[c.r][c.s];
-    const v = Math.min(1, Math.max(0, (st / med - 0.85) / 0.9));
-    cardAt(this, this.cv, this.hover, {
-      tone: v > 0.8 ? th.alert : v > 0.5 ? th.warn : th.s1,
-      chip: `R${c.r}`,
-      right: `S${c.s}`,
-      title: "Step time",
-      rows: [
-        ["STEP", ms(st)],
-        ["VS MEDIAN", pct(st / med - 1)],
-        ["FWD + BWD", ms(rk.fwd[c.s] + rk.bwd[c.s])],
-        ["ALL-REDUCE", ms(ar)],
-        ["DATA", ms(rk.data[c.s])],
-      ],
-      share: ar / st,
-    });
+    const on = rc.k >= 0 && rc.v > FLOOR;
+    this.label(on ? `+${Math.round(rc.v * 100)}%` : "–", this.w - 2, cy, on ? (th[RUN_TONE[rc.k]] as string) : alpha(th.text, 0.35), 7, "right");
   }
 }
 
@@ -754,12 +899,6 @@ function cardAt(who: object, cv: HTMLElement, hover: { x: number; y: number } | 
 
 const ms = (v: number) => `${fmt(v * 1000, 1)} ms`;
 const pct = (v: number) => `${v >= 0 ? "+" : ""}${Math.round(v * 100)}%`;
-
-function heat(th: Theme, v: number) {
-  if (v > 0.8) return alpha(th.alert, 0.5 + (v - 0.8) * 2.5);
-  if (v > 0.5) return alpha(th.warn, 0.35 + (v - 0.5) * 1.5);
-  return alpha(th.s1, 0.08 + v * 0.6);
-}
 
 function median(a: number[]) {
   if (!a.length) return 0;
@@ -1453,7 +1592,9 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
           <span slot="fold" class="t5" id="tr-fold-loss"></span>
           <tr-loss></tr-loss>
         </ax-panel>
-        <ax-panel code="T2" title="Rank" id="tr-t2" foldable></ax-panel>
+        <ax-panel code="T2" title="Rank" sub="Timing" foldable>
+          <tr-ranks class="fill"></tr-ranks>
+        </ax-panel>
       </ax-split>
       <ax-split id="tr-right" dir="col" sizes="36,24,40">
         <ax-panel code="T5" id="tr-side"></ax-panel>
@@ -1498,14 +1639,6 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   );
   stage.querySelector("#tr-transport")!.append(tr.root);
 
-  panelTabs(stage.querySelector<HTMLElement>("#tr-t2")!, [
-    ["ranks", "Ranks", "tr-ranks"], ["raster", "Raster", "fl-raster"], ["disc", "Disc", "fl-disc"], ["ridges", "Ridges", "fl-ridges"],
-    ["cube", "Cube", "fl-cube"], ["map", "Map", "fl-map"], ["scatter", "Scatter", "fl-scatter"],
-  ].map(([key, label, tag]) => {
-    const node = document.createElement(tag);
-    node.className = "fill";
-    return { key, label, node };
-  }));
   const kpis = stage.querySelector("#tr-kpis")!;
   const stat = (label: string, tip: string, tone?: string) => {
     const s = document.createElement("ax-stat") as AxStat;
@@ -1643,7 +1776,7 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       lastScan = bucket;
       analyzer.submit(trainJobs());
     }
-    for (const n of stage.querySelectorAll("tr-loss, tr-ranks, tr-phases, tr-tower, tr-heads, #tr-t2 .fill:not([hidden])")) (n as AxCanvas).invalidate();
+    for (const n of stage.querySelectorAll("tr-loss, tr-ranks, tr-phases, tr-tower, tr-heads")) (n as AxCanvas).invalidate();
   };
 
   hub.anchor((id) => {
@@ -1804,7 +1937,7 @@ export async function loadTrain() {
 
 export function defineTrain() {
   const defs: [string, CustomElementConstructor][] = [
-    ["tr-loss", TrainLoss], ["tr-ranks", RankHeat], ["fl-raster", FleetRaster], ["fl-disc", FleetDisc], ["fl-ridges", FleetRidges], ["fl-cube", FleetCube], ["fl-map", FleetMap], ["fl-scatter", FleetScatter], ["tr-phases", PhaseBars], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
+    ["tr-loss", TrainLoss], ["tr-ranks", RankHeat], ["tr-phases", PhaseBars], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
   ];
   for (const [n, c] of defs) if (!customElements.get(n)) customElements.define(n, c);
 }
