@@ -143,6 +143,14 @@ addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || (e.target as HTMLElement).closest?.("ax-slider, ax-segment")) return;
   if (e.key === "`") setDev(!app.classList.contains("dev-open"));
   if (e.key === "Escape") hub.clear();
+  if (e.key === " " && !(e.target instanceof HTMLButtonElement || e.target instanceof HTMLTextAreaElement)) {
+    // the first transport button in Train and Sim is play / pause
+    const play = stage.querySelector<HTMLElement>(".transport__btn");
+    if (play) {
+      e.preventDefault();
+      play.click();
+    }
+  }
   if (e.key === "/") {
     const s = stage.querySelector<HTMLElement & { focusInput(): void }>("ax-search");
     if (s) {

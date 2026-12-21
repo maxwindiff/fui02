@@ -1491,7 +1491,10 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
   const kEta = stat("ETA", "Time left at the current rate.");
   const kG = stat("Grad norm", "Pre-clip gradient norm on rank 0.", "s4");
   for (const k of [kLoss, kVal, kG]) k.setAttribute("split", "");
-  const rLoss = rangeBar(kLoss), rTok = rangeBar(kTok), rStepT = rangeBar(kStepT), rG = rangeBar(kG);
+  const rLoss = rangeBar(kLoss, (a, b) => [a.toFixed(2), b.toFixed(2)]);
+  const rTok = rangeBar(kTok, (_, b) => ["0", `PK ${fmt(b, 0)}`]);
+  const rStepT = rangeBar(kStepT, (a, b) => [fmt(a * 1000, 0), fmt(b * 1000, 0)]);
+  const rG = rangeBar(kG, () => ["0", "2.0"]);
   // each KPI sparkline covers the run so far in up to 60 buckets, one mean per bucket
   const SPARK = 60;
   const series = (c: number, f: (s: number) => number) => {
@@ -1548,10 +1551,10 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
       glo = Math.min(glo, rk.gnorm[c]);
       ghi = Math.max(ghi, rk.gnorm[c]);
     }
-    rLoss(wlo, whi, rlo, rhi, run.ewma[c], wlo.toFixed(2), whi.toFixed(2));
-    rStepT(win[0], win[win.length - 1], p50, p95, run.step[c], fmt(win[0] * 1000, 0), fmt(win[win.length - 1] * 1000, 0));
-    rTok(0, peakTok, 0, tok, tok, "0", `PK ${fmt(peakTok, 0)}`);
-    rG(0, 2, glo, ghi, gn, "0", "2.0", 1);
+    rLoss(wlo, whi, rlo, rhi, run.ewma[c]);
+    rStepT(win[0], win[win.length - 1], p50, p95, run.step[c]);
+    rTok(0, peakTok, 0, tok, tok);
+    rG(0, 2, glo, ghi, gn, 1);
     const pe = ev[ev.length - 2], le = ev[ev.length - 1];
     if (le) kVal.setAttribute("foot", pe ? `Δ ${signed(le.val! - pe.val!, 3)} · S${le.step}` : `S${le.step}`);
     else kVal.removeAttribute("foot");
@@ -1634,14 +1637,23 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
 
 /**
  * A range under a KPI: a track with end ticks and its bounds printed above them, a filled span inside it, a tick at
- * the current value and an optional mark, such as a clip threshold.
+ * the current value and an optional mark, such as a clip threshold. The inputs move several steps per update, so
+ * the bar eases each of them over about half a second, and a seek jumps straight to the new values.
  */
-function rangeBar(host: HTMLElement) {
+function rangeBar(host: HTMLElement, text: (a: number, b: number) => [string, string]) {
   const root = el("div", "tr-range");
   const span = el("i"), tick = el("b"), mark = el("u"), lo = el("span", "tr-range__lo"), hi = el("span", "tr-range__hi");
   root.append(span, mark, tick, lo, hi);
   host.append(root);
-  return (a: number, b: number, s0: number, s1: number, v: number, loT: string, hiT: string, at?: number) => {
+  let cur: number[] | null = null, last = -1;
+  return (...raw: [number, number, number, number, number, number?]) => {
+    const at = raw[5];
+    const want = raw.slice(0, 5) as number[];
+    const jump = !cur || Math.abs(run.cursor - last) > 50;
+    last = run.cursor;
+    cur = jump ? want : cur!.map((x, i) => x + (want[i] - x) * 0.18);
+    const [a, b, s0, s1, v] = cur;
+    const [loT, hiT] = text(a, b);
     const pct = (x: number) => Math.max(0, Math.min(100, ((x - a) / (b - a || 1)) * 100));
     span.style.left = `${pct(s0)}%`;
     span.style.width = `${Math.max(0, pct(s1) - pct(s0))}%`;
