@@ -250,26 +250,45 @@ export function fleetJob(): Job {
   };
 }
 
-/* racks over steps -------------------------------------------------------------------------------------------- */
+/* pods over steps --------------------------------------------------------------------------------------------- */
 
-const POD_GAP = 6;
-/** The height a ridge rises at full strength, over about a dozen of the ridges behind it. */
-const AMP = 16;
-/** Device pixels per sample in the cached ridge image. */
-const K = 4;
-/** A ridge's rise, from 0 at 4% over the fleet median to 1 at 14%, so a 5% stage shows as a ripple. */
-const rise = (e: number) => Math.max(0, Math.min(1, (e - 0.04) / 0.1));
+const QS = [0.5, 0.75, 0.9] as const;
+/** A rack's excess as a height in its pod's lane, filling the lane at 15%, steep near zero so the healthy bulk has body. */
+const rise = (e: number) => Math.pow(Math.max(0, Math.min(1, e / 0.15)), 0.6);
+
+let shown: Float32Array | null = null;
 
 /**
- * The fleet's racks as a ridgeline over the loss plot's step axis, in pods of 16 racks. Each rack's ridge rises with
- * how much slower its slowest GPU is than the fleet median, and a ridge in front hides the ones behind it, so a flat
- * pod reads as fine hairlines and a straggler as a peak. The ridge takes the ink of the cause, brighter where it rises
- * higher, and compute and network excess are smoothed over five samples. The ridges draw once per sample into an image in sample space, which the view stretches onto the step
- * axis, since the axis grows a little every frame.
+ * Each rack's excess as the pod lanes draw it. Compute and network excess take the median of five samples, so a
+ * steady straggler reads as a plateau instead of noise, and a data stall, which holds up single samples, stays raw.
  */
-export class FleetRidges extends AxCanvas {
+function shownEx() {
+  if (shown) return shown;
+  const f = getFleet(), p = rackPool(), out = new Float32Array(RACKS * S), w: number[] = [];
+  for (let r = 0; r < RACKS; r++)
+    for (let s = 0; s < S; s++) {
+      const i = r * S + s;
+      if (f.cause[s * N + p.who[i]] === 0) {
+        out[i] = p.ex[i];
+        continue;
+      }
+      w.length = 0;
+      for (let t = Math.max(0, s - 2); t <= Math.min(S - 1, s + 2); t++) w.push(p.ex[r * S + t]);
+      out[i] = w.sort((x, y) => x - y)[w.length >> 1];
+    }
+  return (shown = out);
+}
+
+/**
+ * The fleet's pods as eight lanes on the loss plot's step axis. Each lane is a fan of the pod's 16 racks at every
+ * sample: nested bands from the floor to the median rack, to the 12th, to the 14th and up to the slowest, each band
+ * fainter than the one inside it, so the pod's bulk reads as a solid ground and a straggler as a thin flare above it.
+ * The slowest rack's edge takes the ink of its cause, with a dim copy offset behind it, and the bands fade over the
+ * newest samples. A dim reflection of the fan hangs under each lane's baseline. The right margin holds the pod's 16 racks at the cursor as cells, and the room ahead of the cursor
+ * holds the names of the racks findings mark.
+ */
+export class FleetPods extends AxCanvas {
   private pad = { l: 34, r: 60, t: 4, b: 14 };
-  private img = { cv: document.createElement("canvas"), key: "" };
 
   protected setup() {
     this.listen(hub, "change", () => this.invalidate());
@@ -285,177 +304,239 @@ export class FleetRidges extends AxCanvas {
     });
   }
 
+  /** Each pod's share of the height, eased toward `want` so lanes grow and shrink instead of jumping. */
+  private wt = new Float32Array(8).fill(1);
+  private want = new Float32Array(8).fill(1);
+
   private geom() {
-    const top = this.pad.t + AMP, bot = this.h - this.pad.b;
-    return { L: this.pad.l, R: this.w - this.pad.r, top, bot, sp: Math.max(0.5, (bot - top - 7 * POD_GAP) / RACKS) };
+    const top = this.pad.t, bot = this.h - this.pad.b, gap = 4;
+    const sum = this.wt.reduce((u, v) => u + v, 0), unit = (bot - top - 7 * gap) / sum;
+    const y0 = new Float32Array(9);
+    for (let q = 0; q < 8; q++) y0[q + 1] = y0[q] + this.wt[q] * unit + gap;
+    const lhOf = (q: number) => this.wt[q] * unit;
+    return { L: this.pad.l, R: this.w - this.pad.r, top, bot, gap, lhOf, base: (q: number) => top + y0[q] + lhOf(q) };
   }
 
-  /** The baseline of rack `r`'s ridge. */
-  private base(r: number) {
-    const G = this.geom();
-    return G.top + (r >> 4) * POD_GAP + (r + 1) * G.sp;
+  /**
+   * A pod's lane grows with how far its slowest rack runs above the typical pod's over the last 30 samples, up to
+   * four times a quiet pod's height, so a pod in trouble takes the room and the quiet pods pack into thin ribbons.
+   */
+  private weigh(c: number) {
+    const ex = shownEx(), a = Math.max(0, c - 29), mx = new Float32Array(8);
+    for (let q = 0; q < 8; q++) {
+      let sum = 0;
+      for (let s = a; s <= c; s++) {
+        let m = 0;
+        for (let i = 0; i < 16; i++) m = Math.max(m, ex[(q * 16 + i) * S + s]);
+        sum += m;
+      }
+      mx[q] = sum / (c - a + 1);
+    }
+    const typ = med(mx);
+    for (let q = 0; q < 8; q++) this.want[q] = 1 + 3 * Math.max(0, Math.min(1, (mx[q] - typ) / 0.06));
+    let moving = false;
+    for (let q = 0; q < 8; q++) {
+      const dv = this.want[q] - this.wt[q];
+      if (Math.abs(dv) > 0.005) (this.wt[q] += dv * 0.15), (moving = true);
+      else this.wt[q] = this.want[q];
+    }
+    if (moving) requestAnimationFrame(() => this.invalidate());
   }
 
   private x(step: number) {
     return this.pad.l + (step / Math.max(1, lossDom(run.d!.meta.steps) - 1)) * (this.w - this.pad.l - this.pad.r);
   }
 
+  /** The cell of rack `r` in the right margin. */
+  private cell(r: number) {
+    const G = this.geom(), cw = (this.pad.r - 8) / 16;
+    const lh = G.lhOf(r >> 4);
+    return { x: G.R + 6 + (r & 15) * cw, y: G.base(r >> 4) - lh + 2, w: cw - 0.6, h: lh - 4 };
+  }
+
+  /** The rack under the pointer: a cell in the margin, or else the pod's slowest rack at the sample. */
   private hit() {
     const h = this.hover, G = this.geom();
-    if (!h || h.x < G.L || h.x > G.R || h.y < this.pad.t || h.y > G.bot) return null;
-    let r = 0;
-    while (r < RACKS - 1 && this.base(r) < h.y) r++;
-    const s = Math.round(((h.x - G.L) / (G.R - G.L)) * (lossDom(run.d!.meta.steps) - 1) / EVERY);
-    return { r, s: Math.max(0, Math.min(cur(), s)) };
+    if (!h) return null;
+    let q = 0;
+    while (q < 7 && h.y > G.base(q) + G.gap / 2) q++;
+    if (h.y < G.top || h.y > G.bot) return null;
+    if (h.x > G.R + 4) {
+      const i = Math.floor((h.x - G.R - 6) / ((this.pad.r - 8) / 16));
+      return i >= 0 && i < 16 ? { r: q * 16 + i, s: cur() } : null;
+    }
+    if (h.x < G.L) return null;
+    const s = Math.max(0, Math.min(cur(), Math.floor((((h.x - G.L) / (G.R - G.L)) * (lossDom(run.d!.meta.steps) - 1)) / EVERY)));
+    const p = rackPool();
+    let r = q * 16;
+    for (let i = q * 16; i < q * 16 + 16; i++) if (p.ex[i * S + s] > p.ex[r * S + s]) r = i;
+    return { r, s };
   }
 
   private anchorOf(id: string) {
-    if (!run.d || !this.isConnected || !id.startsWith("rack:")) return null;
-    const r = Number(id.slice(5)), rc = this.cv.getBoundingClientRect();
-    const p: Spot = { x: rc.left + this.pad.l - 2, y: rc.top + this.base(r), kind: "point" };
-    return within(this, p) ? p : null;
-  }
-
-  private paint(th: Theme, c: number) {
-    const G = this.geom(), dpr = this.dpr, H = Math.ceil((G.bot - this.pad.t + 2) * dpr);
-    const key = `${c}|${H}|${G.sp}|${th.text}|${th.void}`;
-    if (this.img.key === key) return;
-    this.img.key = key;
-    const cv = this.img.cv;
-    cv.width = (c + 1) * K;
-    cv.height = H;
-    const g = cv.getContext("2d")!, f = getFleet(), p = rackPool();
-    const X = (s: number) => s * K + K / 2, Y = (y: number) => (y - this.pad.t) * dpr;
-    const tones = CAUSE_TONE.map((k) => th[k] as string);
-    g.lineJoin = "round";
-    for (let r = 0; r < RACKS; r++) {
-      const b = this.base(r), ys = new Float32Array(c + 1), vs = new Float32Array(c + 1);
-      // compute and network excess draws as the median of five samples, so a steady straggler reads as a smooth
-      // plateau, while a data stall, which holds up single samples, draws raw
-      for (let s = 0; s <= c; s++) {
-        const raw = p.ex[r * S + s];
-        let v = raw;
-        if (f.cause[s * N + p.who[r * S + s]] !== 0) {
-          const w: number[] = [];
-          for (let t = Math.max(0, s - 2); t <= Math.min(c, s + 2); t++) w.push(p.ex[r * S + t]);
-          v = w.sort((x, y) => x - y)[w.length >> 1];
-        }
-        vs[s] = rise(v);
-        ys[s] = Y(b - vs[s] * AMP);
-      }
-      const ridge = new Path2D();
-      ridge.moveTo(0, ys[0]);
-      for (let s = 0; s <= c; s++) ridge.lineTo(X(s), ys[s]);
-      ridge.lineTo(cv.width, ys[c]);
-      const body = new Path2D(ridge);
-      body.lineTo(cv.width, Y(b) + dpr);
-      body.lineTo(0, Y(b) + dpr);
-      body.closePath();
-      g.fillStyle = th.void;
-      g.fill(body);
-      g.strokeStyle = alpha(th.text, 0.1);
-      g.lineWidth = dpr * 0.75;
-      g.stroke(ridge);
-      // the risen stretches again in the cause's ink, bucketed by an eighth of full strength, so brightness and weight
-      // climb with the rise and a ripple stays nearly as faint as a flat ridge
-      const seg = new Map<number, Path2D>();
-      for (let s = 1; s <= c; s++) {
-        const v = Math.max(vs[s], vs[s - 1]);
-        if (v <= 0) continue;
-        const at = vs[s] >= vs[s - 1] ? s : s - 1;
-        const k = f.cause[at * N + p.who[r * S + at]] * 8 + Math.min(7, Math.floor(v * 8));
-        let q = seg.get(k);
-        if (!q) seg.set(k, (q = new Path2D()));
-        q.moveTo(X(s - 1), ys[s - 1]);
-        q.lineTo(X(s), ys[s]);
-      }
-      for (const [k, q] of seg) {
-        const v = ((k & 7) + 0.5) / 8;
-        g.strokeStyle = alpha(tones[k >> 3], 0.1 + 0.9 * v ** 1.5);
-        g.lineWidth = dpr * (0.75 + 0.75 * v);
-        g.stroke(q);
-      }
+    if (!run.d || !this.isConnected) return null;
+    const rc = this.cv.getBoundingClientRect(), G = this.geom();
+    let p: Spot | null = null;
+    if (id.startsWith("rack:")) {
+      const c = this.cell(Number(id.slice(5)));
+      p = { x: rc.left + c.x + c.w / 2, y: rc.top + c.y + c.h / 2, w: c.w + 2, h: c.h + 2, kind: "cell" };
+    } else if (id.startsWith("pod:")) {
+      const q = Number(id.slice(4));
+      p = { x: rc.left + G.L / 2, y: rc.top + G.base(q) - G.lhOf(q) / 2, w: G.L - 6, h: G.lhOf(q), kind: "row" };
     }
+    return p && within(this, p) ? p : null;
   }
 
   protected draw(th: Theme) {
     const d = run.d;
     if (!d) return;
-    const g = this.g, G = this.geom(), c = cur(), p = rackPool();
-    const dom = lossDom(d.meta.steps);
-    g.fillStyle = th.void;
+    this.weigh(cur());
+    const g = this.g, G = this.geom(), c = cur(), f = getFleet(), p = rackPool(), ex = shownEx();
+    const dom = lossDom(d.meta.steps), xc = this.x(run.cursor);
+    const X = (s: number) => this.x(s * EVERY + EVERY / 2);
+    const tones = CAUSE_TONE.map((k) => th[k] as string);
+    const front = (ink: string, a: number) => {
+      const gr = g.createLinearGradient(xc - 60, 0, xc, 0);
+      gr.addColorStop(0, alpha(ink, a));
+      gr.addColorStop(1, alpha(ink, a * 0.25));
+      return gr;
+    };
+    const v = new Float32Array(16);
     for (let q = 0; q < 8; q++) {
-      const y0 = this.base(q * 16) - G.sp - (q ? 2 : AMP), y1 = this.base(q * 16 + 15) + 2;
-      g.fillRect(G.L, y0, G.R - G.L, y1 - y0);
-    }
-    this.paint(th, c);
-    const xe = this.x((c + 1) * EVERY);
-    g.drawImage(this.img.cv, 0, 0, this.img.cv.width, this.img.cv.height, G.L, this.pad.t, xe - G.L, this.img.cv.height / this.dpr);
-
-    for (let q = 0; q < 8; q++) {
-      const y0 = this.base(q * 16) - G.sp, y1 = this.base(q * 16 + 15);
+      const lh = G.lhOf(q), b = G.base(q) - lh * 0.38, Y = (e: number) => b - rise(e) * lh * 0.58;
+      g.fillStyle = alpha(th.void, 0.7);
+      g.fillRect(G.L, G.base(q) - lh, G.R - G.L, lh);
+      this.hair(G.L, b, G.R, b, th.text, 0.25);
+      for (const e of [0.05, 0.1]) this.hair(G.L, Y(e), xc, Y(e), th.text, e === 0.1 ? 0.12 : 0.07, [1, 3]);
+      // the fan: the pod's racks sorted at each sample, cut at the median, the 12th, the 14th and the slowest
+      const cut: Float32Array[] = [0, 1, 2, 3].map(() => new Float32Array(c + 1));
+      const top = new Int32Array(c + 1);
+      for (let s = 0; s <= c; s++) {
+        let w = 0;
+        for (let i = 0; i < 16; i++) (v[i] = ex[(q * 16 + i) * S + s]), v[i] > v[w] && (w = i);
+        top[s] = q * 16 + w;
+        const o = Array.from(v).sort((x, y) => x - y);
+        QS.forEach((k, j) => (cut[j][s] = o[Math.min(15, Math.round(k * 15))]));
+        cut[3][s] = o[15];
+      }
+      const band = (hi: Float32Array, lo: Float32Array | null) => {
+        const path = new Path2D();
+        for (let s = 0; s <= c; s++) s ? path.lineTo(X(s), Y(hi[s])) : path.moveTo(G.L, Y(hi[s]));
+        path.lineTo(X(c), Y(hi[c]));
+        for (let s = c; s >= 0; s--) path.lineTo(s ? X(s) : G.L, lo ? Y(lo[s]) : b);
+        path.closePath();
+        return path;
+      };
+      const fan = () => {
+        const ink = th.text;
+        [0.06, 0.12, 0.2, 0.3].forEach((a, j) => {
+          g.fillStyle = front(ink, a);
+          g.fill(band(j === 3 ? cut[0] : cut[3 - j], j === 3 ? null : cut[2 - j]));
+        });
+        // the flare from the 14th rack to the slowest, filled in its cause's ink where the slowest pulls clear
+        for (let s = 0; s <= c; s++) {
+          const lv = rise(cut[3][s]), gapv = lv - rise(cut[2][s]);
+          if (gapv < 0.08 || lv < 0.55) continue;
+          const k = f.cause[s * N + p.who[top[s] * S + s]];
+          g.fillStyle = alpha(tones[k], 0.12 + 0.45 * Math.min(1, gapv * 2));
+          const x0 = s ? X(s - 0.5) : G.L, x1 = X(s + 0.5);
+          g.fillRect(x0, Y(cut[3][s]), x1 - x0 + 0.3, Y(cut[2][s]) - Y(cut[3][s]));
+        }
+        // the slowest rack's edge in its cause's ink, over a dim copy a step up and to the right
+        const edge = new Path2D();
+        for (let s = 0; s <= c; s++) s ? edge.lineTo(X(s), Y(cut[3][s])) : edge.moveTo(G.L, Y(cut[3][s]));
+        g.save();
+        g.translate(1.5, -1.5);
+        g.strokeStyle = alpha(th.text, 0.12);
+        g.lineWidth = 1;
+        g.stroke(edge);
+        g.restore();
+        const seg = new Map<number, Path2D>();
+        for (let s = 1; s <= c; s++) {
+          const lv = rise(Math.max(cut[3][s], cut[3][s - 1]));
+          const k = f.cause[s * N + p.who[top[s] * S + s]] * 4 + Math.min(3, Math.floor(lv * 4));
+          let path = seg.get(k);
+          if (!path) seg.set(k, (path = new Path2D()));
+          path.moveTo(X(s - 1), Y(cut[3][s - 1]));
+          path.lineTo(X(s), Y(cut[3][s]));
+        }
+        for (const [k, path] of seg) {
+          g.strokeStyle = alpha(tones[k >> 2], 0.3 + 0.23 * (k & 3));
+          g.lineWidth = 0.8 + 0.4 * (k & 3);
+          g.stroke(path);
+        }
+      };
+      fan();
+      // a dim reflection of the fan under the lane's baseline, at 70% of its height
+      g.save();
+      g.globalAlpha = 0.35;
+      g.translate(0, b);
+      g.scale(1, -0.7);
+      g.translate(0, -b);
+      fan();
+      g.restore();
+      // a rack lit elsewhere draws its own line over the fan
+      for (let r = q * 16; r < q * 16 + 16; r++) {
+        if (!hub.isLit(`rack:${r}`)) continue;
+        const own = new Path2D();
+        for (let s = 0; s <= c; s++) s ? own.lineTo(X(s), Y(ex[r * S + s])) : own.moveTo(G.L, Y(ex[r * S]));
+        g.strokeStyle = th.accent;
+        g.lineWidth = 1.25;
+        g.stroke(own);
+      }
+      // the pod's slowest sample in the last 30, as an accent dot with its value
+      let pk = Math.max(0, c - 29);
+      for (let s = pk; s <= c; s++) if (cut[3][s] > cut[3][pk]) pk = s;
+      if (rise(cut[3][pk]) > 0.35 && lh > 22) {
+        g.fillStyle = th.accent;
+        g.fillRect(X(pk) - 1.5, Y(cut[3][pk]) - 1.5, 3, 3);
+        this.label(`+${(cut[3][pk] * 100).toFixed(1)}`, X(pk) - 4, Y(cut[3][pk]) - 1, alpha(th.text, 0.8), 6.5, "right");
+      }
       const lit = hub.isLit(`pod:${q}`);
-      this.label(`P${q}`, G.L - 6, (y0 + y1) / 2, lit ? th.accent : alpha(th.text, 0.55), 7.5, "right", 1, true, 600);
-      this.hair(G.L - 3, y0, G.L - 3, y1, lit ? th.accent : th.text, lit ? 0.9 : 0.25);
-    }
-
-    // findings: a bracket along the rack's baseline over the finding's range
-    for (const f of hub.findings) {
-      const open = hub.inspect?.id === f.id;
-      for (const id of f.evidence) {
-        if (!id.startsWith("rack:")) continue;
-        const y = this.base(Number(id.slice(5))) + 1;
-        const x0 = this.x(f.range?.[0] ?? 0), x1 = this.x(Math.min(f.range?.[1] ?? c * EVERY, c * EVERY));
-        const ink = sevTone(th, f.severity);
-        this.hair(x0, y, x1, y, ink, open ? 1 : 0.45);
-        this.hair(x0, y - 2, x0, y + 2, ink, open ? 1 : 0.45);
+      const ly = lh > 22 ? G.base(q) - lh * 0.62 : G.base(q) - lh / 2;
+      this.label(`P${q}`, 4, ly, lit ? th.accent : alpha(th.text, 0.75), 8, "left", 1, true, 600);
+      const now = cut[3][c], k = f.cause[c * N + p.who[top[c] * S + c]];
+      if (lh > 22) this.label(rise(now) > 0.2 ? `+${(now * 100).toFixed(0)}%` : "–", 4, ly + 8, rise(now) > 0.2 ? tones[k] : alpha(th.text, 0.35), 6.5);
+      // the pod's racks at the cursor
+      for (let i = 0; i < 16; i++) {
+        const r = q * 16 + i, cl = this.cell(r), e = ex[r * S + c], lv = rise(e);
+        g.fillStyle = lv > 0.05 ? alpha(tones[f.cause[c * N + p.who[r * S + c]]], 0.15 + 0.85 * lv) : alpha(th.text, 0.06);
+        g.fillRect(cl.x, cl.y, cl.w, cl.h);
+        if (hub.isLit(`rack:${r}`)) {
+          g.strokeStyle = th.accent;
+          g.lineWidth = 1;
+          g.strokeRect(cl.x - 0.5, cl.y - 0.5, cl.w + 1, cl.h + 1);
+        }
       }
     }
-    for (let r = 0; r < RACKS; r++) {
-      if (!hub.isLit(`rack:${r}`)) continue;
-      const y = this.base(r);
-      this.hair(G.L, y, xe, y, th.accent, 0.8);
-      g.fillStyle = th.accent;
-      g.fillRect(G.L - 3, y - 2, 2, 4);
-    }
 
-    // leaders across the room ahead of the cursor, to the racks a finding marks or the slowest of the last 30 samples
-    const xc = this.x(cur() * EVERY + EVERY / 2), from = Math.max(0, c - 29), f = getFleet();
-    const score = Array.from({ length: RACKS }, (_, r) => {
-      let sum = 0;
-      for (let s = from; s <= c; s++) sum += lvl(p.ex[r * S + s]);
-      return { r, v: sum / (c - from + 1) + (hub.mark(`rack:${r}`) ? 1 : 0) };
-    }).filter((o) => o.v > 0.12).sort((u, v) => v.v - u.v).slice(0, 5).sort((u, v) => u.r - v.r);
-    let last = -Infinity;
-    for (const o of score) {
-      const y = this.base(o.r) - rise(p.ex[o.r * S + c]) * AMP;
-      const ly = Math.min(G.bot - 3, Math.max(y, last + 9));
-      last = ly;
-      const n = [0, 0, 0];
-      for (let s = from; s <= c; s++) if (lvl(p.ex[o.r * S + s]) > 0) n[f.cause[s * N + p.who[o.r * S + s]]]++;
-      const k = n.indexOf(Math.max(...n));
-      const mk = hub.mark(`rack:${o.r}`);
-      const ink = th[CAUSE_TONE[k]] as string;
-      this.hair(xc + 3, y, G.R + 1, y, ink, 0.45, [1, 2]);
-      g.strokeStyle = alpha(ink, 0.5);
-      g.lineWidth = 1 / this.dpr;
-      g.beginPath();
-      g.moveTo(G.R + 1, y);
-      g.lineTo(G.R + 5, ly);
-      g.stroke();
-      g.fillStyle = ink;
-      g.fillRect(xc, y - 1.5, 3, 3);
-      this.label(`RK${o.r}`, G.R + 7, ly, hub.isLit(`rack:${o.r}`) ? th.accent : alpha(th.text, 0.75), 6.5);
-      this.label(mk?.notes[0] ?? CAUSE[k].slice(0, 3), this.w - 2, ly, mk ? sevTone(th, mk.sev) : ink, 6.5, "right");
+    // findings: the rack's name ahead of the cursor in its pod's lane, over a bracket of the finding's range
+    const tags = new Map<number, number>();
+    for (const fd of hub.findings) {
+      const open = hub.inspect?.id === fd.id, ink = sevTone(th, fd.severity);
+      // a finding at info, such as the heavy stage in every pod, tags its racks only while it is open
+      if (fd.severity === "info" && !open) continue;
+      for (const id of fd.evidence) {
+        if (!id.startsWith("rack:")) continue;
+        const r = Number(id.slice(5)), q = r >> 4, n = tags.get(q) ?? 0;
+        if (n >= 2) continue;
+        tags.set(q, n + 1);
+        const y = G.base(q) - G.lhOf(q) + 5 + n * 8;
+        const x0 = this.x(fd.range?.[0] ?? 0);
+        this.hair(x0, G.base(q) + 1.5, xc, G.base(q) + 1.5, ink, open ? 1 : 0.5);
+        g.fillStyle = ink;
+        g.fillRect(xc + 3, y - 2.5, 2, 5);
+        this.label(`RK${r} ${fd.notes?.[id] ?? ""}`, xc + 8, y, open || hub.isLit(id) ? ink : alpha(ink, 0.8), 6.5);
+      }
     }
 
     const major = [50, 100, 250, 500, 1000].find((m) => m >= dom / 8) ?? 1000;
     for (let s = major / 5; s < dom; s += major / 5) this.hair(this.x(s), G.bot, this.x(s), G.bot + (s % major ? 2 : 4), th.text, s % major ? 0.25 : 0.5);
     for (let s = major; s < dom; s += major) if (this.x(s) < G.R - 16) this.label(String(s), this.x(s), this.h - 5, alpha(th.text, 0.4), 7.5, "center");
-    this.label("4,096 GPU · SYNTHETIC", G.R, this.h - 5, alpha(th.text, 0.3), 6.5, "right");
-    this.hair(this.x(run.cursor), this.pad.t, this.x(run.cursor), G.bot, th.accent, 0.9);
+    this.label("4,096 GPU · SYNTHETIC", G.R + 2, this.h - 5, alpha(th.text, 0.3), 6, "left");
+    this.hair(xc, G.top, xc, G.bot, th.accent, 0.9);
     const hs = hoverStep();
-    if (hs != null) this.hair(this.x(hs), this.pad.t, this.x(hs), G.bot, th.text, 0.6);
+    if (hs != null) this.hair(this.x(hs), G.top, this.x(hs), G.bot, th.text, 0.6);
 
     const h = this.hit();
     if (!h) return hideCard(this);
@@ -464,30 +545,24 @@ export class FleetRidges extends AxCanvas {
   }
 }
 
-/* phases per pod ---------------------------------------------------------------------------------------------- */
+/* phase spectra ----------------------------------------------------------------------------------------------- */
 
 const PH_INK: (keyof Theme)[] = ["s4", "s1", "accent", "s2", "s3"];
+/** How far a phase runs from the fleet median, as a share of the median compute, at the edges of the spectrum. */
+const SPAN = 0.4;
 
 /**
- * The step's phases for every GPU, as one skyline per pod. A pod's 512 GPUs sort by where their compute ends, left
- * to right, and pool into pixel columns. Down each column the phases run in order, each with a band of fixed height
- * at the fleet's median, and a boundary between two phases moves down by how much later than the median the column's
- * GPUs reach it, magnified, so a few percent of compute shows as a slope and a stalled loader as a cliff. The step is
- * the one under the pointer in the loss plot, or else the replay position.
+ * The step's phases as spectra, one row per phase. Along a row, each GPU sits at how much longer or shorter than the
+ * fleet median its phase took, on a square-root scale so the tails spread out, and the height counts GPUs on a log
+ * scale. The eight pods draw as overlapping curves that add up where they agree, so the common shape reads bright
+ * and a pod that strays draws its own thin curve off to the side. Each row's slowest GPU gets a tag with its pod and
+ * rack. The step is the one under the pointer in the loss plot, or else the replay position.
  */
-export class FleetPhases extends AxCanvas {
-  private cache: { key: string; cols: { b: Float32Array; g: number; ex: number; k: number }[][]; med: Float32Array; pos: Int16Array } = {
-    key: "", cols: [], med: new Float32Array(5), pos: new Int16Array(N),
-  };
+export class FleetSpectra extends AxCanvas {
+  private cache: { key: string; n: Float32Array; med: Float32Array; worst: Int32Array; dev: Float32Array } | null = null;
 
   protected setup() {
     this.listen(hub, "change", () => this.invalidate());
-    hub.anchor((id) => {
-      if (!this.isConnected || !id.startsWith("pod:")) return null;
-      const q = Number(id.slice(4)), G = this.geom(), rc = this.cv.getBoundingClientRect();
-      const p: Spot = { x: rc.left + G.x0(q) + G.pw / 2, y: rc.top + G.bot + 8, w: G.pw, h: 10, kind: "row" };
-      return within(this, p) ? p : null;
-    });
     this.cv.addEventListener("pointermove", () => {
       const h = this.hit();
       hub.setHover(h ? `rack:${rack(h.g)}` : null);
@@ -501,119 +576,101 @@ export class FleetPhases extends AxCanvas {
   }
 
   private geom() {
-    const L = 44, R = this.w - 4, top = 14, bot = this.h - 22, gap = 6;
-    const pw = (R - L - 7 * gap) / 8;
-    return { L, R, top, bot, gap, pw, bt: (bot - top) / 5.6, x0: (q: number) => L + q * (pw + gap) };
+    const L = 44, R = this.w - 8, top = 12, bot = this.h - 14, rh = (bot - top) / 5;
+    const W = R - L, cx = L + W * 0.28;
+    // the scale's two sides: the earlier side gets 28% of the width and the later side the rest
+    const xd = (v: number) => (v < 0 ? cx - Math.sqrt(Math.min(1, -v / SPAN)) * (cx - L) : cx + Math.sqrt(Math.min(1, v / SPAN)) * (R - cx));
+    return { L, R, top, bot, rh, cx, W, xd };
   }
 
-  /** Each pod's GPUs sorted by compute end and pooled into columns, with the fleet's median boundaries. */
-  private columns(s: number) {
-    const G = this.geom(), cols = Math.max(4, Math.floor(G.pw));
-    const key = `${s}|${cols}`;
-    if (this.cache.key === key) return this.cache;
-    const f = getFleet(), ends = new Float32Array(N * 5);
-    for (let g = 0; g < N; g++) {
-      let acc = 0;
-      for (let k = 0; k < 5; k++) (acc += f.t[(s * N + g) * 5 + k]), (ends[g * 5 + k] = acc);
-    }
-    const med5 = new Float32Array(5);
+  /** Counts per pod, phase and pixel column, the fleet medians, and each phase's slowest GPU, for sample `s`. */
+  private counts(s: number) {
+    const G = this.geom(), W = Math.max(8, Math.floor(G.W));
+    const key = `${s}|${W}|${G.L}`;
+    if (this.cache?.key === key) return { ...this.cache, cols: W };
+    const f = getFleet(), med5 = new Float32Array(5), n = new Float32Array(8 * 5 * W), worst = new Int32Array(5), dev = new Float32Array(N * 5);
     for (let k = 0; k < 5; k++) {
       const v = new Float32Array(N);
-      for (let g = 0; g < N; g++) v[g] = ends[g * 5 + k];
+      for (let g = 0; g < N; g++) v[g] = f.t[(s * N + g) * 5 + k];
       med5[k] = med(v);
     }
-    const out: { b: Float32Array; g: number; ex: number; k: number }[][] = [];
-    for (let q = 0; q < 8; q++) {
-      const idx = Array.from({ length: 512 }, (_, i) => q * 512 + i).sort((a, b) => ends[a * 5 + 2] - ends[b * 5 + 2]);
-      idx.forEach((g, i) => (this.cache.pos[g] = i));
-      out.push(Array.from({ length: cols }, (_, j) => {
-        const a = Math.floor((j * 512) / cols), e = Math.max(a + 1, Math.floor(((j + 1) * 512) / cols));
-        const b = new Float32Array(5);
-        let ex = 0, k = 0, worst = idx[a];
-        for (let i = a; i < e; i++) {
-          const g = idx[i];
-          for (let p = 0; p < 5; p++) b[p] += ends[g * 5 + p] / (e - a);
-          if (f.ex[s * N + g] > ex) (ex = f.ex[s * N + g]), (k = f.cause[s * N + g]), (worst = g);
-        }
-        return { b, g: worst, ex, k };
-      }));
-    }
-    Object.assign(this.cache, { key, cols: out, med: med5 });
-    return this.cache;
+    const mc = f.medC[s];
+    for (let g = 0; g < N; g++)
+      for (let k = 0; k < 5; k++) {
+        const dv = (f.t[(s * N + g) * 5 + k] - med5[k]) / mc;
+        dev[g * 5 + k] = dv;
+        if (dv > dev[worst[k] * 5 + k]) worst[k] = g;
+        const col = Math.max(0, Math.min(W - 1, Math.round(G.xd(dv) - G.L)));
+        n[((g >> 9) * 5 + k) * W + col]++;
+      }
+    this.cache = { key, n, med: med5, worst, dev };
+    return { ...this.cache, cols: W };
   }
 
   private hit() {
     const h = this.hover, G = this.geom();
-    if (!h || h.y < G.top || h.y > G.bot + 14) return null;
-    for (let q = 0; q < 8; q++) {
-      const x0 = G.x0(q);
-      if (h.x >= x0 && h.x < x0 + G.pw) {
-        const cs = this.columns(this.sample()).cols[q];
-        return cs[Math.min(cs.length - 1, Math.floor(((h.x - x0) / G.pw) * cs.length))];
-      }
+    if (!h || h.x < G.L || h.x > G.R || h.y < G.top || h.y > G.bot) return null;
+    const k = Math.min(4, Math.floor((h.y - G.top) / G.rh));
+    const { dev } = this.counts(this.sample());
+    let best = 0, bd = Infinity;
+    for (let g = 0; g < N; g++) {
+      const dx = Math.abs(G.xd(dev[g * 5 + k]) - h.x);
+      if (dx < bd) (bd = dx), (best = g);
     }
-    return null;
+    return bd < 6 ? { g: best, k } : null;
   }
 
   protected draw(th: Theme) {
     if (!run.d) return;
     const g = this.g, G = this.geom(), s = this.sample(), f = getFleet();
-    const { cols, med: m, pos } = this.columns(s);
-    // a boundary's offset from the median, at a band and a fifth per 10% of the median compute
-    const mag = (G.bt * 1.2) / (0.1 * f.medC[s]);
-    const yOf = (k: number, v: number) => Math.min(G.bot + 6, Math.max(G.top, G.top + (k + 1) * G.bt + (v - m[k]) * mag));
-    const fills = PH_INK.map((k, i) => {
-      const gr = g.createLinearGradient(0, G.top + i * G.bt, 0, G.top + (i + 1) * G.bt);
-      const lo = [0.1, 0.03, 0.1, 0.05, 0.08][i], hi = [0.38, 0.14, 0.34, 0.26, 0.34][i];
-      gr.addColorStop(0, alpha(th[k] as string, lo));
-      gr.addColorStop(1, alpha(th[k] as string, hi));
-      return gr;
-    });
+    const { n, worst, dev, cols } = this.counts(s);
+    const peak = Math.log1p(512);
     this.label(`S${s * EVERY}`, 0, 5, alpha(th.text, 0.6), 7.5);
     this.label("4,096 GPU · SYNTHETIC", this.w - 4, 5, alpha(th.text, 0.3), 6.5, "right");
-    PH_LABEL.forEach((t, k) => this.label(t, G.L - 6, G.top + (k + 0.5) * G.bt, alpha(th[PH_INK[k]] as string, 0.85), 6.5, "right"));
-    for (let k = 0; k < 5; k++) this.hair(G.L - 2, G.top + (k + 1) * G.bt, G.R, G.top + (k + 1) * G.bt, th.text, 0.14, [1, 2]);
-
-    for (let q = 0; q < 8; q++) {
-      const x0 = G.x0(q), cw = G.pw / cols[q].length;
-      let worst = cols[q][0];
-      const sky = new Path2D();
-      cols[q].forEach((col, j) => {
-        const x = x0 + j * cw;
-        let y = G.top;
-        for (let k = 0; k < 5; k++) {
-          const y1 = yOf(k, col.b[k]);
-          g.fillStyle = fills[k];
-          g.fillRect(x, y, cw + 0.3, Math.max(0, y1 - y));
-          y = y1;
+    // the scale: the median, and ticks at 5, 10 and 20% either side
+    for (const t of [-0.1, -0.05, 0, 0.05, 0.1, 0.2, 0.4]) {
+      const x = G.xd(t);
+      this.hair(x, G.top, x, G.bot, th.text, t === 0 ? 0.35 : 0.08, t === 0 ? [] : [1, 3]);
+      this.label(t === 0 ? "MED" : `${t > 0 ? "+" : "−"}${Math.abs(t * 100)}`, x, this.h - 5, alpha(th.text, t === 0 ? 0.6 : 0.4), 6.5, "center");
+    }
+    for (let k = 0; k < 5; k++) {
+      const b = G.top + (k + 1) * G.rh - 2, h = G.rh - 5, ink = th[PH_INK[k]] as string;
+      this.hair(G.L, b, G.R, b, th.text, 0.2);
+      this.label(PH_LABEL[k], G.L - 6, b - h * 0.4, alpha(ink, 0.9), 6.5, "right");
+      // the pods' curves, adding up where they overlap
+      this.blend(() => {
+        for (let q = 0; q < 8; q++) {
+          const row = ((q * 5 + k) * cols);
+          const path = new Path2D();
+          path.moveTo(G.L, b);
+          for (let x = 0; x < cols; x++) {
+            const sm = (n[row + Math.max(0, x - 1)] + 2 * n[row + x] + n[row + Math.min(cols - 1, x + 1)]) / 4;
+            path.lineTo(G.L + x + 0.5, b - (Math.log1p(sm) / peak) * h);
+          }
+          path.lineTo(G.R, b);
+          path.closePath();
+          g.fillStyle = alpha(ink, hub.isLit(`pod:${q}`) ? 0.3 : 0.1);
+          g.fill(path);
+          g.strokeStyle = alpha(ink, 0.35);
+          g.lineWidth = 0.75;
+          g.stroke(path);
         }
-        const ye = yOf(2, col.b[2]);
-        j ? sky.lineTo(x + cw / 2, ye) : sky.moveTo(x + cw / 2, ye);
-        if (col.ex > worst.ex) worst = col;
       });
-      // the compute-end skyline in bright ink, with the slowest twentieth of the pod in the accent
-      g.lineWidth = 1.5;
-      g.strokeStyle = alpha(th.text, 0.95);
-      g.stroke(sky);
-      const tail = Math.floor(cols[q].length * 0.95);
-      const tp = new Path2D();
-      for (let j = tail; j < cols[q].length; j++) {
-        const x = x0 + (j + 0.5) * cw, y = yOf(2, cols[q][j].b[2]);
-        j === tail ? tp.moveTo(x, y) : tp.lineTo(x, y);
+      // the slowest GPU in the phase: a drop from the baseline with its pod and rack
+      const w = worst[k], dv = dev[w * 5 + k];
+      if (dv > 0.03) {
+        const x = G.xd(dv), ci = f.cause[s * N + w];
+        const tone = dv > 0.08 ? (th[CAUSE_TONE[ci]] as string) : alpha(th.text, 0.7);
+        this.hair(x, b - h, x, b, tone, 0.8);
+        g.fillStyle = th.accent;
+        g.fillRect(x - 1.5, b - h - 1.5, 3, 3);
+        this.label(`P${w >> 9} RK${rack(w)} +${(dv * 100).toFixed(1)}`, x - 4, b - h + 1, tone, 6.5, "right");
       }
-      g.lineWidth = 2;
-      g.strokeStyle = th.accent;
-      g.stroke(tp);
-
-      for (const p of [0.5, 0.95]) this.hair(x0 + p * G.pw, G.bot + 2, x0 + p * G.pw, G.bot + 5, th.text, 0.45);
-      const lit = hub.isLit(`pod:${q}`);
-      this.label(`P${q}`, x0, G.bot + 12, lit ? th.accent : alpha(th.text, 0.7), 7.5, "left", 1, true, 600);
-      const on = worst.ex > 0.03;
-      this.label(on ? `+${(worst.ex * 100).toFixed(1)}` : "–", x0 + G.pw, G.bot + 12, on ? (th[CAUSE_TONE[worst.k]] as string) : alpha(th.text, 0.35), 7, "right");
-      for (let r = q * 16; r < q * 16 + 16; r++) {
+      // a rack lit elsewhere marks its 32 GPUs along the row
+      for (let r = 0; r < RACKS; r++) {
         if (!hub.isLit(`rack:${r}`)) continue;
         g.fillStyle = th.accent;
-        for (let i = 0; i < 32; i++) g.fillRect(x0 + (pos[r * 32 + i] / 512) * G.pw, G.bot + 1, 1, 4);
+        for (let i = 0; i < 32; i++) g.fillRect(G.xd(dev[(r * 32 + i) * 5 + k]) - 0.5, b - 3, 1, 4);
       }
     }
     const h = this.hit();

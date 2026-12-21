@@ -1,7 +1,7 @@
 import { AxCanvas, alpha, el, fmt, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
-import { FleetPhases, FleetRidges, fleetJob } from "./fleet";
+import { FleetPods, FleetSpectra, fleetJob } from "./fleet";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -768,7 +768,9 @@ export class HeadEntropy extends AxCanvas {
     const { x0, y0, c, L, H } = this.geom();
     const maxE = Math.log(d.meta.ctx);
     this.label(`ENTROPY @S${m.steps[idx]}  NATS / ${maxE.toFixed(1)} MAX`, 0, 5, alpha(th.text, 0.45), 7.5);
-    // each cell holds the head's last k × k samples as dots in reading order, the newest at the bottom right
+    // each cell holds the head's last k × k samples as dots in reading order, the newest at the bottom right, shaded
+    // over the range the heads take across the run rather than the scale's maximum, so close entropies still differ
+    const [eLo, eHi] = entRange(m.ent);
     const k = c >= 15 ? 3 : 1, ds = (c - 3) / k;
     const bx = x0 + H * c + 14, bw = Math.max(20, Math.min(72, this.w - bx - 30)), means = this.w > 300;
     if (means) this.label("LAYER MEAN", bx, y0 - 6, alpha(th.text, 0.35), 6.5);
@@ -782,8 +784,8 @@ export class HeadEntropy extends AxCanvas {
           if (j < 0) {
             g.fillStyle = alpha(th.text, 0.04);
           } else {
-            const sharp = 1 - m.ent[j][l][h] / maxE;
-            g.fillStyle = alpha(th.s2, (0.06 + sharp * 0.85) * (i === k * k - 1 ? 1 : 0.8));
+            const sharp = Math.max(0, Math.min(1, (eHi - m.ent[j][l][h]) / (eHi - eLo || 1)));
+            g.fillStyle = alpha(th.s2, (0.04 + sharp ** 1.3 * 0.94) * (i === k * k - 1 ? 1 : 0.8));
           }
           g.fillRect(dx, dy, ds - (k > 1 ? 1 : 0), ds - (k > 1 ? 1 : 0));
         }
@@ -824,6 +826,18 @@ export class HeadEntropy extends AxCanvas {
       rows,
     });
   }
+}
+
+let entSpan: { of: unknown; lo: number; hi: number } | null = null;
+
+/** The lowest and highest attention entropy over every head and sample. */
+function entRange(ent: number[][][]): [number, number] {
+  if (entSpan?.of !== ent) {
+    let lo = Infinity, hi = -Infinity;
+    for (const a of ent) for (const row of a) for (const v of row) (lo = Math.min(lo, v)), (hi = Math.max(hi, v));
+    entSpan = { of: ent, lo, hi };
+  }
+  return [entSpan.lo, entSpan.hi];
 }
 
 /* analyst jobs over the replayed prefix ----------------------------------------------------------------------- */
@@ -1042,13 +1056,13 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
           <span slot="fold" class="t5" id="tr-fold-loss"></span>
           <tr-loss></tr-loss>
         </ax-panel>
-        <ax-panel code="T2" title="Racks" sub="Stragglers" foldable>
+        <ax-panel code="T2" title="Pods" sub="Stragglers" foldable>
           <tr-racks class="fill"></tr-racks>
         </ax-panel>
       </ax-split>
       <ax-split id="tr-right" dir="col" sizes="36,24,40">
         <ax-panel code="T5" id="tr-side"></ax-panel>
-        <ax-panel code="T3" title="Pods" sub="Phases" foldable>
+        <ax-panel code="T3" title="Phases" sub="Spectra" foldable>
           <tr-phases class="fill"></tr-phases>
         </ax-panel>
         <ax-panel code="T4" title="Layers" sub="Entropy · Update" foldable>
@@ -1387,7 +1401,7 @@ export async function loadTrain() {
 
 export function defineTrain() {
   const defs: [string, CustomElementConstructor][] = [
-    ["tr-loss", TrainLoss], ["tr-racks", FleetRidges], ["tr-phases", FleetPhases], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
+    ["tr-loss", TrainLoss], ["tr-racks", FleetPods], ["tr-phases", FleetSpectra], ["tr-tower", LayerTower], ["tr-heads", HeadEntropy],
   ];
   for (const [n, c] of defs) if (!customElements.get(n)) customElements.define(n, c);
 }
