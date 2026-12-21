@@ -1,5 +1,7 @@
 # Process reference: The Martian UI reel
 
+![Contact sheet: 16 frames across the video](martian-ui/00-contact-sheet.jpg)
+
 Source: https://www.youtube.com/watch?v=AnGCcL2TVd8 (local copy `references/process/TerritoryStudio - The Martian ｜ UI Reel  ｜ Territory Studio [AnGCcL2TVd8].mp4`). The reel runs 120 s with music and no narration. Territory Studio made it from their finished screens for The Martian (2015). It covers the NASA mission control consoles, the MAV cockpit, the panels aboard the Hermes, Watney's hab computer and the suit and airlock displays, and it cuts in a few film shots of actors at the screens. Each location has a separate color scheme and type system. The video shows no software, so the notes below describe the screens as built objects. Where a note covers how a screen was made, it is inferred.
 
 The reel is strongest at small, repeatable instrument parts. The designers built a handful of compact marks, such as a range bar under a value, three-state dots, sliders and lit or dimmed table rows, and then used them across dozens of panels. Almost every value on screen carries one of these marks under it or beside it. The reel is also a good reference for plots that borrow the look of textbook figures: orbits in mixed dash patterns, formulas typed out as labels, and captions that read like a figure legend.

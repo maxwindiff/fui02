@@ -1,5 +1,7 @@
 # Process reference: Ghost in the Shell concept and development reel
 
+![Contact sheet: 16 frames across the video](ghost-in-the-shell-concepts/00-contact-sheet.jpg)
+
 Source: https://www.youtube.com/watch?v=1j9RD4a5x38 (local copy `references/process/TerritoryStudio - GITS CONCEPT REEL [1j9RD4a5x38].mp4`). The reel runs 79 s with no narration. Territory Studio cut it from concept and development renders for Ghost in the Shell (2017). It opens on a title card (GHOST and SHELL on either side of a triangle that holds IN THE, over CONCEPT AND DEVELOPMENT REEL). After that it shows holograms: a crime-scene room, figure and head scans, a ship over a projector table, a wireframe globe, a city block in front of a circuit wall, and a few advertising holograms. The video shows no software, so the notes below describe the renders as built objects. Where a note covers how a render was made, it is inferred.
 
 The reel has very little flat UI. Its value for VX and AX lies in how the designers built solid forms out of small marks such as grain tiles, dashes, dots, hex cells and mesh cells. The designers gave each mark a separate brightness, so a single form reads as a field of values. The few flat elements (leaders, label blocks, stepped meridians) are spare and precise.

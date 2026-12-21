@@ -1,6 +1,6 @@
 # Process references
 
-Each brief here studies one video or reel. It notes how the screens were built and draws lessons for VX and AX. The videos live in `references/process/` (ignored by git), and every brief starts with the original URL. Palette is left out of the lessons on purpose, because the toolkits' colors are our own choice.
+Each brief here studies one video or reel. It notes how the screens were built and draws lessons for VX and AX. The videos live in `references/process/` (ignored by git), and every brief starts with a contact sheet of 16 frames across its video and the original URL. The sheets are ignored by git like the other doc images. Palette is left out of the lessons on purpose, because the toolkits' colors are our own choice.
 
 ## Film UI reels
 
@@ -21,7 +21,7 @@ These set the bar for detail density. `oblivion-gfx.md` is the benchmark.
 These are lighter in detail. The part of them worth keeping is the idea of a parts library.
 
 - `hologram-terrain.md`: Houdini terrain, with every layer derived from a single noise field.
-- `illustrator-fui-elements.md`: Illustrator rings made by bending a flat strip, plus grid tiles.
+- `illustrator-fui-elements.md`: three Illustrator parts. A ring made by bending a flat strip, a background grid from a dimmed pattern tile, and a data window drafted in grayscale and tied to the ring by a leader line.
 - `hud-design-timelapse.md`, `hud-speed-design.md`, `concept-to-ue5-ui.md`: building a parts catalog first, then composing screens from it.
 
 ## Techniques across the film reels

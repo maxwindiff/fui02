@@ -1,5 +1,11 @@
 # Process reference: FUI circular element, grid and data window in Illustrator
 
+![Part 01, circular element: 16 frames across the video](illustrator-fui-elements/00-contact-sheet-part1.jpg)
+
+![Part 02, background grid: 16 frames across the video](illustrator-fui-elements/00-contact-sheet-part2.jpg)
+
+![Part 03, data window: 16 frames across the video](illustrator-fui-elements/00-contact-sheet-part3.jpg)
+
 Source: three time-lapses by Evgeny Rodygin, with local copies in `references/process/`:
 
 - Part 01, circular element: https://www.youtube.com/watch?v=z6UP1KQapl8
@@ -14,6 +20,8 @@ They were all recorded in Adobe Illustrator at 1280x720 with music only and no n
 The three parts build one composite: a ring instrument, a tiled grid behind it, and a small data window with a leader line into the ring. All of it is flat vector work on a near-black green ground (`#141c1b` range) with one teal accent, a red accent and a gray-teal body.
 
 ## Build order
+
+### Part 01: circular element
 
 1. **Horizontal strip, not a circle.** Part 01 starts with a single long path on a dark artboard, kinked once at 45 degrees, in thin cyan (roughly 1.25 px stroke, opacity changed between 50% and 100%). Along it the author added short thick cyan segments, gaps, 2-3 thin vertical bars, small red squares and a dim gray-teal rectangle. The ring is drawn flat first.
    - Zoom swung between 66% and 400% while working, and the author nudged items with arrow keys and the alignment bar.
@@ -34,6 +42,8 @@ The three parts build one composite: a ring instrument, a tiled grid behind it, 
 
    ![Ring in outline view with the strip's labels wrapped around the circle](illustrator-fui-elements/04-ring-wireframe.jpg)
 
+### Part 02: background grid
+
 7. **Corner frame for the grid cell.** Part 02 opens on the finished ring and then zooms into the center, drawing a green-selected square (about 143 px) for one cell. The author built it on a new layer from:
    - Outer path with rounded corners and gaps, drawn as thin lines in two teal values.
    - Corner brackets and small filled triangles in two corners.
@@ -47,6 +57,8 @@ The three parts build one composite: a ring instrument, a tiled grid behind it, 
 10. **Fill a big rectangle and place it.** A large rectangle took the new swatch as its fill, and the circle was set in front of it. The tiles read as a faint plate behind the ring (layers 4 and 5 in the Layers panel).
 
     ![Ring over the tiled grid with five layers](illustrator-fui-elements/06-grid-behind-ring.jpg)
+
+### Part 03: data window
 
 11. **Data window.** Part 03 begins with filled white shapes on the dark ground, which act as a grayscale draft:
     - A header `DIV: [0-2]` with a small square, a vertical bar and a longer underline, plus a `STS: STABLE` caption above it.

@@ -1,5 +1,7 @@
 # Process reference: Avengers: Age of Ultron GFX reel
 
+![Contact sheet: 16 frames across the video](age-of-ultron-gfx/00-contact-sheet.jpg)
+
 Source: https://www.youtube.com/watch?v=LWvm1xHucN4 (local copy `references/process/Cantina Creative - Avengers Age of Ultron GFX Reel ｜ Cantina Creative [LWvm1xHucN4].mp4`). The reel runs 160 s with no narration, and the last 25 s are an end card. Cantina Creative made the suit HUDs and lab screens for Avengers: Age of Ultron (2015). The reel cuts finished elements on black with a few film shots of Tony Stark and Rhodes inside the helmet. A corner label names the suit for each section (Mk45, Mk44 for the Hulkbuster, Mk43, WAR MACHINE). The video shows no software, so the notes below describe the elements as built objects. Where a note covers how an element was made, it is inferred.
 
 Oblivion is the reference for flat, dense panels. This reel is the stronger reference for depth inside a single element. Cantina built most elements as stacks of planes, so a dial reads as a short cylinder and a readout casts a dim copy of itself onto the plane behind it. Ring construction, ghost duplicates and mirrored layouts are its richest lessons.
