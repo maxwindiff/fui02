@@ -553,9 +553,9 @@ const SPAN = 0.4;
 
 /**
  * The step's phases as spectra, one row per phase. Along a row, each GPU sits at how much longer or shorter than the
- * fleet median its phase took, on a square-root scale so the tails spread out, and the height counts GPUs on a log
- * scale. The eight pods draw as overlapping curves that add up where they agree, so the common shape reads bright
- * and a pod that strays draws its own thin curve off to the side. Each row's slowest GPU gets a tag with its pod and
+ * fleet median its phase took, on a square-root scale so the tails spread out, and the height is the square root of
+ * the GPU count. The eight pods draw as overlapping combs of thin spikes that add up where they agree, so the common
+ * core reads bright and a pod that strays stays faint off to the side. Each row's slowest GPU gets a tag with its pod and
  * rack. The step is the one under the pointer in the loss plot, or else the replay position.
  */
 export class FleetSpectra extends AxCanvas {
@@ -624,7 +624,6 @@ export class FleetSpectra extends AxCanvas {
     if (!run.d) return;
     const g = this.g, G = this.geom(), s = this.sample(), f = getFleet();
     const { n, worst, dev, cols } = this.counts(s);
-    const peak = Math.log1p(512);
     this.label(`S${s * EVERY}`, 0, 5, alpha(th.text, 0.6), 7.5);
     this.label("4,096 GPU · SYNTHETIC", this.w - 4, 5, alpha(th.text, 0.3), 6.5, "right");
     // the scale: the median, and ticks at 5, 10 and 20% either side
@@ -637,25 +636,45 @@ export class FleetSpectra extends AxCanvas {
       const b = G.top + (k + 1) * G.rh - 2, h = G.rh - 5, ink = th[PH_INK[k]] as string;
       this.hair(G.L, b, G.R, b, th.text, 0.2);
       this.label(PH_LABEL[k], G.L - 6, b - h * 0.4, alpha(ink, 0.9), 6.5, "right");
-      // the pods' curves, adding up where they overlap
+      // each pod as a comb of one-pixel spikes, square-root in count, so the core peaks sharply and the tails thin
+      // out. A spike fades toward its tip and the pods add up where they agree, so the shared core burns bright and a
+      // pod off on its own stays faint. Spikes past 75% of the row get a bright cap.
+      let top = 1;
+      for (let q = 0; q < 8; q++) for (let x = 0; x < cols; x++) top = Math.max(top, n[(q * 5 + k) * cols + x]);
+      const fade = g.createLinearGradient(0, b, 0, b - h);
+      fade.addColorStop(0, alpha(ink, 0.2));
+      fade.addColorStop(0.45, alpha(ink, 0.08));
+      fade.addColorStop(1, alpha(ink, 0.015));
+      const env = new Float32Array(cols);
       this.blend(() => {
         for (let q = 0; q < 8; q++) {
-          const row = ((q * 5 + k) * cols);
-          const path = new Path2D();
-          path.moveTo(G.L, b);
+          const row = (q * 5 + k) * cols, lit = hub.isLit(`pod:${q}`);
+          g.fillStyle = lit ? alpha(th.accent, 0.5) : fade;
           for (let x = 0; x < cols; x++) {
-            const sm = (n[row + Math.max(0, x - 1)] + 2 * n[row + x] + n[row + Math.min(cols - 1, x + 1)]) / 4;
-            path.lineTo(G.L + x + 0.5, b - (Math.log1p(sm) / peak) * h);
+            const c = n[row + x];
+            if (!c) continue;
+            const hh = Math.sqrt(c / top) * h;
+            env[x] = Math.max(env[x], hh);
+            g.fillRect(G.L + x, b - hh, 0.8, hh);
           }
-          path.lineTo(G.R, b);
-          path.closePath();
-          g.fillStyle = alpha(ink, hub.isLit(`pod:${q}`) ? 0.3 : 0.1);
-          g.fill(path);
-          g.strokeStyle = alpha(ink, 0.35);
-          g.lineWidth = 0.75;
-          g.stroke(path);
         }
       });
+      g.fillStyle = alpha(ink, 0.9);
+      for (let x = 0; x < cols; x++) if (env[x] > h * 0.75) g.fillRect(G.L + x, b - env[x] - 0.5, 0.8, 1);
+      // the envelope's outline as a faint hairline, broken where no GPU falls
+      const outline = new Path2D();
+      let on = false;
+      for (let x = 0; x < cols; x++) {
+        if (!env[x]) {
+          on = false;
+          continue;
+        }
+        on ? outline.lineTo(G.L + x + 0.4, b - env[x]) : outline.moveTo(G.L + x + 0.4, b - env[x]);
+        on = true;
+      }
+      g.strokeStyle = alpha(ink, 0.22);
+      g.lineWidth = 0.6;
+      g.stroke(outline);
       // the slowest GPU in the phase: a drop from the baseline with its pod and rack
       const w = worst[k], dv = dev[w * 5 + k];
       if (dv > 0.03) {
