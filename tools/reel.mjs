@@ -4,9 +4,10 @@
  *
  * The page runs on a stepped clock: `performance.now()`, `Date`, timers, animation frames and CSS animations all
  * advance by one video frame at a time, and each frame is captured before the next one starts. A slow capture then
- * still plays back at a full 60 fps. The script in `reels/` moves a drawn pointer, which sends real mouse events.
+ * still plays back at a full 60 fps. The script in `reels/` moves a drawn pointer, which sends real mouse events, and
+ * only the frames inside its `shot()` calls are recorded. Each shot has its own framing, and the shots cut together.
  *
- *   node tools/reel.mjs tools/reels/train.mjs --out train.mp4 [--fps 60] [--width 1440] [--height 810] [--scale 2]
+ *   node tools/reel.mjs tools/reels/train.mjs --out train.mp4 [--fps 60] [--width 1440] [--height 810] [--scale 3] [--size 1920]
  */
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -21,17 +22,17 @@ const arg = (k, d) => {
 };
 const script = process.argv[2];
 if (!script || script.startsWith("--")) {
-  console.error("Usage: reel.mjs <script.mjs> [--out reel.mp4] [--url URL] [--fps 60] [--width 1440] [--height 810] [--scale 2] [--stills dir]");
+  console.error("Usage: reel.mjs <script.mjs> [--out reel.mp4] [--url URL] [--fps 60] [--width 1440] [--height 810] [--scale 3] [--size 1920] [--stills dir]");
   process.exit(1);
 }
 const reel = (await import(pathToFileURL(path.resolve(script)).href)).default;
-const FPS = Number(arg("fps", 60)), W = Number(arg("width", 1440)), H = Number(arg("height", 810)), DPR = Number(arg("scale", 2));
+const FPS = Number(arg("fps", 60)), W = Number(arg("width", 1440)), H = Number(arg("height", 810)), DPR = Number(arg("scale", 3)), SIZE = Number(arg("size", 1920));
 const OUT = path.resolve(arg("out", "reel.mp4")), URL_ = arg("url", reel.url), STILLS = arg("stills", null);
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const clock = `(() => {
-  const real = { date: Date };
+  const real = { raf: window.requestAnimationFrame.bind(window), date: Date };
   let t = 0, id = 1;
   const base = Date.now(), frames = new Map(), timers = new Map(), anims = new Map();
   performance.now = () => t;
@@ -65,6 +66,7 @@ const clock = `(() => {
       a.currentTime = at;
     }
   };
+  window.__painted = () => new Promise((r) => real.raf(() => real.raf(r)));
 })();`;
 
 const pointer = `(() => {
@@ -102,7 +104,8 @@ const port = await new Promise((ok) => {
   });
 });
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "reel_"));
-const chrome = spawn(CHROME, ["--headless=new", "--use-angle=metal", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--force-device-scale-factor=${DPR}`, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${W},${H}`, "about:blank"], { stdio: "ignore" });
+const chrome = spawn(CHROME, ["--headless=new", "--use-angle=metal", "--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--force-gpu-mem-available-mb=4096", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--force-device-scale-factor=${DPR}`, `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, `--window-size=${W},${H}`, "about:blank"], { stdio: "ignore" });
+const parts = fs.mkdtempSync(path.join(os.tmpdir(), "reel_parts_"));
 let ff = null;
 try {
   let ws = null;
@@ -131,6 +134,8 @@ try {
   const frame = async () => {
     await js(`(x, y, dt) => { document.getElementById("__pointer").style.transform = "translate(" + (x - 1.5) + "px," + (y - 1.2) + "px)"; __tick(dt); }`, x, y, dt);
     if (!on) return;
+    // a capture taken before the frame has rastered can miss whole panels
+    await js(`() => __painted()`);
     const { data } = await cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 96 });
     const buf = Buffer.from(data, "base64");
     if (!ff.stdin.write(buf)) await new Promise((r) => ff.stdin.once("drain", r));
@@ -139,11 +144,29 @@ try {
   };
   const ease = (u) => u * u * u * (u * (u * 6 - 15) + 10);
 
+  const encode = (args) => {
+    const p = spawn("ffmpeg", ["-y", "-loglevel", "error", ...args], { stdio: ["pipe", "inherit", "inherit"] });
+    p.done = new Promise((ok, no) => p.on("close", (c) => (c ? no(new Error("ffmpeg failed")) : ok())));
+    return p;
+  };
+  const files = [];
+
   /** What a reel script drives. Times are seconds of video. */
   const stage = {
     W, H, js,
     get time() { return n / FPS; },
     async wait(s) { for (let i = 0; i < Math.round(s * FPS); i++) await frame(); },
+    /** Records the frames that `play` runs, framed on the page box at (`x`, `y`) that is `w` wide, in the video's shape. */
+    async shot(play, { x: cx = 0, y: cy = 0, w = W } = {}) {
+      const file = path.join(parts, `${files.length}.mp4`), px = (v) => Math.round((v * DPR) / 2) * 2;
+      files.push(file);
+      ff = encode(["-f", "image2pipe", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "-", "-vf", `crop=${px(w)}:${px((w * H) / W)}:${px(cx)}:${px(cy)},scale=${SIZE}:-2:flags=lanczos:in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p`, "-c:v", "libx264", "-preset", "medium", "-crf", "15", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", file]);
+      on = true;
+      await play();
+      on = false;
+      ff.stdin.end();
+      await ff.done;
+    },
     /** Runs frames until `test`, a page function, returns true, and gives up after `max` seconds. */
     async until(test, max = 20) {
       for (let i = 0; i < max * FPS; i++) {
@@ -192,16 +215,15 @@ try {
   await js(`() => { ${pointer} }`);
   await reel.setup?.(stage);
   if (STILLS) fs.mkdirSync(STILLS, { recursive: true });
-  ff = spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", String(FPS), "-c:v", "mjpeg", "-i", "-", "-vf", "scale=in_color_matrix=bt601:in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p", "-c:v", "libx264", "-preset", "medium", "-crf", "16", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-movflags", "+faststart", OUT], { stdio: ["pipe", "inherit", "inherit"] });
-  const done = new Promise((r) => ff.on("close", r));
-  on = true;
   await reel.play(stage);
-  ff.stdin.end();
-  if (await done) throw new Error("ffmpeg failed");
-  console.log(`${OUT}  ${(n / FPS).toFixed(1)}s  ${W * DPR}x${H * DPR}  ${(fs.statSync(OUT).size / 1e6).toFixed(1)} MB`);
+  const list = path.join(parts, "list.txt");
+  fs.writeFileSync(list, files.map((f) => `file '${f}'\n`).join(""));
+  await encode(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", OUT]).done;
+  console.log(`${OUT}  ${(n / FPS).toFixed(1)}s  ${SIZE}x${Math.round((SIZE * H) / W)}  ${(fs.statSync(OUT).size / 1e6).toFixed(1)} MB`);
 } finally {
   const gone = new Promise((r) => chrome.on("exit", r));
   chrome.kill();
   await Promise.race([gone, sleep(3000)]);
+  fs.rmSync(parts, { recursive: true, force: true });
   fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
