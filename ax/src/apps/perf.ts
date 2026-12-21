@@ -594,7 +594,7 @@ export class TraceView extends AxCanvas {
           const phase = lane.depth === 0 && lane.thread === 0 && !FIXED[cls];
           const hot = on || opLit;
           const body = phase ? 0.1 : a * 0.42 * far;
-          g.fillStyle = alpha(tone, hot ? Math.min(1, body + 0.35) : body);
+          g.fillStyle = alpha(tone, Math.min(1, body + (on ? 0.2 : opLit ? 0.1 : 0)));
           g.fillRect(xr, y + 1, Math.max(1 / dpr, sx1 - xr), row.h - 2);
           const edge = phase || xr > sx0 + 1 ? 1 : Math.min(1, (a + 0.3) * far);
           g.fillStyle = alpha(tone, hot ? 1 : edge);
@@ -604,8 +604,8 @@ export class TraceView extends AxCanvas {
             g.fillRect(sx0, y + 1, 1, row.h - 2);
           }
           if (hot || phase || a * far > 0.55) {
-            glow.fillStyle = alpha(tone, hot ? 1 : phase ? 0.8 : 0.5);
-            glow.fillRect(xr, y + 1, Math.max(1, sx1 - xr), hot ? row.h - 2 : 1.5);
+            glow.fillStyle = alpha(tone, on ? 0.6 : phase || opLit ? 0.8 : 0.5);
+            glow.fillRect(xr, y + 1, Math.max(1, sx1 - xr), on ? row.h - 2 : 1.5);
           }
           if (prevEnd === s[0] && prevTone === tone && sx1 - sx0 >= 3) {
             g.fillStyle = alpha(th.void, 0.45);
