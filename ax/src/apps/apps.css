@@ -129,7 +129,18 @@ ax-panel > .ax-panel__body > .ax-canvas { flex: 1; min-height: 0; }
 
 /* perf ---------------------------------------------------------------- */
 
-pf-trace { outline: none; }
+pf-trace { outline: none; position: relative; }
+/* a faint band sweeps across the timeline over fine scanlines */
+pf-trace::after {
+  content: ""; position: absolute; inset: 14px 0 0 64px; pointer-events: none; mix-blend-mode: screen;
+  background:
+    linear-gradient(90deg, transparent, color-mix(in srgb, var(--ax-s3) 3%, transparent) 60%, color-mix(in srgb, var(--ax-s3) 9%, transparent) 90%, transparent) no-repeat,
+    repeating-linear-gradient(0deg, color-mix(in srgb, var(--ax-text) 2.5%, transparent) 0 1px, transparent 1px 3px);
+  background-size: 22% 100%, auto;
+  animation: pf-sweep 11s linear infinite;
+}
+@keyframes pf-sweep { from { background-position: -30% 0, 0 0; } to { background-position: 130% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { pf-trace::after { animation: none; background-size: 0 0, auto; } }
 .pf-detail { overflow: auto; flex: 1; min-height: 0; scrollbar-width: thin; scrollbar-color: var(--ax-line) transparent; }
 .pf-name { font: 600 var(--ax-t3) var(--ax-m); color: var(--ax-text); padding: 2px 0 5px; word-break: break-all; }
 .pf-kv { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; height: var(--ax-row); align-items: center; box-shadow: inset 0 -1px 0 var(--ax-t08); }

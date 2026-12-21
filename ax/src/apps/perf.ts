@@ -216,6 +216,17 @@ export class TraceView extends AxCanvas {
   private hit: { r: number; t: number; i: number } | null = null;
   private collapsed = new Set<number>();
   private contentH = 0;
+  private gl: CanvasRenderingContext2D | null = null;
+
+  /** An offscreen canvas the size of the view, cleared, for the edges that glow. */
+  private glowCtx() {
+    if (!this.gl) this.gl = document.createElement("canvas").getContext("2d")!;
+    const c = this.gl.canvas;
+    if (c.width !== this.cv.width || c.height !== this.cv.height) (c.width = this.cv.width), (c.height = this.cv.height);
+    else this.gl.clearRect(0, 0, c.width, c.height);
+    this.gl.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    return this.gl;
+  }
 
   protected setup() {
     this.tabIndex = 0;
@@ -471,6 +482,11 @@ export class TraceView extends AxCanvas {
     g.beginPath();
     g.rect(LEFT, 0, this.w - LEFT, this.h);
     g.clip();
+    for (let k = Math.ceil(va / (tick / 5)) * (tick / 5); k < vb; k += tick / 5) {
+      const x = this.x(k);
+      this.hair(x, 12, x, 15, th.text, 0.2);
+      this.hair(x, 15, x, this.h, th.line, 0.18, [1, 3]);
+    }
     for (let k = Math.ceil(va / tick) * tick; k < vb; k += tick) {
       const x = this.x(k);
       this.hair(x, 12, x, this.h, th.line, 0.5);
@@ -484,6 +500,7 @@ export class TraceView extends AxCanvas {
     const inspect = new Set(hub.inspect?.evidence ?? []);
 
     const tags: { text: string; sev: Severity; x0: number; x1: number; y: number; h: number; open: boolean }[] = [];
+    const glow = this.glowCtx();
     for (const row of this.rows) {
       const y = row.y - this.scrollY0;
       if (y > this.h || y + row.h < 14) continue;
@@ -516,18 +533,23 @@ export class TraceView extends AxCanvas {
         }
         continue;
       }
+      const labels: { text: string; x: number; w: number; color: string }[] = [];
       for (const lane of [row.lane!, ...(row.extra ?? [])]) {
         const tname = t.ranks[lane.rank].threads[lane.thread].name.toUpperCase();
         if (lane.depth === 0 && lane === row.lane) this.label(lane.thread === 0 ? "MAIN" : row.extra ? tname.replace(/\s*\d+$/, "") : tname, 10, y + row.h / 2, alpha(th.text, 0.55), 7.5);
         else if (lane.thread === 0) this.label(`d${lane.depth}`, 40, y + row.h / 2, alpha(th.text, 0.3), 7);
         const slices = t.ranks[lane.rank].threads[lane.thread].slices;
         const start = this.first(lane, va);
+        // deeper lanes recede: their fills and edges thin out with depth
+        const far = lane.thread === 0 ? [1, 1, 0.8, 0.62][lane.depth] ?? 0.5 : 0.8;
         let mergeX = -1, mergeEnd = -1, mergeCls = "";
         let prevEnd = -1, prevTone = "";
         const flush = () => {
           if (mergeX < 0) return;
-          g.fillStyle = alpha(mergeCls, 0.3);
+          g.fillStyle = alpha(mergeCls, 0.22 * far);
           g.fillRect(mergeX, y + 1, Math.max(1, mergeEnd - mergeX), row.h - 2);
+          g.fillStyle = alpha(mergeCls, 0.45 * far);
+          g.fillRect(mergeX, y + 1, Math.max(1, mergeEnd - mergeX), 1);
           mergeX = -1;
         };
         for (let k = start; k < lane.idx.length; k++) {
@@ -567,11 +589,23 @@ export class TraceView extends AxCanvas {
               this.label(wl, sx0 + 6, y + row.h / 2 + 0.5, alpha(th.text, 0.7), 7);
             }
           }
-          g.fillStyle = alpha(tone, on || opLit ? Math.min(1, a + 0.35) : a);
+          // a glassy body under a bright top edge; a phase bar keeps only a faint body so its children read through,
+          // and the brighter edges also go to the glow layer
+          const phase = lane.depth === 0 && lane.thread === 0 && !FIXED[cls];
+          const hot = on || opLit;
+          const body = phase ? 0.1 : a * 0.42 * far;
+          g.fillStyle = alpha(tone, hot ? Math.min(1, body + 0.35) : body);
           g.fillRect(xr, y + 1, Math.max(1 / dpr, sx1 - xr), row.h - 2);
-          if (xr > sx0 + 1) {
-            g.fillStyle = alpha(tone, 1);
-            g.fillRect(xr, y + 1, Math.max(1 / dpr, sx1 - xr), 1);
+          const edge = phase || xr > sx0 + 1 ? 1 : Math.min(1, (a + 0.3) * far);
+          g.fillStyle = alpha(tone, hot ? 1 : edge);
+          g.fillRect(xr, y + 1, Math.max(1 / dpr, sx1 - xr), 1);
+          if (phase) {
+            g.fillStyle = alpha(tone, 0.5);
+            g.fillRect(sx0, y + 1, 1, row.h - 2);
+          }
+          if (hot || phase || a * far > 0.55) {
+            glow.fillStyle = alpha(tone, hot ? 1 : phase ? 0.8 : 0.5);
+            glow.fillRect(xr, y + 1, Math.max(1, sx1 - xr), hot ? row.h - 2 : 1.5);
           }
           if (prevEnd === s[0] && prevTone === tone && sx1 - sx0 >= 3) {
             g.fillStyle = alpha(th.void, 0.45);
@@ -590,20 +624,40 @@ export class TraceView extends AxCanvas {
             if (mk.notes.length) tags.push({ text: mk.notes.join(" "), sev: mk.sev, x0, x1, y, h: row.h, open: inspect.has(id) });
           }
           if (x1 - xr > 34 && row.h >= this.lane) {
-            g.save();
-            g.beginPath();
-            g.rect(xr, y, x1 - xr - 2, row.h);
-            g.clip();
             const short = name.replace(/^aten::/, "").replace(/^autograd::engine::evaluate_function: /, "⟵ ");
-            this.label(`${short}${x1 - xr > 110 ? "  " + fmtTime(s[1] - (rel != null && xr > sx0 + 1 ? rel - s[0] : 0)) : ""}`, xr + 3, y + row.h / 2 + 0.5, cls === "mem" ? alpha(th.text, 0.6) : th.text, 7.5);
-            g.restore();
+            labels.push({ text: `${short}${x1 - xr > 110 ? "  " + fmtTime(s[1] - (rel != null && xr > sx0 + 1 ? rel - s[0] : 0)) : ""}`, x: xr, w: x1 - xr - 2, color: phase ? alpha(tone, 0.95) : cls === "mem" ? alpha(th.text, 0.6) : th.text });
           }
         }
         flush();
       }
+      // the row fades toward its bottom, under the labels
+      const fade = g.createLinearGradient(0, y + 2, 0, y + row.h - 1);
+      fade.addColorStop(0, alpha(th.void, 0));
+      fade.addColorStop(1, alpha(th.void, 0.6));
+      g.fillStyle = fade;
+      g.fillRect(LEFT, y + 2, this.w - LEFT, row.h - 3);
+      for (const lb of labels) {
+        g.save();
+        g.beginPath();
+        g.rect(lb.x, y, lb.w, row.h);
+        g.clip();
+        this.label(lb.text, lb.x + 3, y + row.h / 2 + 0.5, lb.color, 7.5);
+        g.restore();
+      }
     }
 
-    this.drawGates(th);
+    this.drawGates(th, glow);
+    // the glow layer comes back blurred and added on top, as a halo around the bright edges
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "lighter";
+    g.filter = `blur(${3 * this.dpr}px)`;
+    g.globalAlpha = 0.7;
+    g.drawImage(glow.canvas, 0, 0);
+    g.filter = `blur(${10 * this.dpr}px)`;
+    g.globalAlpha = 0.35;
+    g.drawImage(glow.canvas, 0, 0);
+    g.restore();
 
     for (const tg of tags) {
       const inside = tg.x1 - tg.x0 > 150;
@@ -709,7 +763,7 @@ export class TraceView extends AxCanvas {
    * at the last arrival, the late rank's lag behind the earliest rank as an accent bar under its main lane, and a tag
    * naming it.
    */
-  private drawGates(th: Theme) {
+  private drawGates(th: Theme, glow: CanvasRenderingContext2D) {
     const g = this.g, n = perf.t!.ranks.length;
     const mainY = (r: number) => {
       const row = this.rows.find((x) => x.lane && x.lane.rank === r && x.lane.thread === 0 && x.lane.depth === 0);
@@ -739,6 +793,9 @@ export class TraceView extends AxCanvas {
           const x0 = this.x(first);
           g.fillStyle = alpha(th.alert, 0.85);
           g.fillRect(x0, y + this.lane - 2, xr - x0, 2);
+          glow.fillStyle = th.alert;
+          glow.fillRect(x0, y + this.lane - 2, xr - x0, 2);
+          glow.fillRect(xr - 1, y - 2, 2, this.lane + 3);
           g.fillStyle = alpha(th.alert, 0.12);
           g.fillRect(x0, y, xr - x0, this.lane);
         }
