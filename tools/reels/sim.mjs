@@ -12,16 +12,16 @@ export default {
   },
   async play(s) {
     await s.shot(async () => {
-      await s.wait(0.75);
-      await s.move(() => s.js(alert, "Hard ground adds"), 0.25);
+      await s.wait(1.7);
+      await s.move(() => s.js(alert, "Hard ground adds"), 0.3);
       await s.click();
-      await s.wait(1.2);
-      await s.move(() => s.js(alert, "Excavator idle"), 0.2);
+      await s.wait(2.5);
+      await s.move(() => s.js(alert, "Excavator idle"), 0.3);
       await s.click();
       // the row moves up as the one above it closes
       await s.wait(0.25);
       await s.move(() => s.js(alert, "Excavator idle"), 0.3);
-      await s.wait(0.8);
+      await s.wait(2.15);
     });
   },
 };
