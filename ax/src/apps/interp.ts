@@ -1,4 +1,4 @@
-import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, type ArtPainter, type AxIssues, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Orbit, type Slot } from "../ax";
+import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, type ArtPainter, type AxIssues, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, Orbit, type Slot } from "../ax";
 import { seatBackdrop } from "./backdrop";
 import { Loom } from "./loom";
 import { artOnly, faded, glyphOnly, lerp, painter, stroke, txt, where } from "./art";
@@ -98,6 +98,49 @@ function brackets(g: CanvasRenderingContext2D, x: number, y: number, w: number, 
     g.lineTo(cx, cy - sy * k);
   }
   g.stroke();
+}
+
+/** How long a front takes to cross a grid and how long a cell shows half strength behind it, in ms at the snap dialect. */
+const FRONT = 420, ARRIVE = 90;
+
+/**
+ * Switches a grid of cells from one state to the next along a stepped front that runs from the top left to the bottom
+ * right, two rows to a stair. A change during a run starts a new front from the cells as they stand.
+ */
+class Front<T> {
+  private from: T[][] | null = null;
+  private to: T[][] = [];
+  private t0 = -Infinity;
+
+  /** Starts a front toward `next`. With `cut`, a change of shape or reduced motion, the cells switch at once. */
+  start(next: T[][], now: number, cut = false) {
+    const R = next.length, C = next[0]?.length ?? 0;
+    const same = !cut && !reducedMotion.matches && this.to.length === R && this.to[0]?.length === C;
+    this.from = same ? next.map((row, r) => row.map((_, c) => this.at(r, c, now)[0])) : null;
+    this.to = next;
+    this.t0 = same ? now : -Infinity;
+  }
+
+  /** The state cell (`r`, `c`) shows at `now`, and how far it has arrived, from 0 as the front reaches it to 1. */
+  at(r: number, c: number, now: number): [T, number] {
+    if (!this.from) return [this.to[r][c], 1];
+    const R = this.to.length, C = this.to[0].length, last = C - 1 + ((R - 1) >> 1) * 2;
+    const d = (c + (r >> 1) * 2) / (last || 1), ms = (now - this.t0) / dur() - d * (FRONT - ARRIVE);
+    return ms < 0 ? [this.from[r][c], 1] : [this.to[r][c], clamp(ms / ARRIVE)];
+  }
+
+  running(now: number) {
+    if (this.from && now - this.t0 >= FRONT * dur()) this.from = null;
+    return !!this.from;
+  }
+}
+
+/** Outlines a cell the front has just reached, and returns the strength its fill draws at. */
+function arriving(g: CanvasRenderingContext2D, th: Theme, k: number, x: number, y: number, w: number, h: number) {
+  if (k >= 1) return 1;
+  g.strokeStyle = alpha(th.text, 0.55 * (1 - k));
+  g.strokeRect(x, y, w, h);
+  return 0.5;
 }
 
 /*
@@ -622,6 +665,42 @@ export class LensGrid extends AxCanvas {
 /* attention thumbnails for all heads ------------------------------------------------------------------------- */
 
 export class HeadThumbs extends AxCanvas {
+  /** The prompt each head's thumbnail shows. */
+  private front = new Front<number>();
+  private prompt = -1;
+  private sheets = new Map<number, { key: string; cv: HTMLCanvasElement }>();
+
+  /** All heads' patterns on a prompt, painted once per size and theme, so a hover or a front only copies them. */
+  private sheet(th: Theme, prompt: number, L: number, H: number, c: number) {
+    const k = this.dpr, key = `${c.toFixed(2)}|${k}|${th.s1}|${th.panel}`;
+    const old = this.sheets.get(prompt);
+    if (old?.key === key) return old.cv;
+    const cv = old?.cv ?? document.createElement("canvas");
+    cv.width = Math.ceil(H * c * k);
+    cv.height = Math.ceil(L * c * k);
+    const g = cv.getContext("2d")!;
+    g.scale(k, k);
+    const p = ip.d!.prompts[prompt], T = p.tokens.length, px = (c - 3) / T, z = Math.max(0.8, px);
+    const inks = Array.from({ length: 16 }, () => new Path2D());
+    g.fillStyle = alpha(th.panel, 0.9);
+    for (let l = 0; l < L; l++)
+      for (let h = 0; h < H; h++) {
+        const x0 = h * c + 1, y0 = l * c + 1;
+        g.fillRect(x0, y0, c - 2, c - 2);
+        for (let q = 0; q < T; q++)
+          for (let s = 0; s <= q; s++) {
+            const v = p.attn[l][h][q][s];
+            if (v >= 0.04) inks[Math.min(15, Math.floor(Math.min(1, 0.15 + v) * 16))].rect(x0 + 0.5 + s * px, y0 + 0.5 + q * px, z, z);
+          }
+      }
+    inks.forEach((path, i) => {
+      g.fillStyle = alpha(th.s1, (i + 0.5) / 16);
+      g.fill(path);
+    });
+    this.sheets.set(prompt, { key, cv });
+    return cv;
+  }
+
   private geom() {
     const L = ip.d!.layers, H = ip.d!.heads;
     const top = 12;
@@ -666,25 +745,26 @@ export class HeadThumbs extends AxCanvas {
   protected draw(th: Theme) {
     if (!ip.d) return;
     const g = this.g;
-    const p = P();
     const { L, H, left, top, c } = this.geom();
-    const T = p.tokens.length;
-    const px = (c - 3) / T;
+    const now = performance.now();
+    if (this.prompt !== ip.p) {
+      this.front.start(Array.from({ length: L }, () => new Array<number>(H).fill(ip.p)), now, this.prompt < 0);
+      if (this.prompt >= 0) redrawFor(this, FRONT * dur() + 32);
+      this.prompt = ip.p;
+    }
+    const still = !this.front.running(now), k = this.dpr, whole = this.sheet(th, ip.p, L, H, c);
+    if (still) g.drawImage(whole, left, top, whole.width / k, whole.height / k);
     for (let h = 0; h < H; h++) this.label(String(h), left + h * c + c / 2, 5, alpha(th.text, 0.45), 7, "center");
     for (let l = 0; l < L; l++) {
       this.label(`L${l}`, left - 4, top + l * c + c / 2, alpha(th.text, 0.5), 7, "right");
       for (let h = 0; h < H; h++) {
         const x0 = left + h * c + 1, y0 = top + l * c + 1;
-        const A = p.attn[l][h];
-        g.fillStyle = alpha(th.panel, 0.9);
-        g.fillRect(x0, y0, c - 2, c - 2);
-        for (let q = 0; q < T; q++)
-          for (let k = 0; k <= q; k++) {
-            const v = A[q][k];
-            if (v < 0.04) continue;
-            g.fillStyle = alpha(th.s1, Math.min(1, 0.15 + v));
-            g.fillRect(x0 + 0.5 + k * px, y0 + 0.5 + q * px, Math.max(0.8, px), Math.max(0.8, px));
-          }
+        if (!still) {
+          const [p, e] = this.front.at(l, h, now), sw = c * k;
+          g.globalAlpha = arriving(g, th, e, x0, y0, c - 2, c - 2);
+          g.drawImage(this.sheet(th, p, L, H, c), h * sw, l * sw, sw, sw, left + h * c, top + l * c, c, c);
+          g.globalAlpha = 1;
+        }
         const id = `head:${l}:${h}`;
         const sel = ip.head[0] === l && ip.head[1] === h;
         if (hub.isLit(id) || sel) {
@@ -705,25 +785,18 @@ export class HeadThumbs extends AxCanvas {
 
 /* large pattern for the selected head ------------------------------------------------------------------------ */
 
-const MORPH = 180;
 const cellNum = (v: number) => (v >= 0.995 ? "1.0" : v.toFixed(2).slice(1));
 
 /**
- * The attention pattern of the selected head. Picking another head morphs every cell from where it stands to the new
- * weight over 180 ms, and a pick during a morph starts from the cells as they are drawn at that moment. The head name
- * cross-fades, the header numbers count to their new values, and the cell value labels cross-fade once the cells
- * settle. Clicking a row pins it as the query, and leaders then run from the query to the tokens it attends to most.
+ * The attention pattern of the selected head. Picking another head switches the cells to the new weights along a
+ * stepped front (`Front`). The head name cross-fades and the header numbers count to their new values. Clicking a row pins it as the query, and leaders then run from the query to the tokens it attends to most.
  */
 export class PatternView extends AxCanvas {
   protected arrive = "own" as const;
   private key = "";
   private prompt = -1;
-  /** The matrix the cells morph toward, and the morph of their square-root weights. */
-  private to: number[][] = [];
-  private morph = new CellMorph(Math.sqrt);
+  private front = new Front<number>();
   private t0 = -Infinity;
-  /** The matrix whose value labels show until the cells settle. */
-  private labs: number[][] | null = null;
   private nums = { from: [0, 0, 0, 0], to: [0, 0, 0, 0], t0: -Infinity };
   private was = "";
   private pinT0 = -Infinity;
@@ -774,27 +847,22 @@ export class PatternView extends AxCanvas {
 
   /** The square-root weight cell (`q`, `k`) shows at `now`. */
   private at(q: number, k: number, now: number) {
-    return this.morph.at(q, k, prog(now, this.t0, MORPH));
+    return Math.sqrt(this.front.at(q, k, now)[0]);
   }
 
-  /** Starts a morph when the head has changed since the last frame, from the cells as drawn on that frame. */
+  /** Starts a front when the head has changed since the last frame. */
   private retarget(A: number[][], nums: number[], now: number) {
     const key = `${ip.head[0]}:${ip.head[1]}`;
     if (this.prompt === ip.p && key === this.key) return;
-    const move = this.prompt === ip.p && this.to.length > 0 && !reducedMotion.matches;
-    this.morph.start(this.to, A, prog(now, this.t0, MORPH), !move);
+    const move = this.prompt === ip.p && !reducedMotion.matches;
+    this.front.start(A.map((row) => Array.from({ length: A.length }, (_, k) => row[k] ?? 0)), now, !move);
     if (move) {
       const e = prog(now, this.nums.t0, Math.min(180, 240 / dur()));
       this.nums.from = this.nums.from.map((v, i) => v + (this.nums.to[i] - v) * e);
-      if (prog(now, this.t0, MORPH) >= 1) this.labs = this.to;
       this.was = `L${this.key.replace(":", "H")}`;
       this.t0 = this.nums.t0 = now;
-      redrawFor(this, (MORPH + 100) * dur() + 32);
-    } else {
-      this.labs = A;
-      this.nums.from = nums;
-    }
-    this.to = A;
+      redrawFor(this, FRONT * dur() + 32);
+    } else this.nums.from = nums;
     this.nums.to = nums;
     this.key = key;
     this.prompt = ip.p;
@@ -810,11 +878,7 @@ export class PatternView extends AxCanvas {
     const now = performance.now();
     const ms = seqMs(now);
     this.retarget(A, [ip.d.induction[l][h], ip.d.prev_token[l][h], p.dla[l][h], p.ablate[l][h]], now);
-    const settled = prog(now, this.t0, MORPH) >= 1;
-    if (settled) this.morph.settle();
-    // value labels hand over to the new head over 90 ms once the cells settle
-    const lf = settled ? prog(now, this.t0 + MORPH * dur(), 90) : 0;
-    if (lf >= 1) this.labs = A;
+    const settled = !this.front.running(now);
 
     // the outgoing name fades out over the first 60 ms and the new one in over the next 90 ms
     const out = prog(now, this.t0, 60);
@@ -859,16 +923,12 @@ export class PatternView extends AxCanvas {
           g.fillRect(x + 0.5, y + 0.5, c - 1, c - 1);
           continue;
         }
-        const s = this.at(q, k, now);
-        const a = 0.05 + s * 0.9;
+        const [v, e] = this.front.at(q, k, now);
+        const a = 0.05 + Math.sqrt(v) * 0.9 * arriving(g, th, e, x + 0.5, y + 0.5, c - 1, c - 1);
         g.fillStyle = alpha(th.s1, a);
         g.fillRect(x + 0.5, y + 0.5, c - 1, c - 1);
         if (c <= 13) continue;
-        const ink = a > 0.55 ? th.void : th.text;
-        const old = this.labs?.[q][k] ?? 0, nu = A[q][k];
-        const min = c > 16 ? 0.1 : 0.3;
-        if (this.labs !== A && old > min) this.label(cellNum(old), x + c / 2, y + c / 2, ink, 6.5, "center", 1 - lf);
-        if (nu > min && (this.labs === A || lf > 0)) this.label(cellNum(nu), x + c / 2, y + c / 2, ink, 6.5, "center", this.labs === A ? 1 : lf);
+        if (e >= 1 && v > (c > 16 ? 0.1 : 0.3)) this.label(cellNum(v), x + c / 2, y + c / 2, a > 0.55 ? th.void : th.text, 6.5, "center");
       }
     if (ip.pin >= 0 && ip.pin < rows) this.arcs(th, ip.pin, now);
     if (ip.pin >= 0 && ip.pin < rows) {
@@ -951,6 +1011,9 @@ export class HeadGrid extends AxCanvas {
     return { v: p.dla, div: true, scale: Math.max(0.3, ...p.dla.flat().map(Math.abs)), label: `DIRECT LOGIT ATTR · ${show(p.answer)} − ${show(p.foil)}` };
   }
 
+  private front = new Front<number>();
+  private was = "";
+
   private geom() {
     const d = ip.d!;
     const top = 14;
@@ -996,12 +1059,19 @@ export class HeadGrid extends AxCanvas {
     const { v, div, scale, label } = this.vals();
     const { left, top, c } = this.geom();
     this.label(label, 0, 5, alpha(th.text, 0.45), 7);
+    const now = performance.now(), key = `${this.str("metric", "dla")}:${div ? ip.p : ""}`;
+    if (key !== this.was) {
+      this.front.start(v.map((row) => row.map((x) => x / scale)), now, !this.was);
+      if (this.was) redrawFor(this, FRONT * dur() + 32);
+      this.was = key;
+    }
+    this.front.running(now);
     for (let l = 0; l < v.length; l++) {
       if (l % 2 === 0) this.label(String(l), left - 4, top + l * c + c / 2, alpha(th.text, 0.45), 7, "right");
       for (let h = 0; h < v[l].length; h++) {
-        const x = v[l][h] / scale;
+        const [x, e] = this.front.at(l, h, now);
         const tone = div ? (x >= 0 ? th.s1 : th.s4) : th.s2;
-        g.fillStyle = alpha(tone, 0.04 + Math.min(1, Math.abs(x)) * 0.9);
+        g.fillStyle = alpha(tone, 0.04 + Math.min(1, Math.abs(x)) * 0.9 * arriving(g, th, e, left + h * c + 0.5, top + l * c + 0.5, c - 1, c - 1));
         g.fillRect(left + h * c + 0.5, top + l * c + 0.5, c - 1, c - 1);
         const id = `head:${l}:${h}`;
         if (hub.isLit(id) || (ip.head[0] === l && ip.head[1] === h)) {
