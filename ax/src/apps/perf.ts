@@ -257,6 +257,8 @@ export class TraceView extends AxCanvas {
         this.scrollY0 = Math.max(0, Math.min(max, this.scrollY0 + e.deltaY));
         this.invalidate();
       }
+      // the slices move under a still pointer, so the one it points at changes too
+      if (!this.drag) this.point();
     }, { passive: false });
     this.cv.addEventListener("pointerdown", (e) => {
       this.focus({ preventScroll: true });
@@ -276,13 +278,7 @@ export class TraceView extends AxCanvas {
         this.dispatchEvent(new Event("view"));
         return;
       }
-      const h = this.hitAt(this.hover!.x, this.hover!.y);
-      const was = this.hit;
-      this.hit = h;
-      if ((h && (!was || was.i !== h.i || was.t !== h.t || was.r !== h.r)) || (!h && was)) {
-        hub.setHover(h ? `op:${perf.t!.names[slice(h.r, h.t, h.i)[3]]}` : null);
-      }
-      this.invalidate();
+      this.point();
     });
     this.cv.addEventListener("pointerup", (e) => {
       const d = this.drag;
@@ -318,6 +314,17 @@ export class TraceView extends AxCanvas {
       else return;
       e.preventDefault();
     });
+  }
+
+  /** Takes the slice under the pointer as the hovered one. */
+  private point() {
+    if (!this.hover) return;
+    const h = this.hitAt(this.hover.x, this.hover.y), was = this.hit;
+    this.hit = h;
+    if ((h && (!was || was.i !== h.i || was.t !== h.t || was.r !== h.r)) || (!h && was)) {
+      hub.setHover(h ? `op:${perf.t!.names[slice(h.r, h.t, h.i)[3]]}` : null);
+    }
+    this.invalidate();
   }
 
   setView(v: [number, number]) {
