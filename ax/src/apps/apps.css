@@ -177,6 +177,7 @@ pf-trace::after {
 .ip-heads b { font-weight: 500; }
 .ip-heads .ledger__r > :is(:nth-child(2), :nth-child(4), :nth-child(6)) { text-align: right; }
 .pf-ranks { flex: 0 0 auto; margin-top: auto; }
+.pf-insights:has(.is-pinned) > .pf-ranks { display: none; }
 .pf-ranks .ledger__r { grid-template-columns: 5ch repeat(6, minmax(0, 1fr)) 6ch; }
 .pf-ranks .ledger__r > :not(:first-child) { text-align: right; }
 .re-mix { flex: 0 0 auto; box-shadow: inset 0 1px 0 var(--ax-t08); }
