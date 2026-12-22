@@ -1,8 +1,8 @@
 import { AxElement, DIALECTS, onData, storeOf, svg } from "./core";
+import { Gutters, type Box, type Route } from "./gutters";
 import { hub, panelAt, TRACE, type Hit, type Ripple, type Spot, type Target } from "./hub";
 
 type P = Spot;
-type Box = { left: number; top: number; right: number; bottom: number };
 /** How long a select's leader shows from the start of its trace until it has faded, in ms at the snap dialect. */
 const WAVE = 300;
 /** `faint` gives the time a persistent leader fades in, after the ripple's own leader has faded. */
@@ -32,8 +32,8 @@ const OUT = 1.5;
  * and locks that go away fade out over 150 ms. The overlay draws only while something is lit and leaves the DOM
  * alone while nothing moves, so it costs nothing at rest.
  *
- * Leaders between panels leave the source panel by the edge facing the target and run along the gutter beside it.
- * The stretches that cross a panel draw at 70% strength through a mask, so lines over plots and text stay quiet.
+ * Leaders run only in the gutters between panels (`Gutters`). Each stops at a tick on the target panel's edge, level
+ * with its lock, so no line crosses a plot or text. A target in the source's own panel gets a lock without a leader.
  *
  * With `persist` set, as in an orbit layout, faint leaders at about 12% strength keep joining the views that show
  * the selection once the ripple's own leaders have faded. They run from the view whose panel sits nearest the middle
@@ -53,6 +53,8 @@ export class AxLinks extends AxElement {
   /** The groups drawn last for a hover or a preview, which go without fading out. */
   private quick = new Set<string>();
   private outTimer = 0;
+  /** The routes from the last source, which the next draw reuses while the panels and the source stay put. */
+  private tree: { key: string; to: (t: P, tb: Box) => Route | null } | null = null;
 
   protected init() {
     this.root = svg("svg", { class: "links__svg" });
@@ -114,15 +116,15 @@ export class AxLinks extends AxElement {
       const hi = { x: Math.min(innerWidth - r - 2, b ? b.right - r - 2 : Infinity), y: Math.min(innerHeight - r - 2, b ? b.bottom - r - 2 : Infinity) };
       return { ...t, x: Math.min(Math.max(t.x, lo.x), Math.max(lo.x, hi.x)), y: Math.min(Math.max(t.y, lo.y), Math.max(lo.y, hi.y)) };
     };
-    // a leader meets the outside of the lock on the side facing its other end, so it stops short of the element
-    const edge = (p: P, q: P): P => {
-      if (!p.w && !p.kind) return p;
-      const hw = p.w ? p.w / 2 + OUT : reach(p), hh = p.w ? (p.h ?? 0) / 2 + OUT : hw;
-      if (q.x < p.x - hw) return { x: p.x - hw, y: p.y };
-      if (q.x > p.x + hw) return { x: p.x + hw, y: p.y };
-      return { x: p.x, y: q.y < p.y ? p.y - hh : p.y + hh };
+    let panes: Box[] | null = null;
+    const route = (s: P, t: P): Route | null => {
+      const sb = boxOf(s), tb = boxOf(t);
+      if (!sb || !tb || (sb.left === tb.left && sb.top === tb.top)) return null;
+      panes ??= this.panes();
+      const key = `${panes.map((b) => [b.left, b.top, b.right, b.bottom].map(Math.round)).join(";")}|${Math.round(s.x)},${Math.round(s.y)}`;
+      if (key !== this.tree?.key) this.tree = { key, to: new Gutters(panes, innerWidth, innerHeight).from(s, sb) };
+      return this.tree.to(t, tb);
     };
-    const route = (s: P, t: P) => this.route(edge(s, t), edge(t, s), boxOf(s), boxOf(t));
     const put = (key: string, nodes: () => SVGElement[], ...pts: P[]) =>
       groups.set(key, { sig: pts.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`).join(" "), nodes });
 
@@ -192,9 +194,6 @@ export class AxLinks extends AxElement {
 
     // many leaders at full strength turn into a tangle, so line opacity falls with the square root of their count
     const lk = Math.max(0.2, Math.min(1, Math.sqrt(2 / Math.max(1, n)))).toFixed(3);
-    const scope = this.closest("ax-screen") ?? document;
-    const panes = groups.size ? [...scope.querySelectorAll("ax-panel")].map((p) => p.getBoundingClientRect()).filter((b) => b.width && b.height) : [];
-    const mask = panes.map((b) => `${Math.round(b.left)},${Math.round(b.top)},${Math.round(b.width)},${Math.round(b.height)}`).join(" ");
     for (const [k, t] of this.dying) if (now - t.t > 160) this.dying.delete(k);
     for (const [k, g] of this.shown)
       if (!groups.has(k) && !this.dying.has(k) && !this.quick.has(k)) {
@@ -204,7 +203,7 @@ export class AxLinks extends AxElement {
     for (const k of groups.keys()) this.dying.delete(k);
     this.born = alive;
     this.quick = quick;
-    const sig = `${lk};${mask};${[...groups].map(([k, g]) => `${k}@${g.sig}`).join(";")};${[...this.dying.keys()].join(";")}`;
+    const sig = `${lk};${panes ? this.tree?.key : ""};${[...groups].map(([k, g]) => `${k}@${g.sig}`).join(";")};${[...this.dying.keys()].join(";")}`;
     if (sig === this.sig) return;
     this.sig = sig;
     this.root.style.setProperty("--lk", lk);
@@ -215,12 +214,7 @@ export class AxLinks extends AxElement {
       next.set(k, el);
     }
     this.shown = next;
-    const m = svg("mask", { id: "ax-links-mask", maskUnits: "userSpaceOnUse", x: 0, y: 0, width: innerWidth, height: innerHeight });
-    m.append(svg("rect", { x: 0, y: 0, width: innerWidth, height: innerHeight, fill: "#fff" }));
-    for (const b of panes) m.append(svg("rect", { x: b.left, y: b.top, width: b.width, height: b.height, fill: "#b3b3b3" }));
-    const defs = svg("defs");
-    defs.append(m);
-    this.root.replaceChildren(defs, ...[...this.dying.values()].map((d) => d.g), ...next.values());
+    this.root.replaceChildren(...[...this.dying.values()].map((d) => d.g), ...next.values());
     clearTimeout(this.outTimer);
     if (this.dying.size) this.outTimer = window.setTimeout(() => this.draw(), 170);
   }
@@ -261,45 +255,27 @@ export class AxLinks extends AxElement {
     return nodes;
   }
 
-  /**
-   * The path of a leader from `s` to `t`. Between panels it leaves the source panel `sp` by the edge facing the
-   * target panel `tp`, runs along the gutter, and turns into the target. A target below or above takes the gutter
-   * under or over the source first, since layouts split into rows of panels. Within a panel, or between overlapping
-   * ones, it leaves sideways and bends at 45 degrees.
-   */
-  private route(s: P, t: P, sp: Box | null, tp: Box | null): string {
-    const g = 5;
-    if (sp && tp && (sp.left !== tp.left || sp.top !== tp.top)) {
-      if (tp.top >= sp.bottom - 1) return `M${s.x},${s.y} V${sp.bottom + g} H${t.x} V${t.y}`;
-      if (tp.bottom <= sp.top + 1) return `M${s.x},${s.y} V${sp.top - g} H${t.x} V${t.y}`;
-      if (tp.left >= sp.right - 1) return `M${s.x},${s.y} H${sp.right + g} V${t.y} H${t.x}`;
-      if (tp.right <= sp.left + 1) return `M${s.x},${s.y} H${sp.left - g} V${t.y} H${t.x}`;
-    }
-    const dir = t.x < s.x ? -1 : 1;
-    const out = s.x + dir * 14;
-    const dy = t.y - s.y;
-    const run = Math.abs(t.x - out);
-    const diag = Math.min(Math.abs(dy), Math.max(0, run - 10));
-    const mx = out + dir * diag;
-    // a target almost straight above or below gets a vertical elbow, since the sideways run would leave the source
-    // column
-    const steep = Math.abs(t.x - s.x) < 40 && Math.abs(dy) > Math.abs(t.x - s.x);
-    return steep ? `M${s.x},${s.y} V${(s.y + t.y) / 2} H${t.x} V${t.y}` : `M${s.x},${s.y} H${out} L${mx},${s.y + Math.sign(dy) * diag} L${mx},${t.y} H${t.x}`;
+  /** The boxes of the panels on screen. A zoomed panel hides the others, which then leave the whole screen as gutter. */
+  private panes(): Box[] {
+    const scope = this.closest("ax-screen") ?? document;
+    return [...scope.querySelectorAll("ax-panel")].filter((p) => getComputedStyle(p).visibility !== "hidden").map((p) => p.getBoundingClientRect()).filter((b) => b.width && b.height);
   }
 
-  /** A leader along the path `d` that reaches `t` when its lock closes at `o.at`. */
-  private leader(d: string, t: P, sev: string, o: Lead, now: number): SVGElement[] {
+  /** A leader along `r` that reaches the edge of its target's panel when the lock on `t` closes at `o.at`. */
+  private leader(r: Route | null, t: P, sev: string, o: Lead, now: number): SVGElement[] {
+    const lock = this.lock(t, sev, o.at, now);
+    if (!r) return lock;
     const faint = o.faint != null;
     const kind = o.soft ? " is-soft" : faint ? " is-faint" : o.wave ? " is-wave" : "";
-    const base = svg("path", { d, class: `links__path is-${sev}${kind}` });
+    const base = svg("path", { d: r.d, class: `links__path is-${sev}${kind}` });
     const nodes: SVGElement[] = [base];
     if (!o.soft && !faint) base.setAttribute("pathLength", "1");
-    if (o.pulse) nodes.push(svg("path", { d, pathLength: 1, class: "links__pulse" }));
+    if (o.pulse) nodes.push(svg("path", { d: r.d, pathLength: 1, class: "links__pulse" }));
     const at = `${Math.round(o.at - now)}ms`;
-    for (const n of nodes) {
-      n.style.setProperty("--at", faint ? `${Math.max(-1e4, Math.round(o.faint! - now))}ms` : at);
-      n.setAttribute("mask", "url(#ax-links-mask)");
-    }
-    return [...nodes, ...this.lock(t, sev, o.at, now)];
+    for (const n of nodes) n.style.setProperty("--at", faint ? `${Math.max(-1e4, Math.round(o.faint! - now))}ms` : at);
+    const { x, y } = r.end.at;
+    const gate = svg("path", { d: r.end.side === "left" || r.end.side === "right" ? `M${x},${y - 4}v8` : `M${x - 4},${y}h8`, class: `links__gate is-${sev}` });
+    gate.style.setProperty("--at", at);
+    return [...nodes, gate, ...lock];
   }
 }
