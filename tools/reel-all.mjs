@@ -26,7 +26,13 @@ const up = () => fetch(URL_).then((r) => r.ok, () => false);
 let server = null;
 if (!(await up())) {
   server = spawn("npx", ["vite", "--port", "5299", "--strictPort"], { cwd: path.join(root, "ax"), stdio: "ignore", detached: true });
-  for (let i = 0; i < 60 && !(await up()); i++) await new Promise((r) => setTimeout(r, 500));
+  let gone = false;
+  server.on("exit", () => (gone = true));
+  while (!gone && !(await up())) await new Promise((r) => setTimeout(r, 500));
+  if (gone) {
+    console.error("The dev server did not start. Try `npm run dev -- --port 5299` in ax/.");
+    process.exit(1);
+  }
 }
 
 const record = (v) => new Promise((ok, no) => {
