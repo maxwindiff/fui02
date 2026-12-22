@@ -129,8 +129,8 @@ try {
   };
 
   const dt = 1000 / FPS;
-  let x = W * 0.62, y = H * 0.42, on = false, n = 0;
-  const mouse = (type, extra = {}) => cdp.send("Input.dispatchMouseEvent", { type, x, y, ...extra });
+  let x = W * 0.62, y = H * 0.42, held = false, on = false, n = 0;
+  const mouse = (type, extra = {}) => cdp.send("Input.dispatchMouseEvent", { type, x, y, ...(held ? { button: "left", buttons: 1 } : {}), ...extra });
   const frame = async () => {
     await js(`(x, y, dt) => { document.getElementById("__pointer").style.transform = "translate(" + (x - 1.5) + "px," + (y - 1.2) + "px)"; __tick(dt); }`, x, y, dt);
     if (!on) return;
@@ -203,9 +203,18 @@ try {
         await frame();
       }
     },
-    async click() {
-      await mouse("mousePressed", { button: "left", clickCount: 1 });
+    /** Holds the button down, so that moves drag until `release`. */
+    async press() {
+      held = true;
+      await mouse("mousePressed", { clickCount: 1 });
+    },
+    async release() {
+      held = false;
       await mouse("mouseReleased", { button: "left", clickCount: 1 });
+    },
+    async click() {
+      await stage.press();
+      await stage.release();
     },
     /** Puts the pointer somewhere at once, for setting a scene before the recording starts. */
     async jump(px, py) {
