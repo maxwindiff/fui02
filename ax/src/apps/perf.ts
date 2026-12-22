@@ -1704,7 +1704,7 @@ function perfArt(roof: Pt[]): Record<string, ArtPainter> {
       const pts = roof.filter((p) => !p.name.includes("scaled")), n = Math.ceil(pts.length * out3(k));
       g.fillStyle = alpha(th.s3, 0.55);
       for (const p of pts.slice(0, n)) g.fillRect(X(p.ai) - 0.7, Y(p.gf) - 0.7, 1.4, 1.4);
-      faded(g, artOnly(o), () => txt(g, th, "1.5 TF ROOF", x1, y0 + 9, th.warn, 7, "right"));
+      faded(g, artOnly(o), () => txt(g, th, "1.5 TF ROOF", x0 + 18, y0 + 3, th.warn, 7));
     }, ART_W),
   };
 }

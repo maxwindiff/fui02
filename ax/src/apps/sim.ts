@@ -349,7 +349,7 @@ function buildParts() {
 
 /* 3d scene --------------------------------------------------------------------------------------------------- */
 
-interface Face { z: number; xy: number[]; layer: Layer; a: number; /** How square the face stands to the key light, from 0 to 1. */ lit: number }
+interface Face { z: number; xy: number[]; layer: Layer; a: number; truck: boolean; /** How square the face stands to the key light, from 0 to 1. */ lit: number }
 
 /** The key light's direction in world axes, high over the site's near left. */
 const KEY = [-0.42, -0.36, 0.83];
@@ -506,6 +506,9 @@ export class SimScene extends AxView3D {
     return [bx + r * c - y * s, r * s + y * c, bz + z];
   }
 
+  /** Whether the parts being emitted belong to the truck. */
+  private onTruck = false;
+
   private emit(pts: V[], m: Mesh, layer: Layer) {
     const xy: number[] = [], zs: number[] = [];
     for (const w of pts) {
@@ -524,7 +527,7 @@ export class SimScene extends AxView3D {
       const [p, q, r] = [pts[fc[0]], pts[fc[1]], pts[fc[2]]], u = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], v = [r[0] - q[0], r[1] - q[1], r[2] - q[2]];
       const nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0];
       const lit = Math.abs(nx * KEY[0] + ny * KEY[1] + nz * KEY[2]) / (Math.hypot(nx, ny, nz) || 1);
-      this.faces.push({ z, xy: f, layer, a: this.fade(z), lit });
+      this.faces.push({ z, xy: f, layer, a: this.fade(z), truck: this.onTruck, lit });
     }
     for (const [a, b] of m.e) this.edges.push({ xy: [xy[a * 2], xy[a * 2 + 1], xy[b * 2], xy[b * 2 + 1]], layer, a: this.fade((zs[a] + zs[b]) / 2) });
   }
@@ -576,6 +579,7 @@ export class SimScene extends AxView3D {
     for (const pt of parts) {
       if (!S.sceneCore && (pt.layer === "core" || pt.layer === "hyd")) continue;
       const pts = pt.mesh.p.map((p) => this.world(pt.frame, p));
+      this.onTruck = pt.frame === "truck";
       this.emit(pts, pt.mesh, pt.layer);
       if (pt.label) {
         const w = this.world(pt.frame, pt.label.at);
@@ -583,12 +587,14 @@ export class SimScene extends AxView3D {
         this.labels.push({ x: this.px, y: this.py, name: pt.label.name, sub: pt.label.sub?.() ?? "", layer: pt.layer });
       }
     }
+    this.onTruck = false;
     const hot = S.sceneCore ? this.relief() : new Map<string, number>();
     if (S.sceneCore) {
       const lay = (j: string): Layer => (hot.has(j) ? "hot" : "hyd");
       for (const y of [-0.55, 0.55]) this.hyd(this.world("upper", [1.55, y, 1.65]), this.world("boom", [2.7, y, 0.1]), 0.16, lay("boom"));
       this.hyd(this.world("boom", [3.5, 0, 1.75]), this.world("stick", [-0.95, 0, 0.62]), 0.17, lay("stick"));
       this.hyd(this.world("stick", [0.4, 0, 0.5]), this.world("stick", [3.05, 0, 0.62]), 0.14, lay("bucket"));
+      this.onTruck = true;
       for (const y of [-1.0, 1.0]) this.hyd(this.world("truck", [-0.9, y, 1.1]), this.world("truck", [-2.6, y, 1.95]), 0.13);
     }
     this.bucketLoad(fr.fill / d.machine.rated);
@@ -604,7 +610,8 @@ export class SimScene extends AxView3D {
     this.rock(th);
     const tone = (l: Layer) => (l === "shell" ? th.text : l === "glass" || l === "sensor" ? th.s3 : l === "load" ? th.warn : l === "hot" ? th.alert : th.s4);
     const fillA: Record<Layer, number> = { shell: 0.07, core: 0.035, glass: 0.07, hyd: 0.0175, sensor: 0.2, load: 0.22, hot: 0.16 };
-    const lineA: Record<Layer, number> = { shell: 0.68, core: 0.375, glass: 0.55, hyd: 0.2, sensor: 0.95, load: 0.7, hot: 1 };
+    const lineA: Record<Layer, number> = { shell: 0.38, core: 0.24, glass: 0.36, hyd: 0.16, sensor: 0.95, load: 0.7, hot: 1 };
+    this.outline(true, alpha(th.text, 0.5), 1);
     // faces stay flat tints on a print palette, since stacked halftone screens turn the models into noise
     if (S.sceneGlass)
       solid(g, () => {
@@ -636,6 +643,7 @@ export class SimScene extends AxView3D {
         g.stroke(p);
       });
     }
+    this.outline(false, alpha(th.text, 0.82), 1);
     this.material(th);
     // a hot cylinder gets corner brackets that close on its middle over the first 0.3 s of the flash
     for (const [j, a] of hot) {
@@ -948,6 +956,47 @@ export class SimScene extends AxView3D {
     g.lineWidth = 1;
   }
 
+  private mask: CanvasRenderingContext2D | null = null;
+  private edge: CanvasRenderingContext2D | null = null;
+
+  /**
+   * Draws the outline of a whole machine, `px` wide, just outside its faces. The faces fill a mask, the mask spreads
+   * by `px` in eight directions, and the mask itself is cut back out.
+   */
+  private outline(truck: boolean, c: string, px: number) {
+    const k = this.dpr, W = this.cv.width, H = this.cv.height;
+    const p = new Path2D();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const f of this.faces) {
+      if (f.truck !== truck || f.layer === "load") continue;
+      wind(p, f.xy);
+      for (let i = 0; i < f.xy.length; i += 2) (x0 = Math.min(x0, f.xy[i])), (x1 = Math.max(x1, f.xy[i])), (y0 = Math.min(y0, f.xy[i + 1])), (y1 = Math.max(y1, f.xy[i + 1]));
+    }
+    x0 = Math.max(0, Math.floor((x0 - 4) * k));
+    y0 = Math.max(0, Math.floor((y0 - 4) * k));
+    const w = Math.min(W, Math.ceil((x1 + 4) * k)) - x0, h = Math.min(H, Math.ceil((y1 + 4) * k)) - y0;
+    if (w <= 0 || h <= 0) return;
+    const layer = (old: CanvasRenderingContext2D | null) => {
+      const g = old ?? document.createElement("canvas").getContext("2d")!;
+      if (g.canvas.width !== W || g.canvas.height !== H) (g.canvas.width = W), (g.canvas.height = H);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalCompositeOperation = "source-over";
+      g.clearRect(x0, y0, w, h);
+      return g;
+    };
+    const m = (this.mask = layer(this.mask)), e = (this.edge = layer(this.edge));
+    m.setTransform(k, 0, 0, k, 0, 0);
+    m.fillStyle = "#fff";
+    m.fill(p);
+    for (let i = 0; i < 8; i++) e.drawImage(m.canvas, x0, y0, w, h, x0 + Math.cos((i * Math.PI) / 4) * px * k, y0 + Math.sin((i * Math.PI) / 4) * px * k, w, h);
+    e.globalCompositeOperation = "destination-out";
+    e.drawImage(m.canvas, x0, y0, w, h, x0, y0, w, h);
+    e.globalCompositeOperation = "source-in";
+    e.fillStyle = c;
+    e.fillRect(x0, y0, w, h);
+    this.g.drawImage(e.canvas, x0, y0, w, h, x0 / k, y0 / k, w / k, h / k);
+  }
+
   /** Clears the ground wherever a machine's skin stands in front of it. */
   private occlude() {
     const g = this.g;
@@ -1041,7 +1090,7 @@ export class SimScene extends AxView3D {
   /** The heading ring around the swing axis: a thick band, degree ticks and labels, and heading markers. */
   private ring(th: Theme) {
     const g = this.g;
-    const o = 0.75;
+    const o = 0.5;
     const fr = F();
     const [bx, bz] = fr.base;
     const at = (a: number, r: number) => (this.P(bx + Math.cos(a) * r, Math.sin(a) * r, bz + 0.05), [this.px, this.py] as const);
