@@ -195,6 +195,14 @@ try {
         await frame();
       }
     },
+    /** Turns the wheel by `dy` in all over `s` seconds, following `soften`. With `ctrl` it is a pinch. */
+    async wheel(dy, s, soften = ease, ctrl = true) {
+      const k = Math.max(1, Math.round(s * FPS));
+      for (let i = 1; i <= k; i++) {
+        await mouse("mouseWheel", { deltaX: 0, deltaY: dy * (soften(i / k) - soften((i - 1) / k)), modifiers: ctrl ? 2 : 0 });
+        await frame();
+      }
+    },
     async click() {
       await mouse("mousePressed", { button: "left", clickCount: 1 });
       await mouse("mouseReleased", { button: "left", clickCount: 1 });
