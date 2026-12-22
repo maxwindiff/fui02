@@ -354,8 +354,20 @@ interface Face { z: number; xy: number[]; layer: Layer; a: number; /** How squar
 /** The key light's direction in world axes, high over the site's near left. */
 const KEY = [-0.42, -0.36, 0.83];
 
-/** The ground mesh's spacing in meters. */
-const MESH = 1.5;
+/** The contours' spacing in height, and the grid they are cut on, in meters. */
+const CONTOUR = 0.25, STEP = 0.8;
+
+/** Adds a face to a path wound clockwise on screen, so that faces that overlap in a path never cancel out. */
+function wind(p: Path2D, xy: number[]) {
+  let a = 0;
+  const n = xy.length;
+  for (let i = 0; i < n; i += 2) a += xy[i] * xy[(i + 3) % n] - xy[(i + 2) % n] * xy[i + 1];
+  for (let i = 0; i < n; i += 2) {
+    const k = a < 0 ? n - 2 - i : i;
+    i ? p.lineTo(xy[k], xy[k + 1]) : p.moveTo(xy[k], xy[k + 1]);
+  }
+  p.closePath();
+}
 
 /**
  * The site in 3D: the lidar point cloud, a heading ring around the excavator, and the excavator and truck as
@@ -585,8 +597,8 @@ export class SimScene extends AxView3D {
     this.faces.sort((a, b) => a.z - b.z);
     if (S.sceneLidar) {
       this.lidar(th);
+      this.contourLines(th);
       this.occlude();
-      this.terrainMesh(th);
     }
     if (S.sceneRing) this.ring(th);
     this.rock(th);
@@ -864,60 +876,87 @@ export class SimScene extends AxView3D {
     return h + Math.min(1, out / 6) * (0.9 * Math.sin(x * 0.19 + y * 0.11) + 0.6 * Math.sin(x * 0.07 - y * 0.23 + 1.3));
   }
 
-  /** A dim wire mesh over the ground, on the scan's outline, with every fifth line a little stronger. */
-  private terrainMesh(th: Theme) {
-    const g = this.g, t = D().terrain;
+  /** The contours of the ground in world axes, six numbers a dash: both ends, the level and its kind. */
+  private dashes = { key: "", d: new Float32Array(0) };
+
+  /**
+   * Cuts the ground at every CONTOUR meters and keeps each crossing of a grid cell as a separate dash, shorter than
+   * the cell so that the line reads as broken. Kind 1 is every fourth level, which stays nearly unbroken, and kind 2
+   * is any dash over the hard patch.
+   */
+  private contours() {
     terrainNow();
+    const key = `${terr.ep}:${terr.ci}`;
+    if (key === this.dashes.key) return this.dashes.d;
+    const t = D().terrain, [kx, ky, kr] = D().rock;
     const cx = t.x0 + (t.nx * t.cell) / 2, cy = t.y0 + (t.ny * t.cell) / 2, hx = t.nx * t.cell * 0.8, hy = t.ny * t.cell * 0.8;
-    const nf = 5, minor = Array.from({ length: nf }, () => new Path2D()), major = Array.from({ length: nf }, () => new Path2D());
-    const nx = Math.floor(hx / MESH), ny = Math.floor(hy / MESH), W = 2 * nx + 1;
-    const X = new Float32Array(W * (2 * ny + 1)).fill(NaN), Y = new Float32Array(X.length), Z = new Float32Array(X.length);
-    for (let j = -ny; j <= ny; j++)
-      for (let i = -nx; i <= nx; i++) {
-        const u = (i * MESH) / hx, v = (j * MESH) / hy;
-        if (Math.hypot(u, v) > rim(u, v) - 0.05) continue;
-        const x = cx + i * MESH, y = cy + j * MESH, k = (j + ny) * W + i + nx;
-        this.P(x, y, this.surface(x, y));
-        (X[k] = this.px), (Y[k] = this.py), (Z[k] = this.fade(this.pz));
+    const nx = Math.floor((2 * hx) / STEP), ny = Math.floor((2 * hy) / STEP), W = nx + 1;
+    const H = new Float32Array(W * (ny + 1)).fill(NaN);
+    for (let j = 0; j <= ny; j++)
+      for (let i = 0; i <= nx; i++) {
+        const x = cx - hx + i * STEP, y = cy - hy + j * STEP, u = (x - cx) / hx, v = (y - cy) / hy;
+        if (Math.hypot(u, v) < rim(u, v) - 0.03) H[j * W + i] = this.surface(x, y);
       }
-    const seg = (a: number, b: number, strong: boolean) => {
-      if (b >= X.length || Number.isNaN(X[a]) || Number.isNaN(X[b])) return;
-      const f = Math.max(0, Math.min(nf - 1, Math.floor((((Z[a] + Z[b]) / 2 - 0.28) / 0.72) * nf))), p = (strong ? major : minor)[f];
-      p.moveTo(X[a], Y[a]);
-      p.lineTo(X[b], Y[b]);
-    };
-    for (let j = 0; j <= 2 * ny; j++)
-      for (let i = 0; i < W; i++) {
-        const k = j * W + i;
-        if (i < W - 1) seg(k, k + 1, (j - ny) % 5 === 0);
-        seg(k, k + W, (i - nx) % 5 === 0);
+    const out: number[] = [];
+    const cut: number[] = [];
+    for (let j = 0; j < ny; j++)
+      for (let i = 0; i < nx; i++) {
+        const k = j * W + i, q = [H[k], H[k + 1], H[k + W + 1], H[k + W]];
+        const lo = Math.min(...q), hi = Math.max(...q);
+        if (Number.isNaN(lo)) continue;
+        for (let l = Math.ceil(lo / CONTOUR); l * CONTOUR < hi; l++) {
+          const z = l * CONTOUR;
+          cut.length = 0;
+          for (let e = 0; e < 4; e++) {
+            const a = q[e], b = q[(e + 1) & 3];
+            if (a < z === b < z) continue;
+            const f = (z - a) / (b - a);
+            cut.push(i + (e === 0 ? f : e === 1 ? 1 : e === 2 ? 1 - f : 0), j + (e === 0 ? 0 : e === 1 ? f : e === 2 ? 1 : 1 - f));
+          }
+          for (let c = 0; c + 3 < cut.length; c += 4) {
+            const major = l % 4 === 0, trim = major ? 0.06 : 0.2;
+            const [a, b, d, e] = [cut[c], cut[c + 1], cut[c + 2], cut[c + 3]];
+            const x0 = cx - hx + (a + (d - a) * trim) * STEP, y0 = cy - hy + (b + (e - b) * trim) * STEP, x1 = cx - hx + (d - (d - a) * trim) * STEP, y1 = cy - hy + (e - (e - b) * trim) * STEP;
+            out.push(x0, y0, x1, y1, z, Math.hypot((x0 + x1) / 2 - kx, (y0 + y1) / 2 - ky) < kr ? 2 : major ? 1 : 0);
+          }
+        }
       }
-    const ink = mix(th.s3, th.text, th.light ? 0.6 : 0.25);
-    g.lineWidth = 0.75;
-    for (let f = 0; f < nf; f++) {
-      const a = 0.4 + (0.6 * f) / (nf - 1);
-      g.strokeStyle = alpha(ink, 0.15 * a);
-      g.stroke(minor[f]);
-      g.strokeStyle = alpha(ink, 0.32 * a);
-      g.stroke(major[f]);
+    this.dashes = { key, d: Float32Array.from(out) };
+    return this.dashes.d;
+  }
+
+  /** The ground as broken contour lines, brighter toward the viewer and brightest over the hard patch. */
+  private contourLines(th: Theme) {
+    const g = this.g, d = this.contours(), nf = 5;
+    const paths = [0, 1, 2].map(() => Array.from({ length: nf }, () => new Path2D()));
+    for (let i = 0; i < d.length; i += 6) {
+      this.P(d[i], d[i + 1], d[i + 4]);
+      const x = this.px, y = this.py, f = Math.max(0, Math.min(nf - 1, Math.floor(((this.fade(this.pz) - 0.28) / 0.72) * nf)));
+      this.P(d[i + 2], d[i + 3], d[i + 4]);
+      const p = paths[d[i + 5]][f];
+      p.moveTo(x, y);
+      p.lineTo(this.px, this.py);
     }
+    const ink = mix(th.s3, th.text, th.light ? 0.6 : 0.25);
+    paths.forEach((row, kind) => {
+      g.lineWidth = [0.75, 1, 1.25][kind];
+      row.forEach((p, f) => {
+        g.strokeStyle = alpha(kind === 2 ? th.s4 : ink, [0.26, 0.5, 0.9][kind] * (0.35 + (0.65 * f) / (nf - 1)));
+        g.stroke(p);
+      });
+    });
     g.lineWidth = 1;
   }
 
-  /** Clears the cloud wherever a machine's skin stands in front of it. */
+  /** Clears the ground wherever a machine's skin stands in front of it. */
   private occlude() {
     const g = this.g;
     g.save();
     g.globalCompositeOperation = "destination-out";
     g.fillStyle = "#000";
-    for (const f of this.faces) {
-      if (f.layer !== "shell" && f.layer !== "glass" && f.layer !== "load") continue;
-      g.beginPath();
-      g.moveTo(f.xy[0], f.xy[1]);
-      for (let i = 2; i < f.xy.length; i += 2) g.lineTo(f.xy[i], f.xy[i + 1]);
-      g.closePath();
-      g.fill();
-    }
+    const p = new Path2D();
+    for (const f of this.faces) if (f.layer === "shell" || f.layer === "glass" || f.layer === "load") wind(p, f.xy);
+    g.fill(p);
     g.restore();
   }
 
