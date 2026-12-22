@@ -167,6 +167,13 @@ function blockMed(s: number, g0: number, n: number, k: number) {
   return med(v);
 }
 
+/** The excess a fault rule reads over the last 30 samples, for the block of GPUs its finding names, and its threshold. */
+export function faultSeries(id: string): { v: number[]; min: number } {
+  const [kind, k] = id.split(":"), i = Number(k), c = cur();
+  const at = (s: number) => (kind === "stall" ? blockMax(s, i * 8, 8, 0) : kind === "link" ? blockMed(s, i * 8, 8, 2) : blockMed(s, i * 32, 32, 1));
+  return { v: Array.from({ length: 30 }, (_, j) => (c - 29 + j >= 0 ? at(c - 29 + j) : 0)), min: kind === "stall" ? 0.06 : 0.03 };
+}
+
 /**
  * The fleet's faults up to the replay sample, from the last 30 samples. A throttling rack slows all 32 of its GPUs,
  * so a rack's median compute excess finds it while one heavy pipeline stage, a single node per rack, does not. A
@@ -188,7 +195,7 @@ export function fleetJob(): Job {
           let on = c;
           while (on > 0 && blockMed(on - 1, r * 32, 32, 1) > 0.01) on--;
           out.push({
-            id: `throttle:${r}`, job: "fleet stragglers", severity: "warn", title: `Rack ${r} throttles`,
+            id: `throttle:${r}`, art: "recent", job: "fleet stragglers", severity: "warn", title: `Rack ${r} throttles`,
             metric: `+${((sum / n) * 100).toFixed(1)}%`, where: `RK${r} · P${r >> 4}`,
             facts: [["Compute", `+${((sum / n) * 100).toFixed(1)}% over the fleet median, all 32 GPUs`], ["Since", `S${on * EVERY}`]],
             evidence: ids([r]), focus: `rack:${r}`, range: [on * EVERY, c * EVERY], notes: { [`rack:${r}`]: "HOT" },
@@ -208,7 +215,7 @@ export function fleetJob(): Job {
           let on = 0;
           while (on < c && blockMax(on, nd * 8, 8, 0) <= 0.06) on++;
           out.push({
-            id: `stall:${nd}`, job: "fleet stragglers", severity: "alert", title: `Node ${nd} data loader stalls`,
+            id: `stall:${nd}`, art: "recent", job: "fleet stragglers", severity: "alert", title: `Node ${nd} data loader stalls`,
             metric: `${stall} of ${n}`, where: `RK${rk} · P${rk >> 4}`,
             facts: [["Stalled samples", `${stall} of the last ${n}`], ["Since", `S${on * EVERY}`], ["Blocks", "all 4,096 GPUs in all-reduce"]],
             evidence: ids([rk]), focus: `rack:${rk}`, range: [on * EVERY, c * EVERY], notes: { [`rack:${rk}`]: "STALL" },
@@ -218,7 +225,7 @@ export function fleetJob(): Job {
           let on = c;
           while (on > 0 && [1, 2, 3].some((k) => on - k >= 0 && blockMed(on - k, nd * 8, 8, 2) > 0.03)) on--;
           out.push({
-            id: `link:${nd}`, job: "fleet stragglers", severity: "warn", title: `Node ${nd} has a slow link`,
+            id: `link:${nd}`, art: "recent", job: "fleet stragglers", severity: "warn", title: `Node ${nd} has a slow link`,
             metric: `+${((link / slow) * 100).toFixed(1)}%`, where: `RK${rk} · P${rk >> 4}`,
             facts: [["All-reduce", `+${((link / slow) * 100).toFixed(1)}% of compute on ${slow} of ${n} samples`], ["Since", `S${on * EVERY}`]],
             evidence: ids([rk]), focus: `rack:${rk}`, range: [on * EVERY, c * EVERY], notes: { [`rack:${rk}`]: "LINK" },
@@ -237,7 +244,7 @@ export function fleetJob(): Job {
         if (m > 0.03) {
           const racks = Array.from({ length: 16 }, (_, j) => (j * 256 + k * 8) >> 5);
           out.push({
-            id: `stage:${k}`, job: "fleet stragglers", severity: "info", title: `Pipeline stage ${k} runs heavy`,
+            id: `stage:${k}`, art: "stage", job: "fleet stragglers", severity: "info", title: `Pipeline stage ${k} runs heavy`,
             metric: `+${(m * 100).toFixed(1)}%`, where: `PP ${k} · 16 replicas`,
             facts: [["Compute", `+${(m * 100).toFixed(1)}% on every replica of the stage`], ["Racks", `${racks.length}, one node each`]],
             evidence: ids(racks), focus: `rack:${racks[0]}`, notes: Object.fromEntries(racks.map((r) => [`rack:${r}`, `PP${k}`])),

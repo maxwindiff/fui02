@@ -1,4 +1,6 @@
-import { AxCanvas, TEXT, alpha, el, fmt, hatchPattern, type Theme, type AxTable, type Column, type Row, hub, within, type Spot, type Finding, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job, rangeDrag, log10 } from "../ax";
+import { AxCanvas, TEXT, alpha, el, fmt, hatchPattern, type Theme, type AxTable, type Column, type Row, hub, within, type Spot, type Finding, type ArtPainter, type AxIssues, type Severity, hideCard, showCard, cornerMark, markRow, noteTag, panelTabs, type Analyzer, type Job, rangeDrag, log10 } from "../ax";
+
+import { artOnly, faded, glyphOnly, lerp, out3, painter, seg, stroke, txt, where } from "./art";
 
 /* data ------------------------------------------------------------------------------------------------------- */
 
@@ -1448,7 +1450,7 @@ function perfJobs(roof: Pt[]): Job[] {
         const di = dataIds[Number(r)] ?? [];
         const dataDur = di.map((id) => { const [rr, tt, ii] = id.slice(6).split(":").map(Number); return slice(rr, tt, ii)[1]; });
         out.push({
-          id: `late:${r}`, job: "collective arrival skew", severity: "alert", title: `Rank ${r} gates every all-reduce`, metric: `+${fmtTime(mean)}`, where: `R${r} · bucket 0`,
+          id: `late:${r}`, art: "late", job: "collective arrival skew", severity: "alert", title: `Rank ${r} gates every all-reduce`, metric: `+${fmtTime(mean)}`, where: `R${r} · bucket 0`,
           facts: [
             ["Arrives last", `${ds.length} of ${steps} steps`],
             ["Lag", `${fmtTime(mean)} after the first rank`],
@@ -1478,7 +1480,7 @@ function perfJobs(roof: Pt[]): Job[] {
       const ranks = [...new Set(long.map((x) => x.r))];
       const ids = long.map((x) => ID(x.r, x.t, x.i));
       out.push({
-        id: "barrier", job: "barrier stalls", severity: "warn", title: "Eval on rank 0 stalls the job", metric: fmtTime(b - a), where: `${ranks.map((r) => `R${r}`).join(" ")} · S1400`,
+        id: "barrier", art: "barrier", job: "barrier stalls", severity: "warn", title: "Eval on rank 0 stalls the job", metric: fmtTime(b - a), where: `${ranks.map((r) => `R${r}`).join(" ")} · S1400`,
         facts: [
           ["Waiting", `${ranks.map((r) => `R${r}`).join(" ")} in gloo:barrier`],
           ["Duration", fmtTime(b - a)],
@@ -1498,7 +1500,7 @@ function perfJobs(roof: Pt[]): Job[] {
       const top = perf.ops.slice(0, 5);
       const share = top.reduce((a, b) => a + b.share, 0);
       return [{
-        id: "hot", job: "self-time ranking", severity: "info", title: "Five ops hold most self time", metric: `${Math.round(share * 100)}%`, where: "Σ 4 ranks",
+        id: "hot", art: "hot", job: "self-time ranking", severity: "info", title: "Five ops hold most self time", metric: `${Math.round(share * 100)}%`, where: "Σ 4 ranks",
         facts: top.map((o) => [short(o.name).slice(0, 26), `${Math.round(o.share * 100)}% · ${fmtTime(o.self)}`] as [string, string]),
         evidence: top.map((o) => `op:${o.name}`), notes: Object.fromEntries(top.map((o) => [`op:${o.name}`, "HOT"])),
       }];
@@ -1517,7 +1519,7 @@ function perfJobs(roof: Pt[]): Job[] {
       yield 0.7;
       const names = perf.ops.filter((o) => o.mean < 10 && o.calls > 200).slice(0, 4);
       return [{
-        id: "tiny", job: "dispatch overhead", severity: "info", title: "Many sub-10 µs ops", metric: fmt(n), where: "main threads",
+        id: "tiny", art: "tiny", job: "dispatch overhead", severity: "info", title: "Many sub-10 µs ops", metric: fmt(n), where: "main threads",
         facts: [
           ["Under 10 µs", `${fmt(n)} of ${fmt(all)} op slices`],
           ["Total", fmtTime(sum)],
@@ -1544,7 +1546,7 @@ function perfJobs(roof: Pt[]): Job[] {
       const n = t.ranks.length;
       const bus = (bytes * 2 * (n - 1)) / n / (med * 1e-6) / 1e9;
       out.push({
-        id: "bw", job: "all-reduce bandwidth", severity: "info", title: "Loopback all-reduce bandwidth", metric: `${bus.toFixed(2)} GB/s`, where: "gloo · loopback",
+        id: "bw", art: "bw", job: "all-reduce bandwidth", severity: "info", title: "Loopback all-reduce bandwidth", metric: `${bus.toFixed(2)} GB/s`, where: "gloo · loopback",
         facts: [
           ["Bucket", `${fmt(bytes / 1e6, 2)} MB`],
           ["Median time", `${fmtTime(med)} with no late rank`],
@@ -1568,7 +1570,7 @@ function perfJobs(roof: Pt[]): Job[] {
       const best = [...g].sort((a, b) => b.gf - a.gf)[0], worst = [...g].sort((a, b) => a.gf - b.gf)[0];
       const h = (tot / Math.max(1, t.ranks.length)) / H100.tf32 + g.reduce((a, p) => a + p.n, 0) / t.ranks.length * H100.launch;
       return [{
-        id: "gemm", job: "GEMM efficiency", severity: "info", title: "GEMMs run at a fraction of roof", metric: `${fmt(gf, 0)} GF/s`, where: "addmm · mm · bmm",
+        id: "gemm", art: "gemm", job: "GEMM efficiency", severity: "info", title: "GEMMs run at a fraction of roof", metric: `${fmt(gf, 0)} GF/s`, where: "addmm · mm · bmm",
         facts: [
           ["Calls", fmt(g.reduce((a, p) => a + p.n, 0))],
           ["Sustained", `${fmt(gf, 0)} GFLOP/s, ${Math.round((gf * 1e9 / M1PRO.flops) * 100)}% of assumed 1.5 TF`],
@@ -1581,6 +1583,130 @@ function perfJobs(roof: Pt[]): Job[] {
   });
 
   return jobs;
+}
+
+/* finding diagrams ------------------------------------------------------------------------------------------- */
+
+const ART_W = 88;
+
+function perfArt(roof: Pt[]): Record<string, ArtPainter> {
+  const t = perf.t!, R = t.ranks.length;
+  const colls = perf.colls.filter((c) => c.name === "allreduce:bucket0" && c.release - Math.min(...c.arr) > 5000);
+  // each rank's mean arrival after the first rank, in ms
+  const lag = t.ranks.map((_, r) => colls.reduce((a, c) => a + c.arr[r] - Math.min(...c.arr), 0) / Math.max(1, colls.length) / 1000);
+  const hist = new Array(24).fill(0);
+  for (const rk of t.ranks) for (const s of rk.threads[0].slices) if (!s[5] && s[2] >= 1) hist[Math.min(23, Math.floor((Math.log10(Math.max(1, s[1])) / 5) * 24))]++;
+  const long = t.ranks.map((rk) => rk.threads.flatMap((x) => x.slices).find((s) => t.names[s[3]] === "gloo:barrier" && s[1] > 50000));
+  const a0 = Math.min(...long.filter((s) => s).map((s) => s![0])), b0 = Math.max(...long.filter((s) => s).map((s) => s![0] + s![1]));
+  const busy = t.ranks[0].threads[0].slices.filter((s) => s[2] === 0 && s[0] >= a0 && s[0] < b0);
+  const row = (o: number, i: number) => [lerp(2, 6, o) + i * lerp(5, 11, o), lerp(3, 6, o)] as const;
+
+  return {
+    // each rank's arrival at the all-reduce, and the release that the last one sets
+    late: painter((g, o, k, th) => {
+      const m = Math.max(...lag), gate = lag.indexOf(m), x0 = lerp(1, 18, o), x1 = lerp(60, 140, o), u = out3(seg(k, 0, 0.8));
+      lag.forEach((v, r) => {
+        const [y, h] = row(o, r), x = x0 + (0.2 + 0.8 * (v / m) * u) * (x1 - x0);
+        g.fillStyle = r === gate ? th.alert : alpha(th.text, 0.55);
+        g.fillRect(x0, y, x - x0, h);
+        if (r !== gate) {
+          g.fillStyle = hatchPattern(g, th.alert, 2);
+          g.fillRect(x, y, x0 + (0.2 + 0.8 * u) * (x1 - x0) - x, h);
+        }
+        faded(g, artOnly(o), () => txt(g, th, `R${r}`, 2, y + h / 2 + 0.5, r === gate ? th.alert : alpha(th.text, 0.5)));
+      });
+      if (k > 0.7) stroke(g, th.text, 1, [x1 + 1, lerp(1, 3, o), x1 + 1, lerp(21, 48, o)]);
+      faded(g, glyphOnly(o), () => where(g, th, `R${gate}`, 66, 11, th.alert));
+    }, ART_W),
+
+    // rank 0's work during its eval, over the ranks that wait in the barrier
+    barrier: painter((g, o, k, th, f) => {
+      const x0 = lerp(1, 18, o), x1 = lerp(60, 146, o), X = (v: number) => x0 + Math.min(1, (v - a0) / (b0 - a0)) * (x1 - x0), u = x0 + out3(k) * (x1 - x0);
+      for (let r = 0; r < R; r++) {
+        const [y, h] = row(o, r);
+        g.fillStyle = r ? hatchPattern(g, th.warn, 2) : alpha(th.text, 0.12);
+        g.fillRect(x0, y, (r ? u : x1) - x0, h);
+        if (r) stroke(g, alpha(th.warn, 0.7), 0.8, [x0, y + h, u, y + h]);
+        faded(g, artOnly(o), () => txt(g, th, `R${r}`, 2, y + h / 2 + 0.5, r ? th.warn : alpha(th.text, 0.6)));
+      }
+      const [y, h] = row(o, 0);
+      g.fillStyle = th.text;
+      for (const s of busy) if (X(s[0]) < u) g.fillRect(X(s[0]), y, Math.max(0.6, X(s[0] + s[1]) - X(s[0]) - 0.3), h);
+      faded(g, glyphOnly(o), () => where(g, th, (f.where ?? "").replace(/ · .*/, "").replace(/^(R\d).*(R\d)$/, "$1-3"), 66, 11, th.warn));
+    }, ART_W),
+
+    // the five ops as a share of all self time, in the tones of their classes
+    hot: painter((g, o, k, th) => {
+      const x0 = lerp(1, 4, o), w = lerp(84, 142, o), y = lerp(6, 8, o), h = lerp(10, 14, o);
+      g.fillStyle = alpha(th.text, 0.1);
+      g.fillRect(x0, y, w, h);
+      let x = x0;
+      perf.ops.slice(0, 5).forEach((op, i) => {
+        const bw = op.share * w;
+        const c = th[OP_TONE[op.cls] ?? "s2"] as string;
+        if (k > i / 6) {
+          g.fillStyle = alpha(c, 0.75 - i * 0.07);
+          g.fillRect(x, y, bw - 1, h);
+          g.fillStyle = c;
+          g.fillRect(x, y, bw - 1, lerp(1.2, 1.6, o));
+        }
+        faded(g, artOnly(o), () => {
+          const ly = 30 + (i % 3) * 9, lx = i < 3 ? 4 : 78;
+          g.fillStyle = c;
+          g.fillRect(lx, ly - 2, 4, 4);
+          txt(g, th, `${Math.round(op.share * 100)}% ${op.name.replace(/^aten::|^autograd::engine::evaluate_function: /, "").replace(/^_?scaled_dot_product_flash_attention_for_cpu/, "sdpa").slice(0, 9)}`, lx + 7, ly, alpha(th.text, 0.7), 7);
+        });
+        x += bw;
+      });
+    }, ART_W),
+
+    // op durations on a log scale, with the ones under 10 µs lit
+    tiny: painter((g, o, k, th, f) => {
+      const m = Math.max(...hist), x0 = lerp(1, 4, o), w = lerp(60, 142, o) / 24, by = lerp(20, 42, o), hh = lerp(17, 36, o), u = out3(k);
+      hist.forEach((n, i) => {
+        const lit = (i + 1) / 24 <= 1 / 5 + 1e-6, h = Math.max(0.8, Math.sqrt(n / m) * hh * u);
+        g.fillStyle = lit ? th.accent : alpha(th.text, 0.3);
+        g.fillRect(x0 + i * w, by - h, w - lerp(0.7, 1.4, o), h);
+      });
+      const x = x0 + 24 * w * 0.2;
+      stroke(g, alpha(th.text, 0.6), 0.8, [x, lerp(2, 4, o), x, by + 1]);
+      faded(g, glyphOnly(o), () => txt(g, th, "<10µs", 64, 11, alpha(th.text, 0.6), 8));
+      faded(g, artOnly(o), () => ["1µs", "10", "100", "1ms", "10", "100"].forEach((s, i) => txt(g, th, s, x0 + (24 * w * i) / 5, 49, alpha(th.text, 0.5), 7, i === 0 ? "left" : i === 5 ? "right" : "center")));
+    }, ART_W),
+
+    // the loopback ring against NVLink on a log scale from 0.1 to 1,000 GB/s
+    bw: painter((g, o, k, th, f) => {
+      const v = parseFloat(f.metric ?? "0"), x0 = lerp(1, 4, o), x1 = lerp(84, 144, o), y = lerp(13, 26, o), X = (b: number) => x0 + ((Math.log10(b) + 1) / 4) * (x1 - x0);
+      stroke(g, alpha(th.text, 0.3), 1, [x0, y + 0.5, x1, y + 0.5]);
+      for (let d = 0; d <= 4; d++) for (let j = 1; j < (d < 4 ? 10 : 2); j++) {
+        const x = X(10 ** (d - 1) * j);
+        stroke(g, alpha(th.text, j === 1 ? 0.55 : 0.25), 0.7, [x, y, x, y + (j === 1 ? 5 : 2.5)]);
+      }
+      g.fillStyle = th.accent;
+      g.fillRect(x0, y - lerp(5, 8, o), (X(v) - x0) * out3(k), lerp(4, 6, o));
+      g.setLineDash([2, 2]);
+      stroke(g, alpha(th.text, 0.5), 1, [X(v) + 2, y - lerp(3, 5, o), X(450), y - lerp(3, 5, o)]);
+      g.setLineDash([]);
+      stroke(g, th.s2, 1.6, [X(450), y - lerp(8, 12, o), X(450), y + 1]);
+      faded(g, artOnly(o), () => {
+        txt(g, th, "LOOPBACK", x0, 9, th.text);
+        txt(g, th, "NVLINK", x1, 9, th.s2, 7.5, "right");
+        ["0.1", "1", "10", "100", "1T"].forEach((s, i) => txt(g, th, s, x0 + ((x1 - x0) * i) / 4, 41, alpha(th.text, 0.5), 7, i === 0 ? "left" : i === 4 ? "right" : "center"));
+      });
+    }, ART_W),
+
+    // the matmuls under the roofline
+    gemm: painter((g, o, k, th) => {
+      const x0 = lerp(1, 4, o), x1 = lerp(84, 144, o), y0 = lerp(2, 5, o), y1 = lerp(20, 47, o);
+      const X = (ai: number) => x0 + (Math.log10(ai / 0.5) / Math.log10(400)) * (x1 - x0), Y = (gf: number) => y1 - (Math.log10(Math.max(5, gf) / 5) / Math.log10(400)) * (y1 - y0);
+      const ridge = M1PRO.flops / M1PRO.bw;
+      stroke(g, th.warn, 1, [X(0.5), Y((M1PRO.bw * 0.5) / 1e9), X(ridge), Y(M1PRO.flops / 1e9), x1, Y(M1PRO.flops / 1e9)]);
+      const pts = roof.filter((p) => !p.name.includes("scaled")), n = Math.ceil(pts.length * out3(k));
+      g.fillStyle = alpha(th.s3, 0.55);
+      for (const p of pts.slice(0, n)) g.fillRect(X(p.ai) - 0.7, Y(p.gf) - 0.7, 1.4, 1.4);
+      faded(g, artOnly(o), () => txt(g, th, "1.5 TF ROOF", x1, y0 + 9, th.warn, 7, "right"));
+    }, ART_W),
+  };
 }
 
 /* page ------------------------------------------------------------------------------------------------------- */
@@ -1617,7 +1743,9 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
       </ax-split>
     </ax-split>`;
   const insightsEl = el("div", "pf-insights");
-  insightsEl.append(document.createElement("ax-issues"));
+  const issues = document.createElement("ax-issues") as AxIssues;
+  issues.style.setProperty("--art-w", `${ART_W}px`);
+  insightsEl.append(issues);
   const detailEl = el("div", "pf-detail");
   detailEl.id = "pf-detail";
   const sideTabs = panelTabs(stage.querySelector<HTMLElement>("#pf-side")!, [
@@ -1638,6 +1766,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   over.onView = (v) => view.setView(v);
   view.addEventListener("view", () => over.invalidate());
   roof.pts = roofPoints();
+  issues.painters = perfArt(roof.pts);
 
   const table = stage.querySelector("#pf-ops") as AxTable;
   const cols: Column[] = [

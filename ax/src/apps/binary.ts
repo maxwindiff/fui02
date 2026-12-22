@@ -1,4 +1,6 @@
-import { AxCanvas, TEXT, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Spot, type Finding, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job, Orbit, type Slot, SEV_RANK } from "../ax";
+import { AxCanvas, TEXT, DIALECTS, alpha, ambientLoop, el, fmt, reducedMotion, store, ticker, type Theme, hub, within, type Spot, type Finding, type ArtPainter, type AxIssues, type Severity, noteTag, panelTabs, sevTone, type Analyzer, type Job, Orbit, type Slot, SEV_RANK } from "../ax";
+
+import { artOnly, faded, lerp, out3, painter, seg, stroke, txt } from "./art";
 
 interface Ins { a: number; b: string; m: string; o: string; c: string; l: number | null; ref?: string; t?: number }
 interface Block { id: number; start: number; end: number; n: number; succ: [number, string][] }
@@ -1231,7 +1233,7 @@ function binJobs(): Job[] {
           if (!m) continue;
           const fnv = m[0].startsWith("FNV");
           out.push({
-            id: `magic:${c.a}`, job: "constant recognition", severity: "info", title: `${m[0].split(" ").slice(0, 2).join(" ")} constant`, metric: `0x${c.v.toString(16)}`, where: off(f, c.a),
+            id: `magic:${c.a}`, art: "bits", job: "constant recognition", severity: "info", title: `${m[0].split(" ").slice(0, 2).join(" ")} constant`, metric: `0x${c.v.toString(16)}`, where: off(f, c.a),
             facts: [["Value", `0x${c.v.toString(16).padStart(8, "0")} → ${c.reg}`], ["Known as", m[0]], ["Address", hx(c.a)]],
             evidence: [`ins:${c.a}`, `fn:${f.name}`], focus: `ins:${c.a}`,
             notes: { [`ins:${c.a}`]: m[1], ...(fnv ? { [`fn:${f.name}`]: "FNV-1A" } : {}) },
@@ -1262,7 +1264,7 @@ function binJobs(): Job[] {
           const ops = [...new Set(vals)].sort((a, b) => a - b);
           const opCmps = cmps.filter((i) => i.o.startsWith(reg + ","));
           out.push({
-            id: `vm:${f.name}`, job: "dispatch loop detection", severity: "warn", title: "Bytecode interpreter", metric: `${ops.length + 1} OPS`, where: f.name,
+            id: `vm:${f.name}`, art: "vm", job: "dispatch loop detection", severity: "warn", title: "Bytecode interpreter", metric: `${ops.length + 1} OPS`, where: f.name,
             facts: [
               ["Fetch", `ldrb from ${data[0].ref}`],
               ["Opcode reg", `${reg} vs ${ops.join(", ")}`],
@@ -1296,7 +1298,7 @@ function binJobs(): Job[] {
         const dash = ck.insns.find((i) => i.m === "cmp" && /#0x2d$/.test(i.o));
         if (len && dash)
           out.push({
-            id: "format:key", job: "input format inference", severity: "info", title: "Key format XXXX-XXXX-XXXX-XXXX", metric: "19 CH", where: "_check_key",
+            id: "format:key", art: "key", job: "input format inference", severity: "info", title: "Key format XXXX-XXXX-XXXX-XXXX", metric: "19 CH", where: "_check_key",
             facts: [
               ["Length", `strlen == 19 at ${hx(len.a)}`],
               ["Separator", `'-' (0x2d) at ${hx(dash.a)}`],
@@ -1312,7 +1314,7 @@ function binJobs(): Job[] {
         const b36 = has(0x24), z = has(0x30) ?? has(0x2f), A = has(0x41) ?? has(0x37) ?? has(0x40);
         if (b36)
           out.push({
-            id: "format:b36", job: "input format inference", severity: "info", title: "Groups parse as base 36", metric: "×36", where: "_parse_group",
+            id: "format:b36", art: "b36", job: "input format inference", severity: "info", title: "Groups parse as base 36", metric: "×36", where: "_parse_group",
             facts: [
               ["Radix", "acc × 36 (0x24)"],
               ["Digits", z ? "c − '0'" : "not found"],
@@ -1343,7 +1345,7 @@ function binJobs(): Job[] {
       yield 0.6;
       if (!pairs.length) return [];
       return [{
-        id: "paths", job: "exit path mapping", severity: "info", title: `${pairs.length} error exits`, metric: pairs.map((p) => p.code).join("/"), where: "_main",
+        id: "paths", art: "exits", job: "exit path mapping", severity: "info", title: `${pairs.length} error exits`, metric: pairs.map((p) => p.code).join("/"), where: "_main",
         facts: pairs.map((p) => [`exit ${p.code}`, `"${p.s}"`] as [string, string]),
         evidence: pairs.flatMap((p) => [`ins:${p.s0}`, `ins:${p.a}`]), focus: `ins:${pairs[0].s0}`,
         notes: Object.fromEntries(pairs.map((p) => [`ins:${p.a}`, `EXIT ${p.code}`])),
@@ -1357,7 +1359,7 @@ function binJobs(): Job[] {
       const callers = d.xrefs.filter((x) => x.to === "___stack_chk_fail");
       yield 0.5;
       return [{
-        id: "harden", job: "hardening audit", severity: "info", title: `Stack canary in ${callers.length} function${callers.length === 1 ? "" : "s"}`, metric: `${callers.length}/${d.functions.length}`, where: callers.map((c) => c.fn).join(" "),
+        id: "harden", art: "fns", job: "hardening audit", severity: "info", title: `Stack canary in ${callers.length} function${callers.length === 1 ? "" : "s"}`, metric: `${callers.length}/${d.functions.length}`, where: callers.map((c) => c.fn).join(" "),
         facts: [
           ["Functions", callers.map((c) => c.fn).join(", ")],
           ["Check", "___stack_chk_guard on entry, ___stack_chk_fail on mismatch"],
@@ -1376,7 +1378,7 @@ function binJobs(): Job[] {
       yield 0.5;
       if (!flat.length) return [];
       return [{
-        id: "unroll", job: "compiler transforms", severity: "info", title: "Loops unrolled by -O2", metric: `${flat.length} FN`, where: flat.map((f) => f.name).join(" "),
+        id: "unroll", art: "fns", job: "compiler transforms", severity: "info", title: "Loops unrolled by -O2", metric: `${flat.length} FN`, where: flat.map((f) => f.name).join(" "),
         facts: flat.map((f) => [f.name, `${f.insns.length} ins in 1 block, loop in source`] as [string, string]),
         evidence: flat.map((f) => `fn:${f.name}`), notes: Object.fromEntries(flat.map((f) => [`fn:${f.name}`, "UNROLLED"])),
       }];
@@ -1384,6 +1386,105 @@ function binJobs(): Job[] {
   });
 
   return jobs;
+}
+
+/* finding diagrams ------------------------------------------------------------------------------------------- */
+
+function binArt(): Record<string, ArtPainter> {
+  return {
+    // the constant's 32 bits, high half over low half
+    bits: painter((g, o, k, th, f) => {
+      const v = Number(f.metric), c = lerp(5.9, 9, o), rh = lerp(8.5, 13, o), x0 = lerp(1, 4, o), y0 = lerp(2.5, 7, o), n = Math.ceil(32 * out3(k));
+      for (let i = 0; i < 32; i++) {
+        const on = i < n && (v >>> (31 - i)) & 1, x = x0 + (i % 16) * c, y = y0 + (i >> 4) * rh;
+        g.fillStyle = on ? th.accent : alpha(th.text, 0.14);
+        g.fillRect(x, y, c - lerp(1.1, 1.6, o) - (i % 4 === 3 ? 0.8 : 0), rh - lerp(1.8, 3, o));
+      }
+      faded(g, artOnly(o), () => {
+        const hex = (v >>> 0).toString(16).padStart(8, "0");
+        for (let i = 0; i < 8; i++) txt(g, th, hex[i], x0 + ((i % 4) + 0.42) * 4 * c, i < 4 ? 42 : 50, alpha(th.text, i < 4 ? 0.5 : 0.75), 7.5, "center");
+      });
+    }),
+
+    // the dispatch block, fanning out to each opcode's handler and looping back
+    vm: painter((g, o, k, th, f) => {
+      const n = parseInt(f.metric ?? "6"), x0 = lerp(6, 16, o), y = lerp(11, 25, o), x1 = lerp(52, 92, o), h = lerp(19, 44, o), u = out3(k);
+      for (let i = 0; i < n; i++) {
+        const ty = y - h / 2 + (h * i) / (n - 1);
+        g.strokeStyle = alpha(th.warn, 0.7);
+        g.beginPath();
+        g.moveTo(x0 + 3, y);
+        g.bezierCurveTo(x0 + (x1 - x0) * 0.5 * u, y, x0 + (x1 - x0) * 0.5 * u, y + (ty - y) * u, x0 + (x1 - x0) * u, y + (ty - y) * u);
+        g.stroke();
+        g.fillStyle = i ? th.text : alpha(th.text, 0.4);
+        g.fillRect(x0 + (x1 - x0) * u, y + (ty - y) * u - lerp(0.8, 1.5, o), lerp(14, 8, o), lerp(1.6, 3, o));
+        faded(g, artOnly(o), () => txt(g, th, i ? `OP ${i}` : "HALT", x1 + 13, ty + 0.5, alpha(th.text, i ? 0.7 : 0.4), 6.5));
+      }
+      g.fillStyle = th.warn;
+      g.fillRect(x0 - 3, y - 3, 6, 6);
+    }),
+
+    // four groups of four characters and the dashes between them
+    key: painter((g, o, k, th) => {
+      const c = lerp(4.9, 7.6, o), x0 = lerp(1, 3, o), y = lerp(6, 16, o), h = lerp(10, 16, o), n = Math.ceil(19 * out3(k));
+      for (let i = 0; i < n; i++) {
+        const x = x0 + i * c;
+        if (i % 5 === 4) stroke(g, th.text, 1.4, [x + 0.6, y + h / 2, x + c - 1.6, y + h / 2]);
+        else {
+          g.fillStyle = alpha(th.s2, 0.35);
+          g.fillRect(x, y, c - 1, h);
+          stroke(g, th.s2, 1, [x, y + h, x + c - 1, y + h]);
+        }
+      }
+      faded(g, artOnly(o), () => [0, 1, 2, 3].forEach((i) => txt(g, th, `G${i}`, x0 + (i * 5 + 2) * c, 41, alpha(th.text, 0.55), 7, "center")));
+    }),
+
+    // the 36 digits a character can stand for
+    b36: painter((g, o, k, th) => {
+      const c = lerp(2.6, 4, o), x0 = lerp(1, 3, o), by = lerp(19, 38, o), n = Math.ceil(36 * out3(k));
+      for (let i = 0; i < n; i++) {
+        const h = lerp(3, 6, o) + (i / 35) * lerp(13, 26, o);
+        g.fillStyle = i < 10 ? th.accent : alpha(th.s2, 0.75);
+        g.fillRect(x0 + i * c, by - h, c - lerp(0.8, 1.3, o), h);
+      }
+      faded(g, artOnly(o), () => {
+        txt(g, th, "0-9", x0, 47, th.text, 7);
+        txt(g, th, "A-Z = 10-35", x0 + 10 * c, 47, th.s2, 7);
+      });
+    }),
+
+    // _main laid out by address, with the exits it can take
+    exits: painter((g, o, k, th, f) => {
+      const m = bin.d!.functions.find((x) => x.name === "_main")!, x0 = lerp(1, 4, o), w = lerp(94, 142, o), y = lerp(12, 24, o), h = lerp(6, 10, o);
+      const X = (a: number) => x0 + ((a - m.start) / (m.end - m.start)) * w;
+      for (const b of m.blocks) {
+        g.fillStyle = alpha(th.text, 0.2);
+        g.fillRect(X(b.start), y, Math.max(0.6, X(b.end) - X(b.start) - 0.8), h);
+      }
+      const at = f.evidence.filter((_, i) => i % 2).map((e) => Number(e.slice(4))).sort((a, b) => a - b), codes = new Map(f.evidence.filter((_, i) => i % 2).map((e, i) => [Number(e.slice(4)), (f.metric ?? "").split("/")[i]]));
+      at.forEach((a, i) => {
+        if (k < i / (at.length + 1)) return;
+        const x = X(a), up = lerp(3, 14 - (i % 2) * 7, o);
+        stroke(g, th.accent, 1.2, [x, y + h, x, up]);
+        g.fillStyle = th.accent;
+        g.fillRect(x - 1.2, up - 1.2, 2.4, 2.4);
+        faded(g, artOnly(o), () => txt(g, th, codes.get(a) ?? "", x + 3, up, th.text, 7));
+      });
+      faded(g, artOnly(o), () => txt(g, th, "_main", x0, 43, alpha(th.text, 0.5), 7));
+    }),
+
+    // every function as a bar as long as its code, split at its blocks, with the cited ones lit
+    fns: painter((g, o, k, th, f) => {
+      const F = bin.d!.functions, max = Math.max(...F.map((x) => x.end - x.start)), on = new Set(f.evidence);
+      const x0 = lerp(1, 48, o), w = lerp(94, 98, o), rh = lerp(3, 7.3, o), u = out3(seg(k, 0, 0.8));
+      F.forEach((x, i) => {
+        const y = lerp(0.5, 1, o) + i * rh, lit = on.has(`fn:${x.name}`);
+        g.fillStyle = lit ? th.accent : alpha(th.text, 0.25);
+        for (const b of x.blocks) g.fillRect(x0 + ((b.start - x.start) / max) * w * u, y, Math.max(0.5, ((b.end - b.start) / max) * w * u - 0.7), rh - lerp(1, 2.4, o));
+        faded(g, artOnly(o), () => txt(g, th, x.name, 45, y + rh / 2 - 0.8, lit ? th.text : alpha(th.text, 0.4), 6, "right"));
+      });
+    }),
+  };
 }
 
 /* source ----------------------------------------------------------------------------------------------------- */
@@ -1466,8 +1567,11 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   </ax-split>`;
   const hex = document.createElement("re-hex");
   hex.className = "fill";
+  const issues = document.createElement("ax-issues") as AxIssues;
+  issues.setAttribute("wide", "");
+  issues.painters = binArt();
   panelTabs(stage.querySelector<HTMLElement>("#re-tabs")!, [
-    { key: "bookmarks", label: "Bookmarks", node: document.createElement("ax-issues"), count: true },
+    { key: "bookmarks", label: "Bookmarks", node: issues, count: true },
     { key: "hex", label: "Hex", node: hex },
   ]);
   const cfg = stage.querySelector<CfgView>("re-cfg")!;

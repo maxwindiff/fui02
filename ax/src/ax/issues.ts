@@ -187,7 +187,9 @@ export class AxIssues extends AxElement {
     hub.open(f);
     hub.select(f?.evidence ?? []);
     this.paint();
-    if (id) this.rows.get(id)?.scrollIntoView({ block: "nearest" });
+    const row = id ? this.rows.get(id) : null;
+    // the row only has its full height once it has opened
+    if (row) Promise.allSettled(row.getAnimations().map((a) => a.finished)).then(() => this.pinned === id && row.scrollIntoView({ block: "nearest", behavior: reducedMotion.matches ? "auto" : "smooth" }));
     this.dispatchEvent(new CustomEvent("pin", { detail: f }));
   }
 
@@ -245,7 +247,9 @@ export class AxIssues extends AxElement {
       let spot: HTMLElement | null = null;
       r.classList.toggle("has-art", !!glyph);
       line.classList.toggle("has-art", !!glyph);
-      line.append(el("span", `ax-issues__glyph ${GLYPH[f.severity]}`), el("span", "ax-issues__title", f.title), el("span", "ax-issues__metric", f.metric ?? ""), glyph ? slot : el("span", "ax-issues__where", f.where ?? ""));
+      line.append(el("span", `ax-issues__glyph ${GLYPH[f.severity]}`), el("span", "ax-issues__title", f.title), el("span", "ax-issues__metric", f.metric ?? ""));
+      if (!glyph || this.hasAttribute("wide")) line.append(el("span", "ax-issues__where", f.where ?? ""));
+      if (glyph) line.append(slot);
       const parts: HTMLElement[] = [line];
       if (open) {
         const facts = el("div", "ax-issues__facts");
@@ -307,8 +311,8 @@ export class AxIssues extends AxElement {
  * Draws a finding's diagram into `g`, which is `w` by `h` CSS px, cleared, scaled and translated to the diagram's box.
  * `k` runs from 0 to 1 while the diagram draws itself in, and stays at 1 after that. `o` runs from 0, the small glyph
  * on a closed row, to 1, the full diagram of an opened row, and the painter morphs its marks between the two forms
- * while the row opens or closes. A row with a glyph leaves out the `where` column, so the glyph draws the finding's
- * location, such as the trucks it names.
+ * while the row opens or closes. A row with a glyph leaves out the `where` column unless the list is `wide`, so the
+ * glyph draws the finding's location, such as the trucks it names.
  */
 export type ArtPainter = (g: CanvasRenderingContext2D, w: number, h: number, k: number, f: Finding, o: number) => void;
 

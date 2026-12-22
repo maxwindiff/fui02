@@ -231,6 +231,7 @@ re-list, re-cfg { outline: none; }
 .ax-over .is-window, .ax-over .is-window > .ax-panel__body { background: none !important; box-shadow: none !important; }
 .ax-over .is-window > .ax-panel__head { background: linear-gradient(90deg, color-mix(in srgb, var(--ax-void) 70%, transparent), transparent 40% 60%, color-mix(in srgb, var(--ax-void) 70%, transparent)); }
 .is-zoomed > .ax-back:has(+ .ax-over .is-window[zoomed]) { visibility: visible; }
+#sm-side ax-issues { --art-row: 28px; --art-k: 1; }
 .sm-hud { position: absolute; top: 12px; right: 24px; height: 80%; width: min(32%, 480px); display: flex; flex-direction: column; pointer-events: none; }
 .sm-hud::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, color-mix(in srgb, var(--ax-void) 20%, transparent), color-mix(in srgb, var(--ax-void) 58%, transparent) 22%); backdrop-filter: blur(1.5px); opacity: var(--nudge, 1); }
 .sm-hud::after { content: ""; position: absolute; inset: 0; pointer-events: none;

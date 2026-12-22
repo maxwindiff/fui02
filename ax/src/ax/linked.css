@@ -43,6 +43,8 @@ ax-panel > .ax-panel__body > [hidden] { display: none !important; }
 ax-issues { display: flex; flex-direction: column; min-height: 0; flex: 1; outline: none; }
 /* findings read a step larger than the rest of the screen, so their type tiers are derived again from the size */
 ax-issues {
+  --art-k: 0.88;
+  container-type: inline-size;
   --ax-scale: calc(var(--ax-size) * 1.2);
   --ax-t1: calc(32px * var(--ax-scale));
   --ax-t2: calc(11px * var(--ax-scale));
@@ -72,16 +74,26 @@ ax-issues {
 .ax-issues__v { flex: 1; min-width: 0; color: var(--ax-t70); font-variant-numeric: tabular-nums; }
 .ax-issues__rule .ax-issues__k, .ax-issues__rule .ax-issues__v { color: var(--ax-t22); }
 
+/* a glyph is --art-w by 22 units, and --art-k scales it to the row */
+.ax-issues__row { --slot-w: calc(var(--art-w, 96px) * var(--art-k) * var(--ax-scale)); }
 /* finding diagrams, drawn by the painters an app registers on ax-issues */
-.ax-issues__line.has-art { grid-template-columns: 9px minmax(0, 1fr) auto calc(96px * var(--ax-scale)); height: calc(28px * var(--ax-scale)); }
+.ax-issues__line.has-art { grid-template-columns: 9px minmax(0, 1fr) auto var(--slot-w); height: calc(var(--art-row, 24px) * var(--ax-scale)); }
+/* a list with room for it keeps the location as text beside the glyph */
+ax-issues[wide] .ax-issues__line.has-art { grid-template-columns: 9px minmax(0, 1fr) auto calc(62px * var(--ax-scale)) var(--slot-w); }
 /* one canvas per row covers the glyph's slot and the diagram's slot under it, and the row clips it while closed */
 .ax-issues__row.has-art { position: relative; overflow: hidden; }
 .ax-issues__slot, .ax-issues__art { display: block; flex: none; }
-.ax-issues__slot { width: calc(96px * var(--ax-scale)); height: calc(22px * var(--ax-scale)); }
-.ax-issues__mark { position: absolute; top: 0; right: 0; display: block; width: calc(150px * var(--ax-scale) + 8px); height: calc(82px * var(--ax-scale) + 9px); pointer-events: none; }
+.ax-issues__slot { width: var(--slot-w); height: calc(22px * var(--art-k) * var(--ax-scale)); }
+.ax-issues__mark { position: absolute; top: 0; right: 0; display: block; width: 100%; height: calc(86px * var(--ax-scale) + 9px); pointer-events: none; }
 .ax-issues__open { display: flex; align-items: flex-start; }
 .ax-issues__open > .ax-issues__facts { flex: 1; min-width: 0; }
 .ax-issues__art { width: calc(150px * var(--ax-scale)); height: calc(54px * var(--ax-scale)); margin: 3px 8px 6px 0; }
+/* a narrow list stacks the diagram over the facts */
+@container (max-width: 390px) {
+  .ax-issues__open { flex-direction: column; }
+  .ax-issues__open > .ax-issues__art { order: -1; margin-left: 23px; }
+  .ax-issues__open > .ax-issues__facts { flex: none; align-self: stretch; }
+}
 
 /* links -------------------------------------------------------------- */
 

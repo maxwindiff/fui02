@@ -1,7 +1,8 @@
-import { AxCanvas, alpha, el, fmt, mix, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt, reducedMotion } from "../ax";
+import { AxCanvas, alpha, el, fmt, mix, signed, onData, setText, store, ticker, type Theme, hub, within, type Spot, type Finding, type ArtPainter, type AxIssues, hideCard, showCard, type Card, cornerMark, noteTag, panelTabs, sevTone, type Analyzer, type Job, cellAt, reducedMotion } from "../ax";
 import type { AxStat } from "../ax/type";
 import type { AxRings } from "../ax/dense";
-import { FleetFloor, FleetSpectra, fleetJob } from "./fleet";
+import { artOnly, faded, glyphOnly, lerp, out3, painter, stroke, txt, where } from "./art";
+import { FleetFloor, FleetSpectra, RACKS, faultSeries, fleetJob } from "./fleet";
 
 interface RankCols {
   t0: number[]; t1: number[]; data: number[]; fwd: number[]; bwd: number[]; opt: number[];
@@ -908,6 +909,18 @@ function entRange(ent: number[][][]): [number, number] {
   return [entSpan.lo, entSpan.hi];
 }
 
+/** Each parameter group's mean update ratio over the 20 samples up to step `cur`, and the range of samples it covers. */
+function updateRatios(cur: number) {
+  const m = run.d!.model;
+  const idx = Math.max(0, m.steps.findIndex((s) => s > cur) - 1), a = Math.max(0, idx - 20);
+  const ratios = m.groups.map((_, gi) => {
+    let s = 0;
+    for (let i = a; i <= idx; i++) s += m.u[i][gi] / (m.w[i][gi] + 1e-9);
+    return s / (idx - a + 1);
+  });
+  return { ratios, a, idx };
+}
+
 /* analyst jobs over the replayed prefix ----------------------------------------------------------------------- */
 
 export function trainJobs(): Job[] {
@@ -931,7 +944,7 @@ export function trainJobs(): Job[] {
             const g = d.ranks[r].gnorm[s];
             const peer = Math.max(...d.ranks.filter((_, i) => i !== r).map((k) => k.loss[s] - ref));
             out.push({
-              id: `spike:${r}:${s}`, job: "loss spike", severity: "warn",
+              id: `spike:${r}:${s}`, art: "spike", job: "loss spike", severity: "warn",
               title: `Loss spike on rank ${r}`, metric: L[s].toFixed(2), where: `R${r} · S${s}`,
               facts: [
                 ["Loss", `${L[s].toFixed(3)}, running mean ${ref.toFixed(3)}`],
@@ -987,7 +1000,7 @@ export function trainJobs(): Job[] {
       const sg = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(3)}`;
       if (last <= first + 0.03 && last <= 0.12) return [];
       return [{
-        id: "gap", job: "generalization gap", severity: last > 0.12 ? "warn" : "info", title: "Validation gap widening", metric: sg(last), where: `S${evs[evs.length - 1].step}`,
+        id: "gap", art: "gap", job: "generalization gap", severity: last > 0.12 ? "warn" : "info", title: "Validation gap widening", metric: sg(last), where: `S${evs[evs.length - 1].step}`,
         facts: [
           ["Val − train", `${sg(first)} at S${evs[k0].step}, ${sg(last)} at S${evs[evs.length - 1].step}`],
           ["Epochs", (cur * d.meta.batch * d.meta.ctx * d.meta.world / d.meta.corpus_bytes).toFixed(1)],
@@ -1002,14 +1015,8 @@ export function trainJobs(): Job[] {
     id: "layers", label: "update ratio",
     run: function* () {
       const m = d.model;
-      const idx = Math.max(0, m.steps.findIndex((s) => s > cur) - 1);
-      const a = Math.max(0, idx - 20);
+      const { ratios, a, idx } = updateRatios(cur);
       const out: Finding[] = [];
-      const ratios = m.groups.map((_, gi) => {
-        let s = 0;
-        for (let i = a; i <= idx; i++) s += m.u[i][gi] / (m.w[i][gi] + 1e-9);
-        return s / (idx - a + 1);
-      });
       yield 0.6;
       const med = median(ratios);
       const hi = ratios.map((v, i) => [v, i] as const).filter(([v]) => v > med * 2.2).sort((x, y) => y[0] - x[0]);
@@ -1020,7 +1027,7 @@ export function trainJobs(): Job[] {
       if (!off.length) return out;
       const lead = m.groups[off[0][1]].toUpperCase();
       out.push({
-        id: "layers", job: "update ratio", severity: "info",
+        id: "layers", art: "layers", job: "update ratio", severity: "info",
         title: off.length === 1 ? `${lead} ${off[0][2] === "FAST" ? "updates fast" : "nearly frozen"}` : `${off.length} groups off the median update`,
         metric: `${off[0][0].toFixed(1)}×`, where: lead,
         facts: [
@@ -1045,7 +1052,7 @@ export function trainJobs(): Job[] {
       const mean = ck.reduce((u, e) => u + e.dur, 0) / ck.length;
       if (mean <= med * 5) return [];
       return [{
-        id: "ckpt", job: "checkpoint cost", severity: "warn", title: "Checkpoints block all ranks", metric: `${fmt(mean * 1000, 0)} ms`, where: `${ck.length}× · R0`,
+        id: "ckpt", art: "ckpt", job: "checkpoint cost", severity: "warn", title: "Checkpoints block all ranks", metric: `${fmt(mean * 1000, 0)} ms`, where: `${ck.length}× · R0`,
         facts: [
           ["Checkpoints", ck.map((e) => `S${e.step}`).join(" ")],
           ["Size", `${fmt((ck[0].bytes ?? 0) / 1e6, 1)} MB`],
@@ -1057,6 +1064,124 @@ export function trainJobs(): Job[] {
   });
 
   return jobs;
+}
+
+/* finding diagrams ------------------------------------------------------------------------------------------- */
+
+function trainArt(): Record<string, ArtPainter> {
+  return {
+    // the last 30 samples of the excess the rule reads, bright where it passes the threshold
+    recent: painter((g, o, k, th, f) => {
+      const { v, min } = faultSeries(f.id), tone = sevTone(th, f.severity);
+      const x0 = lerp(0, 4, o), w = lerp(62, 142, o) / 30, by = lerp(19, 40, o), hh = lerp(16, 30, o), top = Math.max(min * 2, ...v);
+      const n = Math.ceil(30 * out3(k));
+      v.forEach((e, i) => {
+        if (i >= n) return;
+        const on = e > min, h = on ? Math.max(3, (e / top) * hh) : 2;
+        g.fillStyle = on ? tone : alpha(th.text, 0.28);
+        g.fillRect(x0 + i * w, by - h, w - lerp(0.8, 1.6, o), h);
+      });
+      faded(g, glyphOnly(o), () => where(g, th, (f.where ?? "").split(" ")[0], 67, 11, tone));
+      faded(g, artOnly(o), () => {
+        const y = by - (min / top) * hh;
+        g.setLineDash([2, 2]);
+        stroke(g, alpha(th.text, 0.4), 1, [x0, y, x0 + 30 * w, y]);
+        g.setLineDash([]);
+        txt(g, th, "-30 SAMPLES", x0, 48, alpha(th.text, 0.45));
+        txt(g, th, `PEAK +${(top * 100).toFixed(0)}%`, x0 + 30 * w, 48, tone, 7.5, "right");
+      });
+    }),
+
+    // the 128 racks by pod, with the racks that hold the stage lit at the node running it
+    stage: painter((g, o, k, th, f) => {
+      const on = new Set(f.evidence.filter((e) => e.startsWith("rack:")).map((e) => Number(e.slice(5)))), nd = Number(f.id.split(":")[1]) & 3;
+      const gap = lerp(1.6, 3, o), cw = (lerp(94, 146, o) - gap * 7) / RACKS, y0 = lerp(3, 6, o), rh = lerp(4, 8, o);
+      for (let r = 0; r < RACKS; r++) {
+        const x = lerp(1, 2, o) + r * cw + (r >> 4) * gap;
+        for (let n = 0; n < 4; n++) {
+          const lit = n === nd && on.has(r);
+          if (lit && r / RACKS > out3(k) * 1.01) continue;
+          g.fillStyle = lit ? th.text : alpha(th.text, 0.13);
+          g.fillRect(x, y0 + n * rh, Math.max(lit ? 1.4 : 0.5, cw - 0.3), rh - lerp(0.8, 1.5, o));
+        }
+      }
+      faded(g, artOnly(o), () => {
+        txt(g, th, "P0", 2, 46, alpha(th.text, 0.45));
+        txt(g, th, "P7", 148, 46, alpha(th.text, 0.45), 7.5, "right");
+        txt(g, th, `${f.where ?? ""}`, 75, 46, alpha(th.text, 0.7), 7.5, "center");
+      });
+    }),
+
+    // every parameter group's update ratio against the median on a log scale
+    layers: painter((g, o, k, th, f) => {
+      const { ratios } = updateRatios(run.cursor), med = median(ratios), off = new Set(f.evidence.map((e) => e.slice(6)));
+      const x0 = lerp(2, 6, o), x1 = lerp(62, 144, o), y = lerp(11, 26, o);
+      const R = ratios.map((v) => Math.log(v / med)), m = Math.max(...R.map(Math.abs)) || 1, mid = (x0 + x1) / 2;
+      const X = (v: number) => mid + (v / m) * ((x1 - x0) / 2) * out3(k);
+      stroke(g, alpha(th.text, 0.25), 1, [x0, y + 0.5, x1, y + 0.5]);
+      const lim = Math.log(2.2);
+      g.fillStyle = alpha(th.text, 0.1);
+      g.fillRect(X(-lim), y - lerp(5, 10, o), X(lim) - X(-lim), lerp(10, 20, o) + 1);
+      stroke(g, alpha(th.text, 0.6), 1, [mid, y - lerp(5, 10, o), mid, y + lerp(6, 11, o)]);
+      R.forEach((v, i) => {
+        const hot = off.has(run.d!.model.groups[i]), h = hot ? lerp(6, 11, o) : lerp(3, 6, o);
+        stroke(g, hot ? th.accent : alpha(th.text, 0.45), hot ? 1.8 : 1, [X(v), y - h, X(v), y + h]);
+        faded(g, artOnly(o), () => hot && txt(g, th, run.d!.model.groups[i].toUpperCase(), Math.min(X(v), 140), v > 0 ? 9 : 45, th.text, 7.5, v > 0 ? "right" : "left"));
+      });
+      faded(g, glyphOnly(o), () => where(g, th, f.where ?? "", 67, 11, alpha(th.text, 0.7)));
+      faded(g, artOnly(o), () => txt(g, th, "÷ MEDIAN", 144, 45, alpha(th.text, 0.45), 7.5, "right"));
+    }),
+
+    // validation loss over training loss at each eval, with the gap between them filled
+    gap: painter((g, o, k, th, f) => {
+      const evs = run.d!.events.filter((e) => e.kind === "eval" && e.step <= run.cursor && e.step >= 200).slice(-12);
+      if (evs.length < 2) return;
+      const tone = f.severity === "warn" ? th.warn : th.s3;
+      const val = evs.map((e) => e.val!), tr = evs.map((e) => run.ewma[e.step]);
+      const hi = Math.max(...val), lo = Math.min(...tr);
+      const x0 = lerp(1, 4, o), x1 = lerp(62, 112, o), y0 = lerp(3, 5, o), y1 = lerp(19, 46, o);
+      const X = (i: number) => x0 + (i / (evs.length - 1)) * (x1 - x0), Y = (v: number) => y1 - ((v - lo) / (hi - lo || 1)) * (y1 - y0);
+      const n = Math.max(2, Math.ceil(evs.length * out3(k)));
+      const line = (a: number[]) => a.slice(0, n).flatMap((v, i) => [X(i), Y(v)]);
+      g.beginPath();
+      for (let i = 0; i < n; i++) g.lineTo(X(i), Y(val[i]));
+      for (let i = n - 1; i >= 0; i--) g.lineTo(X(i), Y(tr[i]));
+      g.fillStyle = alpha(tone, 0.28);
+      g.fill();
+      stroke(g, alpha(th.text, 0.8), 1, line(tr));
+      stroke(g, tone, lerp(1.2, 1.4, o), line(val));
+      const e = n - 1;
+      stroke(g, tone, 1, [X(e) + 2.5, Y(val[e]), X(e) + 2.5, Y(tr[e])]);
+      faded(g, glyphOnly(o), () => where(g, th, f.where ?? "", 69, 11, tone));
+      faded(g, artOnly(o), () => {
+        txt(g, th, "VAL", 119, Math.max(8, Y(val[e])), tone);
+        txt(g, th, "TRAIN", 119, Math.min(46, Math.max(Y(tr[e]), Y(val[e]) + 11)), alpha(th.text, 0.7));
+      });
+    }),
+
+    // the spiking rank's loss around the step, over the running mean
+    spike: painter((g, o, k, th, f) => {
+      const [, r, s0] = f.id.split(":").map(Number), L = run.d!.ranks[r].loss;
+      const a = Math.max(0, s0 - 24), b = Math.min(run.cursor, s0 + 24), v = L.slice(a, b + 1);
+      const hi = Math.max(...v), lo = Math.min(...v), x0 = lerp(1, 4, o), x1 = lerp(56, 146, o), y0 = lerp(2, 6, o), y1 = lerp(19, 46, o);
+      const X = (i: number) => x0 + (i / 48) * (x1 - x0), Y = (u: number) => y1 - ((u - lo) / (hi - lo || 1)) * (y1 - y0);
+      const n = Math.ceil(v.length * out3(k));
+      stroke(g, alpha(th.text, 0.6), 1, v.slice(0, n).flatMap((u, i) => [X(i), Y(u)]));
+      if (n > s0 - a) stroke(g, th.warn, 1.6, [X(s0 - a), y1, X(s0 - a), Y(L[s0])]);
+      faded(g, glyphOnly(o), () => where(g, th, (f.where ?? "").split(" · ")[1] ?? "", 62, 11, th.warn));
+    }),
+
+    // the checkpoints as tall bars along the run, over the median step
+    ckpt: painter((g, o, k, th, f) => {
+      const ck = run.d!.events.filter((e) => e.kind === "ckpt" && e.step <= run.cursor), top = Math.max(...ck.map((e) => e.dur));
+      const x0 = lerp(1, 4, o), x1 = lerp(56, 146, o), by = lerp(19, 42, o), hh = lerp(16, 34, o);
+      const X = (s: number) => x0 + (s / Math.max(1, run.cursor)) * (x1 - x0);
+      stroke(g, alpha(th.text, 0.45), 1, [x0, by - 0.5, x1, by - 0.5]);
+      ck.forEach((e, i) => k > i / ck.length && stroke(g, th.warn, lerp(1.4, 2, o), [X(e.step), by, X(e.step), by - (e.dur / top) * hh]));
+      faded(g, glyphOnly(o), () => where(g, th, (f.where ?? "").split(" ")[0], 62, 11, th.warn));
+      faded(g, artOnly(o), () => ck.forEach((e) => txt(g, th, `S${e.step}`, X(e.step), 49, alpha(th.text, 0.5), 7, "right")));
+    }),
+  };
 }
 
 /* page -------------------------------------------------------------------------------------------------------- */
@@ -1101,7 +1226,9 @@ export function mountTrain(stage: HTMLElement, ctx: HTMLElement, analyzer: Analy
     return row;
   });
   logEl.append(...logRows);
-  alerts.append(document.createElement("ax-issues"), logEl);
+  const issues = document.createElement("ax-issues") as AxIssues;
+  issues.painters = trainArt();
+  alerts.append(issues, logEl);
   panelTabs(side, [{ key: "alerts", label: "Alerts", node: alerts, count: true }]);
 
   const d = run.d!;

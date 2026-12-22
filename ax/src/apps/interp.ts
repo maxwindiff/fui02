@@ -1,6 +1,7 @@
-import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Orbit, type Slot } from "../ax";
+import { AxCanvas, DIALECTS, hatchPattern, alpha, el, fmt, keys, reducedMotion, showCard, hideCard, store, svg, theme, ticker, type Card, type Theme, hub, within, type Spot, type Finding, type ArtPainter, type AxIssues, cornerMark, noteTag, panelTabs, type Analyzer, type Job, cellAt, CellMorph, Orbit, type Slot } from "../ax";
 import { seatBackdrop } from "./backdrop";
 import { Loom } from "./loom";
+import { artOnly, faded, glyphOnly, lerp, painter, stroke, txt, where } from "./art";
 
 interface Prompt {
   id: string; text: string; answer: string; foil: string; tokens: string[];
@@ -1078,7 +1079,7 @@ function interpJobs(): Job[] {
       const ind = d.prompts.find((x) => x.id === "induct")!;
       const hurt = heads.filter(([l, h]) => ind.ablate[l][h] < -0.3);
       return [{
-        id: "induct", job: "induction scan", severity: "info", title: `${heads.length} induction heads`, metric: d.induction[heads[0][0]][heads[0][1]].toFixed(2), where: name(heads[0]),
+        id: "induct", art: "heads", job: "induction scan", severity: "info", title: `${heads.length} induction heads`, metric: d.induction[heads[0][0]][heads[0][1]].toFixed(2), where: name(heads[0]),
         facts: [
           ["Heads", heads.slice(0, 6).map((x) => `${name(x)} ${d.induction[x[0]][x[1]].toFixed(2)}`).join(", ")],
           ["Score", "attention to token after previous occurrence, 16 × 40 random tokens"],
@@ -1096,7 +1097,7 @@ function interpJobs(): Job[] {
       yield 0.6;
       if (!heads.length) return [];
       return [{
-        id: "prev", job: "previous-token scan", severity: "info", title: "Previous-token heads", metric: d.prev_token[heads[0][0]][heads[0][1]].toFixed(2), where: name(heads[0]),
+        id: "prev", art: "heads", job: "previous-token scan", severity: "info", title: "Previous-token heads", metric: d.prev_token[heads[0][0]][heads[0][1]].toFixed(2), where: name(heads[0]),
         facts: [
           ["Heads", heads.map((x) => `${name(x)} ${d.prev_token[x[0]][x[1]].toFixed(2)}`).join(", ")],
           ["Layers", [...new Set(heads.map(([l]) => l))].join(", ")],
@@ -1114,7 +1115,7 @@ function interpJobs(): Job[] {
       yield 0.6;
       const pos = s.slice(0, 3), neg = s.slice(-2).reverse();
       const out: Finding[] = [{
-        id: "dla:pos", job: "direct logit attribution", severity: "info", title: `Heads that write ${tok(p.answer)}`, metric: `+${pos[0][1].toFixed(2)}`, where: name(pos[0][0]),
+        id: "dla:pos", art: "heads", job: "direct logit attribution", severity: "info", title: `Heads that write ${tok(p.answer)}`, metric: `+${pos[0][1].toFixed(2)}`, where: name(pos[0][0]),
         facts: [
           ["Heads", pos.map(([x, v]) => `${name(x)} +${v.toFixed(2)}`).join(", ")],
           ["Direction", `W_U[${tok(p.answer)}] − W_U[${tok(p.foil)}]`],
@@ -1124,7 +1125,7 @@ function interpJobs(): Job[] {
       }];
       if (neg[0][1] < -0.2)
         out.push({
-          id: "dla:neg", job: "direct logit attribution", severity: "warn", title: `Heads that write ${tok(p.foil)}`, metric: neg[0][1].toFixed(2), where: name(neg[0][0]),
+          id: "dla:neg", art: "heads", job: "direct logit attribution", severity: "warn", title: `Heads that write ${tok(p.foil)}`, metric: neg[0][1].toFixed(2), where: name(neg[0][0]),
           facts: [
             ["Heads", neg.map(([x, v]) => `${name(x)} ${v.toFixed(2)}`).join(", ")],
             ["Direction", `toward ${tok(p.foil)}`],
@@ -1145,7 +1146,7 @@ function interpJobs(): Job[] {
       const overlap = crit.filter(([x]) => dlaTop.has(name(x)));
       if (!crit.length) return [];
       return [{
-        id: "ablate", job: "mean-ablation sweep", severity: crit[0][1] < -1 ? "warn" : "info", title: "Heads the answer depends on", metric: crit[0][1].toFixed(2), where: name(crit[0][0]),
+        id: "ablate", art: "heads", job: "mean-ablation sweep", severity: crit[0][1] < -1 ? "warn" : "info", title: "Heads the answer depends on", metric: crit[0][1].toFixed(2), where: name(crit[0][0]),
         facts: [
           ["Heads", crit.map(([x, v]) => `${name(x)} ${v.toFixed(2)}`).join(", ")],
           ["Also top DLA", overlap.length ? overlap.map(([x]) => name(x)).join(", ") : "none"],
@@ -1164,7 +1165,7 @@ function interpJobs(): Job[] {
       yield 0.5;
       const last = p.answer_rank[p.answer_rank.length - 1];
       return [{
-        id: "emerge", job: "answer emergence", severity: last > 0 ? "warn" : "info", title: first1 >= 0 ? `Answer appears at layer ${first1}` : "Answer never reaches top-1", metric: first10 >= 0 ? `L${first10}` : "—", where: tok(p.answer),
+        id: "emerge", art: "rank", job: "answer emergence", severity: last > 0 ? "warn" : "info", title: first1 >= 0 ? `Answer appears at layer ${first1}` : "Answer never reaches top-1", metric: first10 >= 0 ? `L${first10}` : "—", where: tok(p.answer),
         facts: [
           ["Top-10 from", first10 >= 0 ? `layer ${first10}` : "never"],
           ["Top-1 from", first1 >= 0 ? `layer ${first1}` : "never"],
@@ -1183,7 +1184,7 @@ function interpJobs(): Job[] {
       const pf = p.top.find(([t]) => t === p.foil)?.[1] ?? 0;
       if (pa > 0.3) return [];
       return [{
-        id: "conf", job: "calibration", severity: "warn", title: "Low-confidence prediction", metric: `${(pa * 100).toFixed(1)}%`, where: `tok ${p.tokens.length - 1}`,
+        id: "conf", art: "probs", job: "calibration", severity: "warn", title: "Low-confidence prediction", metric: `${(pa * 100).toFixed(1)}%`, where: `tok ${p.tokens.length - 1}`,
         facts: [
           ["Answer", `${tok(p.answer)} ${(pa * 100).toFixed(1)}%`],
           ["Foil", `${tok(p.foil)} ${(pf * 100).toFixed(1)}%`],
@@ -1195,6 +1196,72 @@ function interpJobs(): Job[] {
   });
 
   return jobs;
+}
+
+/* finding diagrams ------------------------------------------------------------------------------------------- */
+
+const ART_W = 56;
+
+function interpArt(): Record<string, ArtPainter> {
+  return {
+    // the 12 by 12 heads at the score the rule reads, with the heads it cites lit, and each layer's total beside it
+    heads: painter((g, o, k, th, f) => {
+      const d = ip.d!, p = P(), div = f.id.startsWith("dla") || f.id === "ablate";
+      const v = f.id === "induct" ? d.induction : f.id === "prev" ? d.prev_token : f.id === "ablate" ? p.ablate : p.dla;
+      const max = Math.max(...v.flat().map(Math.abs)), on = new Set(f.evidence), neg = f.id === "dla:neg";
+      const c = lerp(1.75, 4.3, o), x0 = lerp(1, 3, o), y0 = lerp(0.5, 1, o), pad = lerp(0.3, 0.7, o), tone = f.severity === "warn" ? th.warn : th.accent;
+      v.forEach((row, l) => {
+        if (l / 12 > out2(k) * 1.01) return;
+        row.forEach((s, h) => {
+          const lit = on.has(`head:${l}:${h}`);
+          g.fillStyle = lit ? (neg ? th.s4 : tone) : alpha(div && s < 0 ? th.s4 : th.s2, 0.14 + 0.5 * (Math.abs(s) / max));
+          const e = lit ? lerp(0.35, 0, o) : 0;
+          g.fillRect(x0 + h * c - e, y0 + l * c - e, c - pad + 2 * e, c - pad + 2 * e);
+        });
+        faded(g, artOnly(o), () => {
+          const sum = row.reduce((a, b) => a + (div ? b : Math.max(0, b)), 0), top = Math.max(...v.map((r) => Math.abs(r.reduce((a, b) => a + b, 0))));
+          const hot = row.some((_, h) => on.has(`head:${l}:${h}`)), w = (sum / top) * (div ? 28 : 56), at = div ? 92 : 62;
+          g.fillStyle = hot ? (neg ? th.s4 : tone) : alpha(th.text, 0.35);
+          g.fillRect(w < 0 ? at + w : at, y0 + l * c, Math.max(0.8, Math.abs(w)), c - 1);
+        });
+      });
+      faded(g, artOnly(o), () => {
+        const ls = [...new Set(f.evidence.filter((e) => e.startsWith("head:")).map((e) => Number(e.split(":")[1])))].sort((a, b) => a - b), a = ls[0], b = ls[ls.length - 1];
+        txt(g, th, a === b ? `L${a}` : `L${a}-${b}`, 148, y0 + ((a + b) / 2) * c + 2, alpha(th.text, 0.7), 6.5, "right");
+      });
+      faded(g, glyphOnly(o), () => where(g, th, f.where ?? "", 26, 11, neg ? th.s4 : alpha(th.text, 0.7)));
+    }, ART_W),
+
+    // the answer's rank after each layer, on a log scale
+    rank: painter((g, o, k, th) => {
+      const r = P().answer_rank, x0 = lerp(2, 6, o), x1 = lerp(54, 144, o), y0 = lerp(4, 8, o), y1 = lerp(19, 42, o);
+      const X = (l: number) => x0 + (l / (r.length - 1)) * (x1 - x0), Y = (v: number) => y0 + (Math.log10(v + 1) / 4) * (y1 - y0);
+      const n = Math.max(1, Math.ceil(r.length * out2(k))), f1 = first1();
+      stroke(g, alpha(th.text, 0.25), 1, [x0, y0, x1, y0]);
+      stroke(g, th.s1, lerp(1, 1.3, o), r.slice(0, n).flatMap((v, l) => [X(l), Y(v)]));
+      r.slice(0, n).forEach((v, l) => {
+        const z = v === 0 ? lerp(3, 4.5, o) : lerp(0, 3, o);
+        g.fillStyle = v === 0 ? th.ok : alpha(th.text, 0.7);
+        g.fillRect(X(l) - z / 2, Y(v) - z / 2, z, z);
+      });
+      faded(g, artOnly(o), () => {
+        txt(g, th, "RANK 1", x0, 16, alpha(th.text, 0.45), 7);
+        txt(g, th, "L0", x0, 50, alpha(th.text, 0.45), 7);
+        if (f1 >= 0) txt(g, th, `L${f1}`, X(f1), 50, th.ok, 7, "center");
+      });
+    }, ART_W),
+
+    // the ten likeliest next tokens
+    probs: painter((g, o, k, th) => {
+      const p = P(), x0 = lerp(1, 4, o), w = lerp(54, 142, o) / 10, by = lerp(20, 40, o), hh = lerp(17, 34, o), m = p.top[0][1];
+      p.top.forEach(([t, v], i) => {
+        const h = Math.max(1, (v / m) * hh * out2(k));
+        g.fillStyle = t === p.answer ? th.ok : t === p.foil ? th.s4 : alpha(th.text, 0.45);
+        g.fillRect(x0 + i * w, by - h, w - lerp(1.2, 3, o), h);
+        faded(g, artOnly(o), () => txt(g, th, show(t).slice(0, 3), x0 + i * w, 48, alpha(th.text, 0.6), 6));
+      });
+    }, ART_W),
+  };
 }
 
 /* page ------------------------------------------------------------------------------------------------------- */
@@ -1260,10 +1327,13 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     </ax-split>`;
   const win = stage.querySelector<HTMLElement>("#ip-win")!;
   seatBackdrop(stage, stage.querySelector("ip-loom") as Loom, win, (lit) => (win.hidden = !lit));
+  const issues = document.createElement("ax-issues") as AxIssues;
+  issues.painters = interpArt();
+  issues.style.setProperty("--art-w", `${ART_W}px`);
   const scatter = document.createElement("ip-scatter");
   scatter.className = "fill";
   panelTabs(stage.querySelector<HTMLElement>("#ip-side")!, [
-    { key: "findings", label: "Findings", node: document.createElement("ax-issues"), count: true },
+    { key: "findings", label: "Findings", node: issues, count: true },
     { key: "scores", label: "Head scores", node: scatter },
   ]);
   new Orbit(stage.querySelector<HTMLElement>("#ip-left3")!, "interp", ORBIT);
