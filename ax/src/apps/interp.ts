@@ -1402,8 +1402,10 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   issues.style.setProperty("--art-w", `${ART_W}px`);
   const scatter = document.createElement("ip-scatter");
   scatter.className = "fill";
+  const heads = el("div", "ledger ip-heads"), findings = el("div", "ip-findings fill");
+  findings.append(issues, heads);
   panelTabs(stage.querySelector<HTMLElement>("#ip-side")!, [
-    { key: "findings", label: "Findings", node: issues, count: true },
+    { key: "findings", label: "Findings", node: findings, count: true },
     { key: "scores", label: "Head scores", node: scatter },
   ]);
   new Orbit(stage.querySelector<HTMLElement>("#ip-left3")!, "interp", ORBIT);
@@ -1428,8 +1430,42 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     lens.grow();
   });
 
+  // the heads that move the answer most, each with its effect when ablated and the token it reads from the last one
+  const paintHeads = () => {
+    const p = P(), sg = (v: number) => `${v < 0 ? "−" : "+"}${Math.abs(v).toFixed(2)}`;
+    const top = p.dla.flatMap((row, l) => row.map((v, h) => [l, h, v] as const)).sort((a, b) => Math.abs(b[2]) - Math.abs(a[2])).slice(0, 24);
+    const most = Math.abs(top[0][2]);
+    const cells = (...c: string[]) => c.map((t) => el("span", "", t));
+    const head = el("div", "ledger__r ledger__h");
+    head.append(...cells("HEAD", "DLA", "", "ABL", "READS", ""));
+    heads.replaceChildren(head, ...top.map(([l, h, v]) => {
+      const q = p.attn[l][h][p.tokens.length - 1], k = q.indexOf(Math.max(...q.slice(1))), r = el("div", "ledger__r");
+      const [name, dla, bar, abl, tokEl, w] = cells(`L${l}H${h}`, sg(v), "", sg(p.ablate[l][h]), "", q[k].toFixed(2).replace(/^0/, ""));
+      bar.className = `ledger__bar${v < 0 ? " is-neg" : ""}`;
+      bar.style.setProperty("--v", String(Math.abs(v) / most));
+      tokEl.append(tokNode("b", "", p.tokens[k]));
+      r.dataset.id = `head:${l}:${h}`;
+      r.append(name, dla, bar, abl, tokEl, w);
+      return r;
+    }));
+  };
+  const headOf = (e: Event) => (e.target as Element).closest<HTMLElement>(".ledger__r[data-id]")?.dataset.id ?? null;
+  heads.addEventListener("pointerover", (e) => hub.setHover(headOf(e)));
+  heads.addEventListener("pointerleave", () => hub.setHover(null));
+  heads.addEventListener("click", (e) => {
+    const id = headOf(e);
+    if (!id) return;
+    ip.head = id.slice(5).split(":").map(Number) as [number, number];
+    hub.select([id]);
+    changed();
+  });
+  hub.addEventListener("change", () => {
+    for (const r of heads.querySelectorAll<HTMLElement>("[data-id]")) r.classList.toggle("is-lit", hub.isLit(r.dataset.id!));
+  }, { signal: hub.signal });
+
   const paintToks = () => {
     const p = P();
+    paintHeads();
     toks.replaceChildren();
     p.tokens.forEach((t, i) => {
       const c = el("span", "ip-tok");
@@ -1455,9 +1491,10 @@ export function mountInterp(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     const out = el("span", "ip-out");
     out.style.setProperty("--i", String(p.tokens.length));
     out.append(el("span", "ip-out__k", "NEXT"));
-    p.top.slice(0, 5).forEach(([t, v]) => {
+    p.top.forEach(([t, v]) => {
       const c = el("span", `ip-out__c${t === p.answer ? " is-ans" : t === p.foil ? " is-foil" : ""}`);
-      c.append(tokNode("b", "", t), document.createTextNode(` ${(v * 100).toFixed(1)}%`));
+      c.style.setProperty("--v", String(v / p.top[0][1]));
+      c.append(tokNode("b", "", t), el("span", "", `${(v * 100).toFixed(1)}%`));
       out.append(c);
     });
     out.append(el("span", "ip-out__k", `Δ ${p.logit_diff.toFixed(2)}`));

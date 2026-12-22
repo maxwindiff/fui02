@@ -1746,6 +1746,7 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   const issues = document.createElement("ax-issues") as AxIssues;
   issues.style.setProperty("--art-w", `${ART_W}px`);
   insightsEl.append(issues);
+  insightsEl.append(rankLedger());
   const detailEl = el("div", "pf-detail");
   detailEl.id = "pf-detail";
   const sideTabs = panelTabs(stage.querySelector<HTMLElement>("#pf-side")!, [
@@ -1891,6 +1892,34 @@ export function mountPerf(stage: HTMLElement, ctx: HTMLElement, analyzer: Analyz
   const f = slice(0, 0, first);
   view.setView([f[0] - 2000, f[0] + 260000]);
   analyzer.submit(perfJobs(roof.pts));
+}
+
+/** Each rank's mean time per step in each phase, in ms, with its wait for the others. */
+function rankLedger() {
+  const cols = ["data", "fwd", "bwd", "wait", "ar", "opt"], box = el("div", "ledger pf-ranks");
+  const row = (cls: string, cells: string[]) => {
+    const r = el("div", `ledger__r ${cls}`);
+    r.append(...cells.map((c) => el("span", "", c)));
+    box.append(r);
+    return r;
+  };
+  row("ledger__h", ["RANK", ...cols.map((c) => (c === "ar" ? "REDUCE" : c.toUpperCase())), "GATES"]);
+  const mean = perf.ranks.map((k, r) => {
+    const n = k.step.length, wait = k.wait.reduce((a, b) => a + b, 0) / n / 1000;
+    const of = (c: string) => phases[r].filter((p) => p[2] === c).reduce((a, p) => a + p[1] - p[0], 0) / n / 1000;
+    return cols.map((c) => (c === "wait" ? wait : c === "ar" ? of(c) - wait : of(c)));
+  });
+  mean.forEach((v, r) => {
+    const e = row("", [`R${r}`, ...v.map((x) => x.toFixed(1)), `${perf.ranks[r].gates}/${perf.ranks[r].step.length}`]);
+    v.forEach((x, c) => {
+      const rest = mean.filter((_, i) => i !== r).map((m) => m[c]).sort((a, b) => a - b);
+      if (x > rest[rest.length - 1] * 1.5 && x > 5) e.children[c + 1].className = "is-hot";
+    });
+    e.dataset.id = `rank:${r}`;
+    e.addEventListener("pointerenter", () => hub.setHover(`rank:${r}`));
+    e.addEventListener("pointerleave", () => hub.setHover(null));
+  });
+  return box;
 }
 
 function kvRow(k: string, v: string) {

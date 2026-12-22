@@ -1487,6 +1487,12 @@ function binArt(): Record<string, ArtPainter> {
   };
 }
 
+/** Instruction kinds for the selected function's mix, tested in order. */
+const KINDS: [string, RegExp][] = [
+  ["CALL", /^(bl|blr)$/], ["BRANCH", /^(b|b\..+|br|ret|cbn?z|tbn?z)$/], ["LOAD", /^ld/], ["STORE", /^st/],
+  ["COMPARE", /^(cmp|cmn|tst|ccmp)$/], ["LOGIC", /^(and|orr|eor|bic|lsl|lsr|asr|ror|ubfx|bfi)/], ["MOVE", /^(mov|adr|csel|cset)/], ["MATH", /./],
+];
+
 /* source ----------------------------------------------------------------------------------------------------- */
 
 const C_KW = new Set(["if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "return", "static", "const", "struct", "enum", "sizeof", "typedef", "extern", "inline", "__attribute__"]);
@@ -1543,9 +1549,9 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
   const d = bin.d!;
   stage.innerHTML = `
   <ax-split id="re-root" dir="row" sizes="17,83">
-    <ax-split id="re-side" dir="col" sizes="45,35,20">
-      <ax-panel code="B1" title="Functions" foldable><div class="re-list" id="re-fns"></div></ax-panel>
-      <ax-panel code="B2" title="Strings" foldable><div class="re-list" id="re-strs"></div></ax-panel>
+    <ax-split id="re-side" dir="col" sizes="42.7,37.8,19.5">
+      <ax-panel code="B1" title="Functions" foldable><div class="re-list" id="re-fns"></div><div class="ledger re-mix" id="re-mix"></div></ax-panel>
+      <ax-panel code="B2" title="Strings" foldable><div class="re-list" id="re-strs"></div><div class="ledger re-mix re-secs" id="re-secs"></div></ax-panel>
       <ax-panel code="B3" title="Imports" foldable><div class="re-list" id="re-imps"></div></ax-panel>
     </ax-split>
     <ax-split id="re-center" dir="col" sizes="62,38">
@@ -1584,12 +1590,26 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     ctx.append(w);
   }
 
+  // a rule under each row spans the code: a function's blocks where they lie in it, and a string's or import's uses
+  const text0 = Math.min(...d.functions.map((f) => f.start)), text1 = Math.max(...d.functions.map((f) => f.end));
+  const pct = (a: number) => ((a - text0) / (text1 - text0)) * 100;
+  const rule = (spans: [number, number][]) => {
+    const r = el("i", "re-row__r");
+    for (const [a, b] of spans) {
+      const s = el("i");
+      s.style.left = `${pct(a)}%`;
+      s.style.width = `max(2px, calc(${pct(b) - pct(a)}% - 0.5px))`;
+      r.append(s);
+    }
+    return r;
+  };
   const fns = stage.querySelector("#re-fns")!;
   for (const f of d.functions) {
     const r = el("div", "re-row");
     r.dataset.id = `fn:${f.name}`;
     const callers = d.xrefs.filter((x) => x.to === f.name).length;
     r.append(el("span", "re-row__n", f.name), el("span", "re-row__m", `${f.end - f.start}B · ${f.blocks.length}b · ←${callers}`));
+    r.append(rule(f.blocks.map((b) => [b.start, b.end])));
     r.addEventListener("click", () => select(f.start));
     r.addEventListener("pointerenter", () => hub.setHover(`fn:${f.name}`));
     r.addEventListener("pointerleave", () => hub.setHover(null));
@@ -1600,16 +1620,25 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     const r = el("div", "re-row");
     r.dataset.id = `str:${s.addr}`;
     r.append(el("span", "re-row__n is-str", s.s), el("span", "re-row__m", `${hx(s.addr).slice(-4)} · ${s.refs.length}x`));
+    r.append(rule(s.refs.map((a) => [a, a])));
     r.addEventListener("click", () => s.refs[0] && select(s.refs[0]));
     r.addEventListener("pointerenter", () => hub.setHover(`str:${s.addr}`));
     r.addEventListener("pointerleave", () => hub.setHover(null));
     strs.append(r);
   }
+  const biggest = Math.max(...d.sections.map((s) => s.size));
+  stage.querySelector("#re-secs")!.append(...d.sections.map((s) => {
+    const r = el("div", "ledger__r"), bar = el("span", "ledger__bar");
+    bar.style.setProperty("--v", String(Math.sqrt(s.size / biggest)));
+    r.append(el("span", "", s.name), el("span", "", hx(s.addr).slice(-4)), bar, el("span", "", String(s.size)));
+    return r;
+  }));
   const imps = stage.querySelector("#re-imps")!;
   for (const n of d.imports) {
     const r = el("div", "re-row");
     r.dataset.id = `ref:${n}`;
     r.append(el("span", "re-row__n", n), el("span", "re-row__m", `${d.xrefs.filter((x) => x.to === n).length}x`));
+    r.append(rule(d.xrefs.filter((x) => x.to === n).map((x) => [x.from, x.from])));
     r.addEventListener("pointerenter", () => hub.setHover(`ref:${n}`));
     r.addEventListener("pointerleave", () => hub.setHover(null));
     r.addEventListener("click", () => {
@@ -1656,7 +1685,39 @@ export function mountBinary(stage: HTMLElement, ctx: HTMLElement, analyzer: Anal
     }
   };
 
+  const mix = stage.querySelector<HTMLElement>("#re-mix")!;
+  let mixed = "";
+  const paintMix = () => {
+    const f = d.functions.find((x) => x.name === bin.fn);
+    if (!f || mixed === f.name) return;
+    mixed = f.name;
+    const n = new Map<string, number>(KINDS.map(([k]) => [k, 0]));
+    for (const i of f.insns) {
+      const k = KINDS.find(([, re]) => re.test(i.m))![0];
+      n.set(k, n.get(k)! + 1);
+    }
+    const names = (xs: string[]) => [...new Set(xs)].join(" ") || "–";
+    const kv = (k: string, v: string) => {
+      const r = el("div", "ledger__r ledger__kv");
+      r.append(el("span", "", k), el("span", "", v));
+      return r;
+    };
+    const frame = f.insns.map((i) => /^sub$/.test(i.m) && /^sp, sp, #(0x[0-9a-f]+)$/.exec(i.o)?.[1]).find((x) => x) ?? f.insns.map((i) => i.m === "stp" && /\[sp, #-(0x[0-9a-f]+)\]!/.exec(i.o)?.[1]).find((x) => x);
+    mix.replaceChildren(
+      kv("CALLS", names(d.xrefs.filter((x) => x.fn === f.name && x.kind === "call").map((x) => x.to))),
+      kv("CALLED BY", names(d.xrefs.filter((x) => x.to === f.name).map((x) => x.fn))),
+      kv("FRAME", frame ? `${Number(frame)} B` : "NONE"),
+      ...[...n].map(([k, v]) => {
+        const r = el("div", "ledger__r"), bar = el("span", "ledger__bar");
+        bar.style.setProperty("--v", String(v / f.insns.length));
+        r.append(el("span", "", k), bar, el("span", "", String(v)));
+        return r;
+      }),
+    );
+  };
+
   const sync = () => {
+    paintMix();
     const ins = insAt(bin.ins);
     for (const r of src.querySelectorAll<HTMLElement>(".re-src__l")) {
       const l = Number(r.dataset.l);
